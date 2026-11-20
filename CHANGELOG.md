@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `boss login --existing-chrome` 支持在交互终端明确确认后，连接用户指定的本机 Chrome 并导入已验证的 BOSS 直聘登录态。连接失败或遇到风险信号时停止。
+
 ### Fixed
 
 - `hr location` 发送响应内嵌 5xx（`{"code": 500}` / `{"status": 502}` 或数字串形态）不再被当成明确业务失败：此前 `_has_explicit_failure_code` 把数字 5xx 归为业务错，释放本地预约后返回可重试的 `NETWORK_ERROR` + 「重试」，Agent 跟随即重发一次可能已生效的地点卡，且预约已删、重复发送守卫失效。现在 5xx 按无明确失败码同口径保留 pending，返回不可重试的 `LOCATION_RESULT_UNKNOWN` 并指向 `hr chatmsg <friend_id>` 核对；真正的业务失败码仍释放预约，`request_sent=False` 证据仍按可重试并释放（Issue #3450，与 #3279 / #3446 同口径）。

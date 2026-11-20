@@ -1,4 +1,5 @@
 import os
+import re
 import stat
 import sys
 from typing import TextIO
@@ -7,6 +8,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
+from boss_agent_cli.auth.browser import ChromeSessionImportError
 from boss_agent_cli.auth.manager import MAX_KEEP_OPEN_SECONDS, MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
 from boss_agent_cli.commands._login_errors import classify_login_error
 from boss_agent_cli.display import (
@@ -22,6 +24,7 @@ from boss_agent_cli.output import is_local_io_error
 #: ``--curl-file`` 的读取上限（字符数）：粘贴的 cURL 文本远小于此值；``/dev/zero``、
 #: FIFO 或不结束的 stdin 不能把登录命令拖成无界读取（Issue #2310）。
 _MAX_CURL_FILE_CHARS = 1024 * 1024
+_CHROME_CDP_URL = re.compile(r"ws://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})/devtools/browser(?:/[A-Za-z0-9_-]{1,80})?")
 
 
 def _read_curl_command(curl_file: TextIO) -> str:
@@ -45,8 +48,26 @@ def _read_curl_command(curl_file: TextIO) -> str:
 	return text
 
 
+def _confirm_chrome_connection(endpoint: str | None) -> str:
+	if endpoint is None:
+		raise ChromeSessionImportError("INVALID_PARAM", "--existing-chrome 需要显式指定 --chrome-cdp-url")
+	match = _CHROME_CDP_URL.fullmatch(endpoint)
+	if match is None or int(match[1]) > 65535:
+		raise ChromeSessionImportError("INVALID_PARAM", "--chrome-cdp-url 必须是本机 Chrome 的浏览器 WebSocket 地址")
+	if not (sys.stdin.isatty() and sys.stderr.isatty()):
+		raise ChromeSessionImportError("CONFIRMATION_REQUIRED", "导入 Chrome 登录态需要在交互终端中确认")
+	try:
+		approved = click.confirm("允许 boss 连接你指定的本机 Chrome 并导入 BOSS 登录态？", default=False, err=True)
+	except click.Abort:
+		approved = False
+	if not approved:
+		raise ChromeSessionImportError("CONFIRMATION_REQUIRED", "已取消 Chrome 登录态导入")
+	return endpoint
+
+
 def _reject_conflicting_options(
 	ctx: click.Context, *, cookie_source: str | None, cdp: bool, force: bool, curl_file: TextIO | None,
+	existing_chrome: bool, chrome_cdp_url: str | None, keep_open_on_risk: int,
 ) -> None:
 	"""选项互斥是用法错误，必须在使用任何登录链路前判定。
 
@@ -62,6 +83,25 @@ def _reject_conflicting_options(
 			("--force", force),
 		) if enabled
 	]
+	if existing_chrome:
+		conflicts = [
+			*curl_conflicts,
+			*(["--curl-file"] if curl_file is not None else []),
+			*(["--keep-open-on-risk"] if keep_open_on_risk else []),
+		]
+		if conflicts:
+			joined = "、".join(conflicts)
+			handle_error_output(
+				ctx, "login", code="INVALID_PARAM", message=f"--existing-chrome 不能与 {joined} 同时使用",
+				recovery_action=f"去掉 {joined} 后重试；用 {login_path} --help 查看可用组合",
+				hints={"next_actions": [f"{login_path} --help"]},
+			)
+	elif chrome_cdp_url is not None:
+		handle_error_output(
+			ctx, "login", code="INVALID_PARAM", message="--chrome-cdp-url 仅用于 --existing-chrome",
+			recovery_action=f"用 {login_path} --help 查看可用组合",
+			hints={"next_actions": [f"{login_path} --help"]},
+		)
 	if curl_file is not None and curl_conflicts:
 		joined = "、".join(curl_conflicts)
 		handle_error_output(
@@ -90,7 +130,7 @@ def _reject_conflicting_options(
 	"--timeout",
 	default=120,
 	type=click.IntRange(min=1, max=MAX_LOGIN_TIMEOUT_SECONDS),
-	help=f"扫码登录超时时间（1-{MAX_LOGIN_TIMEOUT_SECONDS} 秒）",
+	help=f"扫码登录或 Chrome 连接与会话验证超时（1-{MAX_LOGIN_TIMEOUT_SECONDS} 秒）",
 )
 @click.option("--cookie-source", default=None, help="指定浏览器提取 Cookie（如 chrome/firefox/edge），不指定则自动检测")
 @click.option("--cdp", is_flag=True, default=False, help="强制 CDP 模式（跳过 Cookie 提取，CDP 不可用直接报错）")
@@ -104,11 +144,14 @@ def _reject_conflicting_options(
 	show_default=True,
 	help=f"命中平台风控 / 安全页时，关闭自建扫码浏览器前保留窗口供查看的秒数（0-{MAX_KEEP_OPEN_SECONDS}）；仅交互终端生效，CDP 复用窗口不受影响",
 )
+@click.option("--existing-chrome", is_flag=True, help="在终端确认后导入一个已打开的 BOSS 标签页的登录态")
+@click.option("--chrome-cdp-url", help="用于 --existing-chrome 的本机 Chrome 浏览器 WebSocket 地址")
 @click.option("--curl-file", type=click.File("r", encoding="utf-8"), default=None, help="从 Copy as cURL (bash) 文件导入 BOSS 登录态；- 表示标准输入")
 @click.pass_context
 def login_cmd(
 	ctx: click.Context, timeout: int, cookie_source: str | None, cdp: bool, force: bool,
 	ignore_risk_lock: bool, keep_open_on_risk: int, curl_file: TextIO | None,
+	existing_chrome: bool, chrome_cdp_url: str | None,
 ) -> None:
 	"""登录当前招聘平台（按平台走对应的 Cookie / CDP / 浏览器降级链路）"""
 	data_dir = ctx.obj["data_dir"]
@@ -116,12 +159,20 @@ def login_cmd(
 	cdp_url = ctx.obj.get("cdp_url")
 	platform_name = ctx.obj.get("platform") or "zhipin"
 
-	_reject_conflicting_options(ctx, cookie_source=cookie_source, cdp=cdp, force=force, curl_file=curl_file)
+	_reject_conflicting_options(
+		ctx, cookie_source=cookie_source, cdp=cdp, force=force, curl_file=curl_file,
+		existing_chrome=existing_chrome, chrome_cdp_url=chrome_cdp_url, keep_open_on_risk=keep_open_on_risk,
+	)
 	try:
 		# 构造也放进 try：--data-dir 不可写等本地 IO 失败要走 LOCAL_IO_ERROR，
 		# 而不是逃出命令层被兜成 INTERNAL_ERROR（Issue #2311）。
 		auth = AuthManager(data_dir, logger=logger, platform=platform_name)
-		if curl_file is not None:
+		if existing_chrome:
+			if platform_name != "zhipin":
+				raise ChromeSessionImportError("INVALID_PARAM", "Chrome 登录态导入目前仅支持 BOSS 直聘")
+			endpoint = _confirm_chrome_connection(chrome_cdp_url)
+			token = auth.import_existing_chrome(endpoint=endpoint, timeout=timeout)
+		elif curl_file is not None:
 			token = auth.import_curl(_read_curl_command(curl_file))
 		else:
 			token = auth.login(
