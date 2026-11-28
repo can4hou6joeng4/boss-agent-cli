@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.35] - 2026-11-28
+
 ### Fixed
 
 - 自动化 `write_state()` 不再把 `stop.json` 的关闭标记当作磁盘熔断已解除：`state.json` 仍打开的熔断会在下一次 checkpoint（含 dry-run）重建停止闩锁，只有显式 `agent run --resume` / `store.resume()` 能清除（Issue #3160）。
