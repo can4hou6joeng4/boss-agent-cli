@@ -83,3 +83,29 @@ def validate_stored_search_params(params: Mapping[str, Any]) -> None:
 		stage=params.get("stage"),
 		job_type=params.get("job_type"),
 	)
+
+
+def split_unusable_saved_searches(
+	items: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+	"""分出语义上不可运行的预设，返回「可用条目、损坏名称」两份列表。
+
+	存储层的 ``list_saved_searches_with_corrupt`` 只做 JSON 解析与类型检查；
+	``watch run --all`` 依赖它把结构损坏与语义失效分成 skipped / invalid
+	两类（Issue #2698），不能在存储层直接收紧。``preset list`` 则要告诉
+	真人哪条预设能被 ``search --preset`` 执行，因此在这层用同一份运行时
+	校验再筛一次（Issue #3246）。
+	"""
+	usable: list[dict[str, Any]] = []
+	corrupt: list[str] = []
+	for item in items:
+		name = item.get("name")
+		label = name if isinstance(name, str) and name else str(name)
+		params = item.get("params")
+		try:
+			validate_stored_search_params(params if isinstance(params, dict) else {})
+		except ValueError:
+			corrupt.append(label)
+			continue
+		usable.append(item)
+	return usable, corrupt

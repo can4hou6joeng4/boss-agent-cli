@@ -16,6 +16,7 @@
 - `boss search --url` 只在不显式传 `--page` 时采用链接页码：显式 `--page 1` 不再被链接里的 `page=3` 静默覆盖，命令层与向导的优先级一致（Issue #3242）。
 - `--preset` 的筛选失效诊断改为按字段来源判断：命令行坏值不再被误报为预设问题，预设里的坏值即使同时传了其它筛选项也仍给出删除重建指引；`welfare` / `active` 同样纳入来源记录（Issue #3243）。
 - `boss history` 的 `securityId` / `lid` 与 `encryptJobId` 统一按可用标识符口径归一：布尔 / 浮点 / 空白串不再变成 `"True"` / `"False"` 伪 ID 并进入后继 `detail` / `apply` 提示，合法字符串与非零整数照常保留（Issue #3245）。
+- `preset list` 对语义上不可运行的预设也给出 `hints.corrupt` 与删除重建指引：空白关键词 / 未知筛选值不再以 `ok:true` 被推荐为 `search --preset`，`watch run --all` 的结构损坏与语义失效口径保持不变（Issue #3246）。
 
 ## [3.9.46] - 2026-11-29
 
