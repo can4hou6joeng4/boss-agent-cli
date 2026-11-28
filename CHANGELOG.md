@@ -4,11 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 职位 ID 归一统一拒绝漂移值：`job_card`（`show` / `detail` 浏览器兜底）与 `pipeline` / `digest` 的 `encryptJobId` 只接受 strip 后非空字符串或非零整数，bool / 0 / 浮点 / 空白串按缺失处理，不再产出 `"True"` / `"0"` / `"4.5"` 这类伪职位身份；`job_card` 列表元素里的布尔改用 JSON 字面量 `true` / `false`，与导出通道一致（Issue #3202）。
+- 聊天快照 diff 行序稳定且 `prev_date` 漂移不再渲染 `None`：`added` / `removed` / `new_unread` 按快照 / 页内顺序输出，不再随 `PYTHONHASHSEED` 抖动（JSON 信封与 Markdown「已消失」表同一顺序）；`prev_date` 为显式 null 或非字符串时与键缺失同口径归一为 `?`，导出文本不再出现 Python 字面量（Issue #3200）。
+
 ## [3.9.40] - 2026-11-29
 
 ### Fixed
 
-- 聊天快照 diff 行序稳定且 `prev_date` 漂移不再渲染 `None`：`added` / `removed` / `new_unread` 按快照 / 页内顺序输出，不再随 `PYTHONHASHSEED` 抖动（JSON 信封与 Markdown「已消失」表同一顺序）；`prev_date` 为显式 null 或非字符串时与键缺失同口径归一为 `?`，导出文本不再出现 Python 字面量（Issue #3200）。
 - 招聘者最近消息合并按时间取最新一条：同一联系人在 `userLastMsg` / 聊天页快照里返回多条消息时，不再固定取响应首条。此前平台按旧→新返回时 `hr chat` 与向导 `communication` 会展示旧消息和旧时间，Agent 可能对过期消息做跟进判断；没有可比时间戳时仍保持首个作为稳定兜底（Issue #3197）。
 - 自动化决策的候选人快照只使用候选人一侧文本：我方 follow_up / 问卷 / 自定义话术里的「沟通」「近期到岗」「隐私」等词不再计入候选人简历、意图与风险标记。此前默认话术即可把候选人自身 79 分的会话抬到 84 分越过自动执行阈值、自动发起 `exchange_contact`，反向的隐私话术则让会话永久 SKIPPED（Issue #3193）。
 - 面试时间提取识别候选人否定 / 取消语义：「明天下午3点不行」「没空」「去不了」「改到周五吧」不再生成该时刻的面试线索；最新消息明确取消且未给新时刻时停止向更旧消息回退，不再取用已作废的历史时间（Issue #3194）。

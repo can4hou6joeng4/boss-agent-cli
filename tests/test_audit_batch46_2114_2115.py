@@ -51,7 +51,8 @@ def test_text_items_normalizes_nested_non_finite_numbers() -> None:
 def test_text_item_keeps_normal_container_and_scalars() -> None:
 	assert _text_item({"a": 1}) == '{"a": 1}'
 	assert _text_item(10**5000) == ""
-	assert _text_item(True) == "True"
+	# 布尔用 JSON 字面量：与 _cell_text / display.job_field_text 同口径（Issue #3202）。
+	assert _text_item(True) == "true"
 
 
 def test_text_item_deep_nesting_is_missing_value() -> None:

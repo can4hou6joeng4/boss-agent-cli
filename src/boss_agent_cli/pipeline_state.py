@@ -1,7 +1,7 @@
 import time
 from typing import Any
 
-from boss_agent_cli.api.models import dict_items, field_text
+from boss_agent_cli.api.models import dict_items, field_text, usable_job_id
 from boss_agent_cli.services.chat_utils import RELATION_LABELS, int_code, safe_local_time
 
 
@@ -51,7 +51,7 @@ def build_pipeline_items(*, chat_items: list[dict[str, Any]], interview_items: l
 				# 穿过（真值）并把容器 str() 成 Python repr 写进产物 / Markdown
 				# （Issue #2739）。
 				"security_id": field_text(raw, "securityId"),
-				"job_id": field_text(raw, "encryptJobId"),
+				"job_id": usable_job_id(raw.get("encryptJobId")),
 				"company": field_text(raw, "brandName", "-"),
 				"title": field_text(raw, "title", "-"),
 				"relation": RELATION_LABELS.get(int_code(raw.get("relationType")), "未知"),
@@ -68,7 +68,7 @@ def build_pipeline_items(*, chat_items: list[dict[str, Any]], interview_items: l
 				"source": "interview",
 				"stage": "interview",
 				"security_id": field_text(raw, "securityId"),
-				"job_id": field_text(raw, "encryptJobId"),
+				"job_id": usable_job_id(raw.get("encryptJobId")),
 				"company": field_text(raw, "brandName", "-"),
 				"title": field_text(raw, "jobName", "-"),
 				"relation": "面试",
