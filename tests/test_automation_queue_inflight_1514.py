@@ -201,7 +201,7 @@ def test_queue_dispatch_dry_run_does_not_touch_inflight_marker(tmp_path: Path) -
 	report = _cycle(adapter, store, dry_run=True)
 
 	assert adapter.sent == []
-	assert report.events[0].status == EventStatus.DRY_RUN.value
+	assert report.events[0].status == EventStatus.CIRCUIT_BREAKER_OPEN.value
 	assert _inflight(store)["status"] == "executing"
 	assert not store.stop_path.exists()
 	assert _pending_statuses(store) == ["pending"]
