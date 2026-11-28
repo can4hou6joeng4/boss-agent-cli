@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 聊天身份与 raw 标识归一：`stable_uid(0)` 按缺失处理，系统消息（`from.uid=0`）不再被显示成我方发言，uid=0 的不同联系人不再共用身份 `"0"` 导致快照合并 / 分页去重丢行；`chatmsg --raw` 的 `message_id` 跳过容器 / 布尔 / 浮点 / 空白后继续回退 `msgId` / `messageId`；超长整数消息类型码按「其他」归一，不再抛 `ValueError` 让整批摘要失败（Issue #3220）。
+- 简历解析的载荷选择改为「按 `zpData` → `data` → 原文取第一个含可用 `geekDetailInfo` 的映射」：`zpData` 只有空内容、已解包正文带 `data` 兄弟键时不再解析成全空简历；`_first_str` 跳过纯空白串并返回 strip 后的值，空白 `degreeDesc` 不再遮蔽合法的 `degreeName`（Issue #3221）。
+- 爬取导入的稳定职位 ID 与 `usable_job_id` 同口径返回 strip 后的字符串：候选池已有 `" j1 "` 时爬取结果里的 `"j1"` 按同一职位去重，`existing_count` 不再失真、候选池不再重复插行（Issue #3222）。
+
 ## [3.9.44] - 2026-11-29
 
 ### Fixed
