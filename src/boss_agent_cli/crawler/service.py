@@ -399,6 +399,10 @@ class CrawlOutcome:
 		return result
 
 
+#: 列表请求的刻意节流上限；请求预算的等待下限必须容得下它（Issue #3190）。
+_MAX_LIST_PACING_SECONDS = 10.0
+
+
 class CrawlBudget:
 	"""Conservative crawl pacing on top of the common cross-transport budget."""
 
@@ -421,7 +425,7 @@ class CrawlBudget:
 
 	def wait(self, kind: str, on_wait: Callable[[float], None] | None = None) -> None:
 		check_request_control(self._check)
-		low, high = (5.0, 10.0) if kind == "list" else (3.0, 6.0)
+		low, high = (5.0, _MAX_LIST_PACING_SECONDS) if kind == "list" else (3.0, 6.0)
 		interval = self._random_delay(low, high)
 		now = self._clock()
 		remaining = self._cache.reserve_crawl_budget("zhipin:all", now=now, interval=interval)
@@ -577,7 +581,12 @@ class CrawlService:
 		# 调用它：已完成的 run 直接返回既有结果（Issue #1412）。
 		self._preflight = preflight
 		self._unpersisted_risk_lock: cdp_risk_lock.RiskLock | None = None
-		self._request_budget = RequestBudget.for_data_dir(data_dir)
+		# 等待上限必须容得下列表请求的刻意节流（Issue #3190）：CrawlBudget.wait()
+		# 按 5–10 秒节流，未传 pacing_limit 时用户配置的过小等待上限会让第 2 页
+		# 起的请求在节流等待后、发出前被超时拒绝（#2461 的同一口径）。
+		self._request_budget = RequestBudget.for_data_dir(
+			data_dir, pacing_limit=_MAX_LIST_PACING_SECONDS
+		)
 
 	def execution_lock(self, run_id: str) -> AbstractContextManager[bool]:
 		"""同一 crawl run 的执行权：跨进程独占、不等待，进程退出时由操作系统释放。
