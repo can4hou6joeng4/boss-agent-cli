@@ -159,20 +159,20 @@ def save_snapshot_and_diff(
 	# 仍由 _current_diff_identity 回退到 security_id 兼容旧格式。
 	curr_map = {_current_diff_identity(item): item for item in merged if _current_diff_identity(item)}
 	prev_map = {_current_diff_identity(item): item for item in prev_friends if _current_diff_identity(item)}
-	curr_ids = set(curr_map)
-	prev_ids = set(prev_map)
 
-	added = [curr_map[key] for key in (curr_ids - prev_ids)] if baseline_complete else []
+	# 集合差按映射的插入顺序输出：字符串键的 set 迭代顺序随 PYTHONHASHSEED
+	# 变化，同一份数据在不同进程会得到不同的 added / removed / new_unread
+	# 行序，JSON 信封与 Markdown「已消失」表跟着抖动（Issue #3200）。
+	added = [curr_map[key] for key in curr_map if key not in prev_map] if baseline_complete else []
 	# 不完整的采集只能证明“看到了谁”，不能证明“谁消失了”。
-	removed = [prev_map[key] for key in (prev_ids - curr_ids)] if current_complete else []
+	removed = [prev_map[key] for key in prev_map if key not in curr_map] if current_complete else []
 
-	# 新增未读：检测任何未读增量
-	new_unread = []
-	for key in (curr_ids & prev_ids):
-		prev_unread = _unread_count(prev_map[key])
-		curr_unread = _unread_count(curr_map[key])
-		if curr_unread > prev_unread:
-			new_unread.append(curr_map[key])
+	# 新增未读：检测任何未读增量（curr_map 顺序 = 快照 / 页内顺序）
+	new_unread = [
+		item
+		for key, item in curr_map.items()
+		if key in prev_map and _unread_count(item) > _unread_count(prev_map[key])
+	]
 
 	return {
 		"is_first": False,
