@@ -2,6 +2,7 @@ import json
 from typing import Any, NamedTuple
 
 import click
+from click.core import ParameterSource
 
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.cache.store import CacheRecordInvalid, CacheStore, SavedSearchParamsError, saved_search_name_error
@@ -338,15 +339,37 @@ def search_cmd(
 	data_dir = ctx.obj["data_dir"]
 	logger = ctx.obj["logger"]
 	raw_params: dict[str, str] = {}
-	# 校验失败的筛选项若完全来自 preset，错误消息要点名是哪条本地预设：
-	# 用户这次没传任何筛选参数，只说「未知薪资范围」看不出该改哪里。
-	preset_origin = ""
+	# 校验失败的筛选项若来自 preset，错误消息要点名是哪条本地预设；坏值来自
+	# 命令行时则不能让用户删掉一条正常预设（Issue #3243）。显式空串同样算
+	# 显式值，不能被预设反向覆盖（Issue #1569 / #1573）。
+	cli_filters: dict[str, Any] = {
+		"city": city,
+		"salary": salary,
+		"experience": experience,
+		"education": education,
+		"industry": industry,
+		"scale": scale,
+		"stage": stage,
+		"job_type": job_type,
+		"welfare": welfare,
+		"active": active,
+	}
+	preset_filters: dict[str, Any] = {}
+	preset_origin_hint = ""
+	if preset:
+		remove_cmd = _hint_command(ctx, f"preset remove {positional_hint(preset)}")
+		preset_origin_hint = f"（来自 preset '{preset}'，可用 {remove_cmd} 删除后重建）"
+
+	def preset_origin_for(exc: ValueError) -> str:
+		"""只给「失效值确实来自 preset」的错误附加删除重建指引。"""
+		text = str(exc)
+		if any(isinstance(value, str) and value and value in text for value in preset_filters.values()):
+			return preset_origin_hint
+		return ""
+
 	# 记录最终关键词是否由预设补上：坏预设要让用户看到删除重建指引，
 	# 而不是只报一条通用的参数错误（Issue #2528）。
 	query_from_preset = False
-	if preset and not any((city, salary, experience, education, industry, scale, stage, job_type)):
-		remove_cmd = _hint_command(ctx, f"preset remove {positional_hint(preset)}")
-		preset_origin = f"（来自 preset '{preset}'，可用 {remove_cmd} 删除后重建）"
 
 	if preset and (problem := saved_search_name_error(preset)):
 		list_cmd = _hint_command(ctx, "preset list")
@@ -410,6 +433,11 @@ def search_cmd(
 		job_type = job_type if job_type is not None else params.get("job_type")
 		welfare = welfare if welfare is not None else params.get("welfare")
 		active = active if active is not None else params.get("active")
+		preset_filters.update({
+			key: value
+			for key, value in params.items()
+			if key in cli_filters and cli_filters[key] is None and value is not None
+		})
 
 	if search_url:
 		try:
@@ -430,7 +458,9 @@ def search_cmd(
 			query = parsed_url.query
 			query_from_preset = False
 		raw_params.update(parsed_url.params)
-		if parsed_url.page is not None and page == 1:
+		# `--page` 的默认值也是 1，不能只看数值：显式 `--page 1` 必须优先于
+		# 链接页码，与向导 `merge_search_inputs` 的 `page is None` 同口径（Issue #3242）。
+		if parsed_url.page is not None and ctx.get_parameter_source("page") != ParameterSource.COMMANDLINE:
 			page = parsed_url.page
 
 	# 预设里的空白关键词与 `watch run` 同口径拒绝（Issue #1798、#2511、#2513）：
@@ -487,7 +517,7 @@ def search_cmd(
 	try:
 		ensure_supported_city(city)
 	except ValueError as exc:
-		emit_filter_error(ctx, "search", exc, preset_origin)
+		emit_filter_error(ctx, "search", exc, preset_origin_for(exc))
 		return
 
 	try:
@@ -501,14 +531,14 @@ def search_cmd(
 			job_type=job_type,
 		)
 	except ValueError as exc:
-		emit_filter_error(ctx, "search", exc, preset_origin)
+		emit_filter_error(ctx, "search", exc, preset_origin_for(exc))
 		return
 	raw_params.update({key: value for key, value in code_params.items() if value})
 
 	try:
 		active_level = resolve_active_level(active)
 	except ValueError as exc:
-		emit_filter_error(ctx, "search", exc, preset_origin)
+		emit_filter_error(ctx, "search", exc, preset_origin_for(exc))
 		return
 	# 解析福利关键词（支持逗号分隔的多条件组合）
 	welfare_conditions = None
