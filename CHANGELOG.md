@@ -9,6 +9,9 @@
 - 聊天快照的完整性判定与跨天 diff 身份同口径：同日先完整、后不完整观察时，显式空 `uid` 的观察行仍按 #1791 保留在快照里供分页合并，但当日旁车文件写 `{"complete": false}`；读取上一份快照时，含空 `uid` 行的基线不再被当成完整基线，次日完整导出不再把这些人误报「新增」（Issue #3230）。
 - `boss recommend` 不再把非 dict 载荷提前改写成 `{}`：平台把职位放在顶层数组时与向导同口径渲染，整页数据不再丢失且 `pagination.total` 与实际行数一致；`None` / 字符串 / 非对象元素等漂移仍按空列表处理（Issue #3232）。
 - 沟通列表重复页的截断标记改为「只有平台明确 `hasMore=false` 才算完整」：缺失 / `null` / `"true"` / `1` 等未知值保留早停但标记 `truncated: true`，`pipeline` / `digest` 不再把前缀当全量（Issue #3233）。
+- 招聘者聊天摘要的最近消息回退跳过空 `lastMsgInfo`：同一记录里合法的 `lastMessageInfo` 不再被空对象截断，`last_msg` / `msg_status` / `last_time` 不再全部丢失；状态回退同样跳过 `{}` / 布尔 / 浮点等不可用值，合法的 `status` 不再被压掉（Issue #3234、#3237）。
+- `merge_last_messages` 改为按字段应用来源优先级：摘要对象只覆盖它有可用值的字段，沟通列表行自带的 `lastMsg` / `lastTS` 不再被整条覆盖成 `null` 或替换成 `updateTime`（Issue #3236）。
+- 向导 `recruiter_chat_history` 改用与 `hr chatmsg` 相同的招聘者容器解析：空 `messageList` 在 CLI 与向导里都按明确空页处理，`msgList` 等招聘者容器在两个入口都能读出同一份消息（Issue #3235）。
 
 ## [3.9.46] - 2026-11-29
 

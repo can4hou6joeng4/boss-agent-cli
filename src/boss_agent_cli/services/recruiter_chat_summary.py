@@ -81,9 +81,15 @@ def friend_ids_from_items(items: list[dict[str, Any]]) -> list[int]:
 
 
 def last_info(item: dict[str, Any]) -> dict[str, Any]:
+	"""取最近消息对象：``lastMsgInfo`` 为空对象时继续尝试 ``lastMessageInfo``。
+
+	回退链只应跳过不可用值：空对象没有任何字段可读，若把它当权威来源，同一
+	记录里合法的 ``lastMessageInfo`` 永远不会被读取，最近消息 / 状态 / 时间
+	全部变成 null（Issue #3234，与同模块 ``message_text_value`` 的空值口径一致）。
+	"""
 	for key in ("lastMsgInfo", "lastMessageInfo"):
 		info = item.get(key)
-		if isinstance(info, dict):
+		if isinstance(info, dict) and info:
 			return info
 	return {}
 
@@ -112,16 +118,33 @@ def _as_int(value: Any) -> int | None:
 		return None
 
 
+def _usable_status(value: Any) -> Any:
+	"""消息状态编码：非空字符串或非 bool 整数；容器 / 布尔 / 浮点按缺失。
+
+	回退链只跳过不可用值：``{}`` / ``[]`` / ``true`` / ``1.5`` 都不是平台状态
+	编码，不能让它们压掉其它来源里合法的 ``status``（Issue #3237，与 ``int_code``
+	和 ``message_text_value`` 的口径一致）。
+	"""
+	if isinstance(value, str):
+		return value or None
+	if isinstance(value, int) and not isinstance(value, bool):
+		return value
+	return None
+
+
 def message_status_label(item: dict[str, Any], friend_id: int | None = None) -> str | None:
 	# 已读/送达只对招聘者自己发出的消息有意义；候选人发来的消息 status 恒为 0，不能当「发送中」。
 	if last_is_self(item, friend_id) is False:
 		return None
-	status = item.get("msg_status") if item.get("msg_status") is not None else item.get("status")
-	if item.get("lastMsgStatus") not in (None, ""):
-		status = item.get("lastMsgStatus")
-	info = last_info(item)
-	if info.get("status") not in (None, ""):
-		status = info.get("status")
+	status = _usable_status(item.get("msg_status"))
+	if status is None:
+		status = _usable_status(item.get("status"))
+	last_status = _usable_status(item.get("lastMsgStatus"))
+	if last_status is not None:
+		status = last_status
+	info_status = _usable_status(last_info(item).get("status"))
+	if info_status is not None:
+		status = info_status
 	if isinstance(status, str):
 		return status or None
 	if isinstance(status, bool) or not isinstance(status, int):
@@ -275,7 +298,14 @@ def merge_last_messages(
 			message, used = api_summaries[friend_id], source
 		else:
 			message, used = own, "friend_list"
-		item.update({key: value for key, value in message.items() if key != "friendId"})
+		# 来源优先级按字段生效：以沟通列表行自身的归一结果兜底，摘要对象只覆盖
+		# 它有可用值的字段，而不是整条覆盖成 null（Issue #3236，docs/commands.md
+		# 承诺所有来源都拿不到时才是 null）。unread 仍按既有的字段级口径保留。
+		merged_fields = {
+			**own,
+			**{key: value for key, value in message.items() if key != "friendId" and value is not None},
+		}
+		item.update({key: value for key, value in merged_fields.items() if key != "friendId"})
 		if own["unread"] is not None:
 			item["unread"] = own["unread"]
 		if item.get("last_time") is None:
