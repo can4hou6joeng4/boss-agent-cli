@@ -129,6 +129,10 @@ def prepare_render_data(
 	diff_summary = None
 	if not diff_result.get("is_first", True):
 		prev_date = diff_result.get("prev_date", "?")
+		if not isinstance(prev_date, str) or not prev_date.strip():
+			# 键缺失与显式 null / 类型漂移同口径：非字符串不能落进导出文本，
+			# 否则页面与 Markdown 会显示 Python 字面量「None」（Issue #3200）。
+			prev_date = "?"
 		parts = []
 		added_count = len(added)
 		removed_count = len(_diff_items(diff_result, "removed"))
