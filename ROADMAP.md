@@ -4,6 +4,8 @@
 
 ## 已发布
 
+v3.9.36（2026-11-28）：原子写入与 salt 创建的临时文件清理改为 best-effort，清理失败不再覆盖提交阶段的主错误，也不会把已成功的写入报成失败（Issue #3163）。
+
 v3.9.35（2026-11-28）：自动化 `write_state()` 的写侧与读侧统一以 `state.json` 里仍打开的熔断为准，`stop.json` 的关闭标记不再让 dry-run checkpoint 抹掉停止闩锁，只有显式 resume 能清除（Issue #3160）。
 
 v3.9.34（2026-11-28）：向导恢复指引对带前导减号的简历名 / run_id 补 `--` 保护并保留本次 `--data-dir`；简历导出本地写入失败的 `LOCAL_IO_ERROR.details` 保留 errno、`strerror` 与原因（Issue #3155 #3156）。
