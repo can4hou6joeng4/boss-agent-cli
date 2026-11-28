@@ -302,6 +302,26 @@ class RequestNotSentLocalError(RequestNotSentError):
 	"""
 
 
+def _marked_unsent_local_cause(exc: RequestNotSentLocalError) -> BaseException | None:
+	"""取回预派发原始本地异常并保留「请求未发出」证据；无 cause 时返回 None。
+
+	Issue #2437 要求恢复指引沿用原始错误码（LOCAL_IO_ERROR 等），因此这里
+	重抛的是 ``sqlite3.Error`` / ``OSError`` 本身；但裸异常不再携带派发前失败
+	的事实，预约层会把确定未发出的写请求当成结果未知，永久保留 pending
+	（Issue #3240）。``request_sent=False`` 与预算 / 时限异常是同一份证据，
+	由 ``services.candidate_actions.exception_reports_request_unsent`` 消费。
+	属性写入失败时原样返回，不能改变异常类型或反转安全方向。
+	"""
+	cause = exc.__cause__
+	if cause is not None:
+		try:
+			cause.request_sent = False  # type: ignore[attr-defined]
+		except Exception:
+			pass
+		return cause
+	return None
+
+
 class BrowserSession:
 	"""Persistent browser session that makes API calls via bounded Chromium evaluation.
 
@@ -890,7 +910,7 @@ class BrowserSession:
 			# 预算 / 租约等本地状态错误只可能发生在派发之前：平台侧确定没有
 			# 收到请求，但恢复指引属于原始错误码（LOCAL_IO_ERROR 等），不能
 			# 折叠成 NETWORK_ERROR 或 ACTION_UNCONFIRMED（Issue #2437）。
-			cause = exc.__cause__
+			cause = _marked_unsent_local_cause(exc)
 			if cause is None:
 				return self._not_sent_response()
 			raise cause
@@ -924,7 +944,7 @@ class BrowserSession:
 			try:
 				result = self._send_fetch(payload, endpoint)
 			except RequestNotSentLocalError as exc:
-				cause = exc.__cause__
+				cause = _marked_unsent_local_cause(exc)
 				if cause is None:
 					return self._not_sent_response()
 				raise cause

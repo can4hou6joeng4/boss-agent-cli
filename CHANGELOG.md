@@ -12,6 +12,7 @@
 - 招聘者聊天摘要的最近消息回退跳过空 `lastMsgInfo`：同一记录里合法的 `lastMessageInfo` 不再被空对象截断，`last_msg` / `msg_status` / `last_time` 不再全部丢失；状态回退同样跳过 `{}` / 布尔 / 浮点等不可用值，合法的 `status` 不再被压掉（Issue #3234、#3237）。
 - `merge_last_messages` 改为按字段应用来源优先级：摘要对象只覆盖它有可用值的字段，沟通列表行自带的 `lastMsg` / `lastTS` 不再被整条覆盖成 `null` 或替换成 `updateTime`（Issue #3236）。
 - 向导 `recruiter_chat_history` 改用与 `hr chatmsg` 相同的招聘者容器解析：空 `messageList` 在 CLI 与向导里都按明确空页处理，`msgList` 等招聘者容器在两个入口都能读出同一份消息（Issue #3235）。
+- 浏览器通道预派发阶段（`Runtime.evaluate` 之前）的本地 SQLite / `OSError` 在重抛原始异常时保留 `request_sent=False` 证据：写预约正确释放，不再把确定未发出的请求误报 `ACTION_UNCONFIRMED` 并永久占用 pending；`LOCAL_IO_ERROR` / `CACHE_BUSY` 的恢复指引保持不变（Issue #3240）。
 
 ## [3.9.46] - 2026-11-29
 
