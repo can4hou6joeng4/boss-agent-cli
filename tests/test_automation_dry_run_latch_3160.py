@@ -44,3 +44,15 @@ def test_write_state_keeps_open_breaker_against_closed_stop_marker(tmp_path: Pat
 	persisted = json.loads(store.state_path.read_text(encoding="utf-8"))
 	assert persisted["autonomy"]["circuit_breaker"]["open"] is True
 	assert AutomationStore.stop_reason_for(tmp_path) == "manual-stop"
+
+
+def test_stale_open_snapshot_after_resume_stays_closed(tmp_path: Path) -> None:
+	"""修复写侧优先级不能反过来让显式 resume 后的旧快照复活熔断。"""
+	store = _store_with_mixed_latch(tmp_path)
+	assert store.resume() is True
+
+	store.write_state({"autonomy": {"circuit_breaker": {"open": True, "reason": "manual-stop"}}})
+
+	persisted = json.loads(store.state_path.read_text(encoding="utf-8"))
+	assert persisted["autonomy"]["circuit_breaker"]["open"] is False
+	assert AutomationStore.stop_reason_for(tmp_path) is None
