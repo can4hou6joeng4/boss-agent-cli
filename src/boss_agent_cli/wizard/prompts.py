@@ -855,9 +855,15 @@ def collect_wizard_input(
 
 
 def _first_value(item: Mapping[str, Any], names: Sequence[str]) -> Any:
+	"""按优先级取第一个可渲染为文本的值；容器 / 布尔 / 空白不吞掉后续回退。
+
+	与 ``_first_scalar_text`` 的「前值不可用不遮蔽后续」同口径（Issue #3205）：
+	``title={"bad": 1}`` 时应继续取 ``jobName``，``company={"name": ...}``
+	时应取 ``brandName``。数值标量原样返回，交给调用方的 ``_scalar_text`` 归一。
+	"""
 	for name in names:
 		value = item.get(name)
-		if value not in (None, ""):
+		if _scalar_text(value):
 			return value
 	return None
 
@@ -874,6 +880,23 @@ def _scalar_text(value: Any) -> str:
 	if isinstance(value, float) and not math.isfinite(value):
 		return ""
 	return safe_text(value).strip()
+
+
+def _first_identifier_text(item: Mapping[str, Any], names: Sequence[str]) -> str:
+	"""动作 inputs 的标识文本：跳过 0 / 布尔 / 容器 / 空白等不可用值。
+
+	``job_id=0`` / ``security_id=True`` 这类漂移值既不能作为写动作的参数，也
+	不能遮蔽后续的 ``encryptJobId`` / ``securityId`` 合法来源（Issue #3205）。
+	非零整数照常转成文本，与 ``usable_job_id`` 的口径一致。
+	"""
+	for name in names:
+		value = item.get(name)
+		if isinstance(value, bool) or value in (None, ""):
+			continue
+		text = _scalar_text(value)
+		if text and text != "0":
+			return text
+	return ""
 
 
 def _first_scalar_text(*values: Any) -> str:
@@ -934,7 +957,7 @@ def _result_menu_options(
 		if kind in {"job", "shortlist"}:
 			title = _first_scalar_text(_first_value(item, ("title", "jobName", "name")))
 			if not title:
-				job_id = _first_scalar_text(_first_value(item, ("job_id", "encryptJobId")))
+				job_id = _first_identifier_text(item, ("job_id", "encryptJobId"))
 				title = f"职位 {job_id[:10]}…" if job_id else "未命名职位"
 			owner = _first_scalar_text(_first_value(item, ("company", "brandName", "companyName"))) or "公司未注明"
 			details = [
@@ -1021,9 +1044,9 @@ def _is_crawl_local_job(item: Mapping[str, Any]) -> bool:
 
 
 def _candidate_job_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: str) -> WizardInput | None:
-	security_id = _scalar_text(_first_value(item, ("security_id", "securityId")))
-	job_id = _scalar_text(_first_value(item, ("job_id", "encryptJobId", "jobId")))
-	lid = _scalar_text(_first_value(item, ("lid",)))
+	security_id = _first_identifier_text(item, ("security_id", "securityId"))
+	job_id = _first_identifier_text(item, ("job_id", "encryptJobId", "jobId"))
+	lid = _first_identifier_text(item, ("lid",))
 	inputs: dict[str, Any] = {"security_id": security_id, "job_id": job_id}
 	if lid:
 		inputs["lid"] = lid
@@ -1073,9 +1096,9 @@ def _candidate_job_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform
 
 
 def _candidate_friend_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: str) -> WizardInput | None:
-	security_id = _scalar_text(_first_value(item, ("security_id", "securityId")))
-	gid = _scalar_text(_first_value(item, ("gid", "uid", "friendId", "friend_id")))
-	job_id = _scalar_text(_first_value(item, ("job_id", "encryptJobId", "jobId")))
+	security_id = _first_identifier_text(item, ("security_id", "securityId"))
+	gid = _first_identifier_text(item, ("gid", "uid", "friendId", "friend_id"))
+	job_id = _first_identifier_text(item, ("job_id", "encryptJobId", "jobId"))
 	actions: list[MenuOption] = []
 	if security_id and gid:
 		actions.append(MenuOption("chat_history", "查看聊天记录"))
@@ -1178,8 +1201,8 @@ def _candidate_watch_follow_up(menu: MenuDriver, item: Mapping[str, Any], platfo
 
 
 def _candidate_pipeline_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: str) -> WizardInput | None:
-	security_id = _scalar_text(_first_value(item, ("security_id", "securityId")))
-	job_id = _scalar_text(_first_value(item, ("job_id", "encryptJobId", "jobId")))
+	security_id = _first_identifier_text(item, ("security_id", "securityId"))
+	job_id = _first_identifier_text(item, ("job_id", "encryptJobId", "jobId"))
 	if not security_id:
 		return None
 	actions = [
@@ -1218,9 +1241,9 @@ def _candidate_pipeline_follow_up(menu: MenuDriver, item: Mapping[str, Any], pla
 
 
 def _recruiter_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: str) -> WizardInput | None:
-	geek_id = _scalar_text(_first_value(item, ("geek_id", "geekId", "encryptGeekId")))
-	job_id = _scalar_text(_first_value(item, ("job_id", "jobId", "encryptJobId")))
-	security_id = _scalar_text(_first_value(item, ("security_id", "securityId")))
+	geek_id = _first_identifier_text(item, ("geek_id", "geekId", "encryptGeekId"))
+	job_id = _first_identifier_text(item, ("job_id", "jobId", "encryptJobId"))
+	security_id = _first_identifier_text(item, ("security_id", "securityId"))
 	friend_id = _friend_id_input(item, ("friend_id", "friendId", "uid", "gid"))
 	actions: list[MenuOption] = []
 	if geek_id and job_id:
@@ -1259,7 +1282,7 @@ def _recruiter_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: st
 
 
 def _recruiter_job_follow_up(menu: MenuDriver, item: Mapping[str, Any], platform: str) -> WizardInput | None:
-	job_id = _scalar_text(_first_value(item, ("job_id", "jobId", "encryptJobId", "id")))
+	job_id = _first_identifier_text(item, ("job_id", "jobId", "encryptJobId", "id"))
 	if not job_id:
 		return None
 	action = menu.select(
@@ -1318,6 +1341,10 @@ def _resolve_list_follow_up(
 		items = _find_result_items(last_result, ("items", "list"))
 		if items:
 			return items, "watch", _candidate_watch_follow_up
+		# watch run 的新增职位与 CLI 同口径进入职位后续菜单（Issue #3205）。
+		new_items = _find_result_items(last_result, ("new_items",))
+		if new_items:
+			return new_items, "job", _candidate_job_follow_up
 		return None
 	if role == "recruiter" and goal in {"candidates", "applications", "communication", "last_messages"}:
 		items = _find_result_items(last_result, ("items", "geekList", "friendList", "list", "result", "messages"))
