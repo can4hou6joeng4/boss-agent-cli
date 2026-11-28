@@ -111,8 +111,9 @@ def message_list(platform_data: Any) -> list[dict[str, Any]]:
 
 
 # 超过 4300 位的整数 str() 会抛 ValueError（Python 3.11+ 安全上限）；
-# 与 output._MAX_SAFE_INT_BITS 同口径，超过即按缺失处理。
-_MAX_UID_INT_BITS = 14284
+# 这里不按 bit_length 预检：恰好 4300 位的整数 bit_length 已是 14285，
+# 但 str() 正常成功（与 api.models.safe_text / Issue #2736 同口径）。
+# 只有实际转换失败才按缺失处理。
 
 
 def stable_uid(value: Any) -> str:
@@ -121,8 +122,7 @@ def stable_uid(value: Any) -> str:
 	真实平台用整数 uid（如 ``10001``），历史快照也有字符串形态，两者都要
 	保留。布尔 / 容器 / 浮点漂移时 ``str()`` 会让不同联系人共用 ``"True"``
 	/ ``"{}"`` 这类 key——翻页签名误判重复页、整页联系人被当作已读跳过，
-	快照合并只留下最后一个；超过 4300 位的整数在 ``str()`` 直接抛
-	``ValueError``。漂移值按缺失处理，由调用方回退轮换的 securityId。
+	快照合并只留下最后一个；超过安全上限的整数由 ``safe_text`` 按缺失处理。
 
 	整数 0 同样是缺失：平台用 ``from.uid=0`` 表示系统消息（与
 	``automation.boss_adapter`` / ``usable_job_id`` 同口径），当成身份会让
@@ -131,7 +131,7 @@ def stable_uid(value: Any) -> str:
 	if isinstance(value, str):
 		return value.strip()
 	if isinstance(value, int) and not isinstance(value, bool):
-		return str(value) if value and value.bit_length() <= _MAX_UID_INT_BITS else ""
+		return safe_text(value) if value else ""
 	return ""
 
 
@@ -152,7 +152,7 @@ def message_text_value(value: Any) -> str | None:
 	if isinstance(value, str):
 		return value or None
 	if isinstance(value, int):
-		return str(value) if value.bit_length() <= _MAX_UID_INT_BITS else None
+		return safe_text(value) or None
 	if isinstance(value, float):
 		return str(value) if math.isfinite(value) else None
 	return None
@@ -176,20 +176,23 @@ def message_type_label(msg_type: Any) -> str:
 	"""平台消息类型编码的可读标签；布尔不是类型编码（Issue #915）。
 
 	缺失与容器类型没有可展示的编码：``f"其他({msg_type})"`` 会把 ``None`` 或
-	Python dict repr 打给真人（Issue #3050）。它们统一按「其他」归一；未知
-	整数编码保留 ``其他(99)``，布尔保留既有口径 ``其他(True)``。
+	Python dict repr 打给真人（Issue #3050）。非有限浮点（JSON 的 NaN /
+	Infinity）同样不是编码，不能把 ``nan`` / ``inf`` 字面量打进信封
+	（Issue #3248）。它们统一按「其他」归一；未知整数编码保留 ``其他(99)``，
+	布尔保留既有口径 ``其他(True)``。
 	"""
 	code = int_code(msg_type)
 	if code is not None:
 		label = _MSG_TYPE_MAP.get(code)
 		if label is not None:
 			return label
-		# 超过 4300 位的整数连 f-string 都会抛 ValueError：服务层直调时不能让
-		# 一条坏编码让整批摘要失败（Issue #3220）。容器 / 缺失同样按「其他」。
-		if code.bit_length() > _MAX_UID_INT_BITS:
-			return "其他"
-		return f"其他({code})"
+		# 是否可转字符串必须实际调用 str()：4300 位整数 bit_length 已超旧预检
+		# 阈值但 str() 正常成功；超上限时才按「其他」归一（Issue #3247）。
+		text = safe_text(code)
+		return f"其他({text})" if text else "其他"
 	if msg_type is None or isinstance(msg_type, (dict, list, tuple, set)):
+		return "其他"
+	if isinstance(msg_type, float) and not math.isfinite(msg_type):
 		return "其他"
 	return f"其他({msg_type})"
 
@@ -237,14 +240,14 @@ def _message_id(msg: dict[str, Any]) -> Any:
 
 	容器 / 布尔 / 浮点 / 空白串都不是可用的消息标识，不能因为它们为真就
 	遮蔽后面的合法键（Issue #3220；与 #3075 的 ``_first_present`` 同族）。
-	非零整数保留原类型：历史快照与平台推送都有整数形态；超长整数按缺失
-	处理，避免成为下游无法使用的标识。
+	非零整数保留原类型：历史快照与平台推送都有整数形态；是否可转换由
+	``safe_text`` 实际判定，超过安全上限才按缺失处理（Issue #3247）。
 	"""
 	for key in ("id", "msgId", "messageId"):
 		value = msg.get(key)
 		if isinstance(value, str) and value.strip():
 			return value.strip()
-		if type(value) is int and value != 0 and value.bit_length() <= _MAX_UID_INT_BITS:
+		if type(value) is int and value != 0 and safe_text(value):
 			return value
 	return None
 
