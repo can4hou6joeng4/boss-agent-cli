@@ -95,7 +95,11 @@ from boss_agent_cli.crawler.transport import DrissionCrawlerSession, ensure_craw
 from boss_agent_cli.services.install_extras import extras_requirement
 from boss_agent_cli.services.labels import LABEL_MAP, brief_label, parse_label_id
 from boss_agent_cli.services.recommend_items import build_recommend_items
-from boss_agent_cli.services.recruiter_chat_summary import enrich_friend_summaries, normalize_last_message
+from boss_agent_cli.services.recruiter_chat_summary import (
+	enrich_friend_summaries,
+	message_items as recruiter_message_items,
+	normalize_last_message,
+)
 from boss_agent_cli.services.recruiter_last_messages import (
 	DEFAULT_SUMMARY_LIMIT,
 	MAX_SUMMARY_LIMIT,
@@ -3329,7 +3333,10 @@ def _recruiter_chat_history(context: ActionContext, inputs: Mapping[str, Any], p
 			max_msg_id=_optional_int_input(inputs, "max_msg_id", minimum=1),
 		),
 		"聊天记录获取失败",
-		list_extractor=message_list,
+		# 与 `hr chatmsg` 共用同一份招聘者容器解析（Issue #3235）：候选人侧
+		# 的 message_list 把空数组视为缺失继续回退，而 #3038 已钉死招聘者
+		# 聊天页「首选容器为空就是明确空页」，两侧入口不能再给出不同条数。
+		list_extractor=recruiter_message_items,
 	)
 
 
