@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.46] - 2026-11-29
+
 ### Fixed
 
 - 平台响应无法判定时按结果未知处理：布尔 `code` 的 `INTERNAL_ERROR` 加入 `_UNKNOWN_CODES`，`classify_platform_response` 不再释放 `greet` / `apply` 预约，同一职位下一次调用按 `ACTION_UNCONFIRMED` 拦下；向导 `_unwrap` 的写步骤同样记 `replay_safe: false`，`--resume` 不再重放结果未知的写请求（Issue #3225）。
