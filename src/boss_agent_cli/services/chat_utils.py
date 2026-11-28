@@ -123,11 +123,15 @@ def stable_uid(value: Any) -> str:
 	/ ``"{}"`` 这类 key——翻页签名误判重复页、整页联系人被当作已读跳过，
 	快照合并只留下最后一个；超过 4300 位的整数在 ``str()`` 直接抛
 	``ValueError``。漂移值按缺失处理，由调用方回退轮换的 securityId。
+
+	整数 0 同样是缺失：平台用 ``from.uid=0`` 表示系统消息（与
+	``automation.boss_adapter`` / ``usable_job_id`` 同口径），当成身份会让
+	系统消息被标成我方发言、不同联系人共用 ``"0"``（Issue #3220）。
 	"""
 	if isinstance(value, str):
 		return value.strip()
 	if isinstance(value, int) and not isinstance(value, bool):
-		return str(value) if value.bit_length() <= _MAX_UID_INT_BITS else ""
+		return str(value) if value and value.bit_length() <= _MAX_UID_INT_BITS else ""
 	return ""
 
 
@@ -177,7 +181,14 @@ def message_type_label(msg_type: Any) -> str:
 	"""
 	code = int_code(msg_type)
 	if code is not None:
-		return _MSG_TYPE_MAP.get(code, f"其他({code})")
+		label = _MSG_TYPE_MAP.get(code)
+		if label is not None:
+			return label
+		# 超过 4300 位的整数连 f-string 都会抛 ValueError：服务层直调时不能让
+		# 一条坏编码让整批摘要失败（Issue #3220）。容器 / 缺失同样按「其他」。
+		if code.bit_length() > _MAX_UID_INT_BITS:
+			return "其他"
+		return f"其他({code})"
 	if msg_type is None or isinstance(msg_type, (dict, list, tuple, set)):
 		return "其他"
 	return f"其他({msg_type})"
@@ -218,6 +229,23 @@ def _first_present(primary: dict[str, Any], secondary: dict[str, Any], keys: tup
 			value = source.get(key)
 			if isinstance(value, str) and value.strip():
 				return value.strip()
+	return None
+
+
+def _message_id(msg: dict[str, Any]) -> Any:
+	"""消息标识：按 ``id`` → ``msgId`` → ``messageId`` 取第一个可用值。
+
+	容器 / 布尔 / 浮点 / 空白串都不是可用的消息标识，不能因为它们为真就
+	遮蔽后面的合法键（Issue #3220；与 #3075 的 ``_first_present`` 同族）。
+	非零整数保留原类型：历史快照与平台推送都有整数形态；超长整数按缺失
+	处理，避免成为下游无法使用的标识。
+	"""
+	for key in ("id", "msgId", "messageId"):
+		value = msg.get(key)
+		if isinstance(value, str) and value.strip():
+			return value.strip()
+		if type(value) is int and value != 0 and value.bit_length() <= _MAX_UID_INT_BITS:
+			return value
 	return None
 
 
@@ -282,7 +310,7 @@ def normalize_chat_message(
 	if include_raw:
 		normalized.update(
 			{
-				"message_id": msg.get("id") or msg.get("msgId") or msg.get("messageId"),
+				"message_id": _message_id(msg),
 				"type_code": msg.get("type"),
 				"timestamp": msg.get("time"),
 				"body": body,

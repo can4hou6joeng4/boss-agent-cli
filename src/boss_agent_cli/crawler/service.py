@@ -1451,9 +1451,14 @@ def _stable_job_id(value: Any) -> str:
 	显式排除。容器与浮点同理：``str()`` 出来的 ``"{'a': 1}"`` / ``"1.5"``
 	不是平台下发的标识，写进候选池后既不能用于请求，还会让不同职位以同一个
 	伪主键互相去重（Issue #3185）。
+
+	字符串返回 strip 后的值：``shortlist add`` 接受带首尾空白的 argv 并原样
+	落库，去重键不归一会让 ``" j1 "`` 与 ``"j1"`` 被当成两个职位，导入时
+	重复插行、``existing_count`` 失真（Issue #3222；与 ``usable_job_id``
+	同口径）。
 	"""
 	if isinstance(value, str):
-		return value if value.strip() else ""
+		return value.strip()
 	if type(value) is int and value != 0:
 		return safe_text(value)
 	return ""

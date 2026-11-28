@@ -25,11 +25,13 @@ def _first_str(item: dict[str, Any], *keys: str) -> str:
 	``_safe_str(item.get(a) or item.get(b))`` 在 ``a`` 是真值但不是字符串
 	（数组 / 对象 / 数字）时由 ``or`` 先选中它，再被 ``_safe_str`` 归空串，
 	合法的回退键 ``b`` 不再被读取（Issue #2750；与 #2723 / #2740 同类）。
+	纯空白字符串同样不是可用值：视觉空白的 ``degreeDesc`` 不能遮蔽合法的
+	``degreeName``（Issue #3221）。
 	"""
 	for key in keys:
 		value = item.get(key)
-		if isinstance(value, str) and value:
-			return value
+		if isinstance(value, str) and value.strip():
+			return value.strip()
 	return ""
 
 
@@ -108,6 +110,11 @@ def _parse_competitive(info: dict[str, Any]) -> list[str]:
 	return [_safe_str(t.get("content")) for t in dict_items(jc.get("tips"))]
 
 
+def _has_resume_content(candidate: Any) -> bool:
+	"""载荷是否含可用的简历正文：``geekDetailInfo`` 必须是非空映射。"""
+	return isinstance(candidate, dict) and bool(field_dict(candidate, "geekDetailInfo"))
+
+
 def parse_resume(raw: dict[str, Any]) -> dict[str, Any]:
 	"""从 view_geek 响应解析结构化简历。
 
@@ -123,17 +130,17 @@ def parse_resume(raw: dict[str, Any]) -> dict[str, Any]:
 		结构化简历：basic / expectation / work_experience /
 		project_experience / education / competitive_analysis / certifications
 	"""
-	# `zpData` 为 null 时不能就此判空：旧格式把数据放在 `data` 里，null 遮蔽
-	# 有效数据会让整份简历解析成空（Issue #1808）。空对象 `{}` 同样是「无内容」，
-	# 不能让旧格式 `data` 里的整份简历被静默丢弃（Issue #2433）。
-	payload: Any = None
+	# 载荷选择按「有可用 geekDetailInfo 内容」优先，而不是只看容器真假：
+	# `zpData` 为 null / 空对象 / 只有 ``geekDetailInfo: None`` 时继续回退
+	# `data` 与原文；已解包正文恰好带 `data` 兄弟键时，兄弟键不能遮蔽正文
+	# 自身（Issue #1808 / #2433 / #3221）。都无内容时保持原优先级，输出仍是
+	# 合法的空结构。
+	payload: Any = {}
 	if isinstance(raw, dict):
-		candidate = raw.get("zpData")
-		if not isinstance(candidate, dict) or not candidate:
-			candidate = raw.get("data", raw)
-		payload = candidate
-	if not isinstance(payload, dict):
-		payload = {}
+		candidates = (raw.get("zpData"), raw.get("data"), raw)
+		payload = next((candidate for candidate in candidates if _has_resume_content(candidate)), None)
+		if payload is None:
+			payload = next((candidate for candidate in candidates if isinstance(candidate, dict)), {})
 	info = field_dict(payload, "geekDetailInfo")
 
 	certs = [
