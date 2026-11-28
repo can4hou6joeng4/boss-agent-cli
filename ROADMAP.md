@@ -4,6 +4,8 @@
 
 ## 已发布
 
+v3.9.38（2026-11-28）：自动化队列的 `platform` 归属键缺字段 / 空串时按状态损坏 fail-closed；`CREATE_INTERVIEW_LEAD` 与其它动作共用 `allowed_actions` 与 `auto_execute_threshold` 门控（Issue #3171、#3173）。
+
 v3.9.37（2026-11-28）：`crawl` 与 `ai` 命令族的后继 / 恢复提示统一保护前导减号位置参数并把选项前置，带 `-` 的 run_id 与简历名可直接重放（Issue #3165、#3168）。
 
 v3.9.36（2026-11-28）：原子写入与 salt 创建的临时文件清理改为 best-effort，清理失败不再覆盖提交阶段的主错误，也不会把已成功的写入报成失败（Issue #3163）。
