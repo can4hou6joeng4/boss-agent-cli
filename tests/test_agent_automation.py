@@ -891,10 +891,11 @@ def test_agent_queue_accepts_numeric_confidence(tmp_path: Path) -> None:
 	queue_dir = tmp_path / "automation"
 	queue_dir.mkdir()
 	# status 必须显式给出：缺字段按状态损坏拒绝（Issue #2022）。
+	# platform 同理：归属键缺字段按状态损坏拒绝（Issue #3171）。
 	rows = [
-		{"id": "p-1", "status": "pending", "confidence": 1},
-		{"id": "p-2", "status": "pending", "confidence": "0.5"},
-		{"id": "p-3", "status": "pending"},
+		{"id": "p-1", "platform": "zhipin", "status": "pending", "confidence": 1},
+		{"id": "p-2", "platform": "zhipin", "status": "pending", "confidence": "0.5"},
+		{"id": "p-3", "platform": "zhipin", "status": "pending"},
 	]
 	(queue_dir / "pending-actions.jsonl").write_text(
 		"".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8",

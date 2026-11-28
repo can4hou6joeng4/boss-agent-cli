@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 自动化队列的 `platform` 归属键改为 fail-closed：`pending-actions.jsonl` / `human-review-queue.jsonl` 缺字段、空串或纯空白时按状态损坏上报。此前默认成 `""` 的 executing 行不参与在途认领，同候选人 pending 仍会在同一轮派发；pending 行被 `agent run` 静默跳过却被 `agent stats` 计数；`agent review approve` 也会生成这类不可处理的行（Issue #3171）。
+
 ## [3.9.37] - 2026-11-28
 
 ### Fixed

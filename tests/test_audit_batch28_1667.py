@@ -67,7 +67,7 @@ def test_agent_stats_reports_drifted_pending_queue(tmp_path: Path) -> None:
 def test_stats_validates_review_rows(tmp_path: Path) -> None:
 	store = AutomationStore(tmp_path)
 	store.reviews_path.write_text(
-		json.dumps({"id": "r1", "status": "review", "confidence": "NaN-ish"}) + "\n",
+		json.dumps({"id": "r1", "platform": "zhipin", "status": "review", "confidence": "NaN-ish"}) + "\n",
 		encoding="utf-8",
 	)
 	with pytest.raises(ValueError, match="confidence"):
@@ -77,7 +77,7 @@ def test_stats_validates_review_rows(tmp_path: Path) -> None:
 def test_stats_counts_valid_rows_unchanged(tmp_path: Path) -> None:
 	store = _write_pending(tmp_path, [_pending_row(), _pending_row(id="p2", status="executed")])
 	store.reviews_path.write_text(
-		json.dumps({"id": "r1", "status": "review", "confidence": 0.8}) + "\n",
+		json.dumps({"id": "r1", "platform": "zhipin", "status": "review", "confidence": 0.8}) + "\n",
 		encoding="utf-8",
 	)
 	stats = store.stats()
