@@ -24,6 +24,8 @@ class OutputPathProblem(Enum):
 	NOT_WRITABLE = "not_writable"
 	UNEXPANDABLE_USER = "unexpandable_user"
 	FILENAME_NOT_UTF8 = "filename_not_utf8"
+	TRAILING_SEPARATOR = "trailing_separator"
+	NAME_TOO_LONG = "name_too_long"
 
 
 #: APFS 拒绝创建文件名不是合法 UTF-8 的文件（``os.replace`` 抛 EILSEQ）；
@@ -41,6 +43,22 @@ def _utf8_representable(path: Path) -> bool:
 		# 代理项，surrogateescape 只能编码 U+DC80–U+DCFF。
 		return False
 	return True
+
+
+def _trailing_directory_syntax(path: str | os.PathLike[str]) -> bool:
+	"""原始字符串里的目录语法：末尾分隔符或 `/.`、`/..`。
+
+	``Path("out/")`` 会把末尾分隔符归一化掉（得到 ``Path("out")``），
+	``Path("out/.")`` 同样得到 ``Path("out")``；预检只看归一化后的路径就会把
+	「用户要求目录」误判成「要写同名的普通文件」，写入阶段真的建出文件而不是
+	在参数阶段拒绝（Issue #3208）。``Path`` 对象构造时就已丢失原始写法，这里
+	只对字符串 / bytes 路径有意义，与 ``-o`` 的 Click 选项一致。
+	"""
+	raw = os.fsdecode(os.fspath(path))
+	separators = tuple(separator for separator in (os.sep, os.altsep) if separator)
+	if raw.endswith(separators):
+		return True
+	return any(raw.endswith(separator + ".") or raw.endswith(separator + "..") for separator in separators)
 
 
 def _expand_user(path: str | os.PathLike[str]) -> Path:
@@ -174,11 +192,32 @@ def inspect_output_path(path: str | os.PathLike[str]) -> tuple[Path, OutputPathP
 	# 错误必须在副作用之前暴露（Issue #2458）。
 	if _FS_REQUIRES_UTF8_NAMES and not _utf8_representable(target):
 		return target, OutputPathProblem.FILENAME_NOT_UTF8
+	# 超长名 / 超长路径的 lstat 抛 ENAMETOOLONG：这是确定性参数错误，归
+	# INVALID_PARAM 并提示缩短路径，而不是落成 LOCAL_IO_ERROR 让用户去查
+	# 磁盘与权限（Issue #3208）。
+	try:
+		target_mode = _lstat_mode(target)
+	except OSError as exc:
+		if exc.errno == errno.ENAMETOOLONG:
+			return target, OutputPathProblem.NAME_TOO_LONG
+		raise
+	# 目录语法（末尾分隔符 / `/.` / `..`）在 Path() 里已被归一化掉：目标已存在
+	# 且是目录时按 IS_DIRECTORY 收口，其余情形（不存在、是文件、指向非目录的
+	# 链接）都按参数错误拒绝——继续走下去会建出同名文件或留下空目录
+	# （Issue #3208）。
+	if _trailing_directory_syntax(path):
+		followed_mode = (
+			_stat_mode(target) if target_mode is not None and stat.S_ISLNK(target_mode) else target_mode
+		)
+		return target, (
+			OutputPathProblem.IS_DIRECTORY
+			if followed_mode is not None and stat.S_ISDIR(followed_mode)
+			else OutputPathProblem.TRAILING_SEPARATOR
+		)
 	# 符号链接不是普通文件：``is_file()`` 会跟随链接把「链接指向普通文件」判成
 	# 可写，而原子写入的 ``os.replace`` 替换的是链接本身，真实目标保持旧内容
 	# （Issue #1355）。悬空链接的 ``exists()`` 为 False，同样必须按非普通文件
 	# 拒绝，否则会被当成「尚不存在的新文件」。
-	target_mode = _lstat_mode(target)
 	if target_mode is not None and stat.S_ISLNK(target_mode):
 		return target, OutputPathProblem.NOT_REGULAR
 	if target_mode is not None and stat.S_ISDIR(target_mode):
