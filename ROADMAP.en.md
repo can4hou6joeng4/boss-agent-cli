@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.37 (2026-11-28): successor/recovery hints in the `crawl` and `ai` command families now protect dash-leading positional arguments and put options first, so run_ids and resume names starting with `-` can be replayed verbatim (Issues #3165, #3168).
+
 v3.9.36 (2026-11-28): temp-file cleanup in atomic writers and salt creation is now best-effort, so a cleanup failure no longer masks the primary commit error or reports a successful write as failed (Issue #3163).
 
 v3.9.35 (2026-11-28): automation `write_state()` now follows the same precedence as the read path: an open breaker in `state.json` survives a closed `stop.json` marker, so dry-run checkpoints cannot clear the stop latch; only an explicit resume can (Issue #3160).
