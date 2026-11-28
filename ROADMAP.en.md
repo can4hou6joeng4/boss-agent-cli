@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.42 (2026-11-29): wizard result menus and the job detail panel keep usable fallbacks when earlier fields drift to containers / booleans / blanks; watch runs show hit / seen counts and new jobs, which can be opened for detail or apply from the result menu (Issue #3205).
+
 v3.9.41 (2026-11-29): chat export diff ordering is stable across processes and drifted `prev_date` no longer renders `None`; job-id normalization rejects type-drifted values (bool / 0 / float / blank) and `job_card` list booleans use JSON literals (Issues #3200, #3202).
 
 v3.9.40 (2026-11-29): `crawl shortlist` imports reject type-drifted identifiers; `crawl status` / `resume` fail closed on non-object `hook_results` entries; the risk-lock fallback write and stale cleanup stay inside the data directory; the crawl request budget applies the list-pacing wait floor; automation decisions use only candidate-side text as evidence; interview-time extraction understands candidate negation and cancellation; recruiter last-message merging picks the newest by timestamp (Issues #3185, #3186, #3189, #3190, #3193, #3194, #3197).
