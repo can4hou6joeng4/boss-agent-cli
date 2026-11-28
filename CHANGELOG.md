@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.38] - 2026-11-28
+
 ### Fixed
 
 - `CREATE_INTERVIEW_LEAD` 与其它自动化动作共用 `allowed_actions` 与 `auto_execute_threshold` 门控：此前面试线索绕过这两道检查，置信度低于阈值或空白名单时仍写 `interview-leads.csv` 并记 `AUTO_EXECUTED`，队列行还会被消费成 `executed`（Issue #3173）。
