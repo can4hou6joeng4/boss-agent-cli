@@ -18,7 +18,11 @@ from boss_agent_cli.search_filters import (
 	resolve_search_code_params,
 )
 from boss_agent_cli.commands._filter_errors import emit_filter_error
-from boss_agent_cli.services.saved_searches import configured_search_params, validate_stored_search_params
+from boss_agent_cli.services.saved_searches import (
+	configured_search_params,
+	split_unusable_saved_searches,
+	validate_stored_search_params,
+)
 
 
 def _build_params(
@@ -163,6 +167,11 @@ def preset_list_cmd(ctx: click.Context) -> None:
 	"""列出本地已保存的搜索预设。"""
 	with CacheStore(ctx.obj["data_dir"] / "cache" / "boss_agent.db") as cache:
 		items, corrupt = cache.list_saved_searches_with_corrupt()
+		# 存储层只标 JSON / 类型损坏；语义失效的条目在 `search --preset` 里
+		# 必然报 SAVED_SEARCH_INVALID，列表不能继续把它当可用预设推荐
+		# （Issue #3246）。
+		items, semantic_corrupt = split_unusable_saved_searches(items)
+		corrupt.extend(semantic_corrupt)
 	add_cmd = _hint_command(ctx, "preset add <name> <关键词>")
 	search_cmd = _hint_command(ctx, "search --preset <name>")
 	remove_cmd = _hint_command(ctx, "preset remove <name>")
