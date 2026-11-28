@@ -139,7 +139,12 @@ def _create_salt(salt_path: Path) -> bytes:
 		chmod_best_effort(salt_path, FILE_MODE)
 		return payload
 	finally:
-		temporary.unlink(missing_ok=True)
+		try:
+			temporary.unlink(missing_ok=True)
+		except OSError:
+			# salt 已经通过硬链接落位时，清理失败不能把成功调用报成失败；
+			# 失败路径也要保留主错误（Issue #3163）。
+			pass
 
 
 def _create_salt_exclusive(salt_path: Path, payload: bytes) -> bytes:
@@ -163,8 +168,15 @@ def _create_salt_exclusive(salt_path: Path, payload: bytes) -> bytes:
 			written += os.write(fd, payload[written:])
 		os.fsync(fd)
 	except BaseException:
-		os.close(fd)
-		salt_path.unlink(missing_ok=True)
+		try:
+			os.close(fd)
+		except OSError:
+			pass
+		try:
+			salt_path.unlink(missing_ok=True)
+		except OSError:
+			# 失败路径的清理不能覆盖 os.write / fsync 的主错误（Issue #3163）。
+			pass
 		raise
 	os.close(fd)
 	chmod_best_effort(salt_path, FILE_MODE)
@@ -254,5 +266,10 @@ def write_private_bytes(path: Path, data: bytes) -> None:
 		raise
 	finally:
 		if temporary is not None:
-			temporary.unlink(missing_ok=True)
+			try:
+				temporary.unlink(missing_ok=True)
+			except OSError:
+				# 清理是 best-effort：失败不能覆盖提交阶段的主错误，
+				# 也不能让已经成功的原子写入被报成失败（Issue #3163）。
+				pass
 	chmod_best_effort(path, FILE_MODE)

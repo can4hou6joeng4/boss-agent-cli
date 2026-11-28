@@ -117,7 +117,12 @@ def write_json_atomic(
 		raise
 	finally:
 		if temporary is not None:
-			temporary.unlink(missing_ok=True)
+			try:
+				temporary.unlink(missing_ok=True)
+			except OSError:
+				# 清理是 best-effort：失败不能覆盖提交阶段的主错误，
+				# 也不能让已经成功的原子写入被报成失败（Issue #3163）。
+				pass
 
 
 def _serialize_into(handle: Any, value: Any, *, indent: int | None, null_oversized_ints: bool = False) -> None:
