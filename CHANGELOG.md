@@ -4,8 +4,11 @@
 
 ## [Unreleased]
 
+## [3.9.43] - 2026-11-29
+
 ### Fixed
 
+- `-o` 的目录语法与超长路径归为参数错误：`--output out/`、`out/.`、`missing/..` 这类写法不再被 `Path()` 归一化后误判可写（此前会创建同名普通文件或先建空目录再失败），目标已存在且是目录时保持 `IS_DIRECTORY`，其余情形返回 `INVALID_PARAM` 并提示去掉结尾目录分隔符；超长文件名 / 路径的 `ENAMETOOLONG` 不再误报 `LOCAL_IO_ERROR`，改按参数错误提示缩短路径；命令层与向导导出契约表同步（Issue #3208）。
 - 联系人查找的重复页早停不再把不完整遍历报成确定不存在：只有显式 `hasMore=false` 才落 `CONTACT_NOT_FOUND`，数字 `1` / 字符串 `"true"` / 缺失按遍历结果未知处理，与空页分支及 `pagination` 的 unknown 口径一致（Issue #3210）。
 - 职位 ID 归一收口：`JobItem` / `JobDetail` 的 `job_id`、`job_url` 改用 `usable_job_id`，bool / 0 / 浮点 / 空白 / 容器不再变成 `"True"` 这类伪身份和不可用详情页 URL；`deduplicate_job_result` 对数值型 `encryptJobId` 参与去重，与字符串 `"123"` 视为同一职位，同时保留 `job_id` 字段的字符串回退语义（Issue #3211）。
 - 私有文件模块在宽松 umask 下收紧自建目录：`write_private_bytes` / `load_or_create_private_salt` 创建多级目录时，`pathlib.mkdir(parents=True)` 的中间层不传 mode（`0777 & ~umask`），逐层收紧不再复用「跳过世界可写目录」的守卫，本次新建的每一级都无条件收紧为 0700；既有共享目录（`/tmp` 类）与调用方已有目录仍不被改动（Issue #3213）。
@@ -14,7 +17,6 @@
 
 ### Fixed
 
-- `-o` 的目录语法与超长路径归为参数错误：`--output out/`、`out/.`、`missing/..` 这类写法不再被 `Path()` 归一化后误判可写（此前会创建同名普通文件或先建空目录再失败），目标已存在且是目录时保持 `IS_DIRECTORY`，其余情形返回 `INVALID_PARAM` 并提示去掉结尾目录分隔符；超长文件名 / 路径的 `ENAMETOOLONG` 不再误报 `LOCAL_IO_ERROR`，改按参数错误提示缩短路径；命令层与向导导出契约表同步（Issue #3208）。
 - 向导取值归一补齐回退：结果菜单与职位详情面板不再被容器 / 布尔 / 空白等漂移值遮蔽 `jobName` / `brandName` / `encryptJobId` 等合法来源，标识字段统一跳过 0 / 布尔 / 空白；watch run 面板显示「命中」「已见」与新增职位，并可从结果菜单继续查看详情或投递（Issue #3205）。
 
 ## [3.9.41] - 2026-11-29
