@@ -156,7 +156,12 @@ def _parse_api_spec(raw: dict[str, Any], filename: str = "boss.yaml") -> BossApi
 
 	# Default headers with Origin and Referer
 	raw_headers = _require_mapping(raw.get("default_headers", {}), "default_headers", filename)
-	headers = {key: _require_text(value, f"default_headers.{key}", filename) for key, value in raw_headers.items()}
+	# 键与 lookups 同口径：YAML 的 ``1234: x`` 会得到整数键，导入期放行会让
+	# httpx.Client(headers=...) 在首次请求时抛 AttributeError（Issue #3217）。
+	headers = {
+		_require_text(key, "default_headers 的键", filename): _require_text(value, f"default_headers.{key}", filename)
+		for key, value in raw_headers.items()
+	}
 	headers["Origin"] = base_url
 	headers["Referer"] = base_url + "/"
 

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 沟通列表聚合的职位身份与 `usable_job_id` 同口径：数字型 `encryptJobId` 不再被当成缺失，同一联系人的不同数字职位不会被静默合并丢行；同值数字职位与字符串形态仍正常去重（Issue #3216）。
+- 端点配置加载的 `default_headers` 键与 lookups 同口径校验：损坏 YAML 里的非字符串键在导入期报带文件名的 `ValueError`，不再推迟到首次请求时以 `AttributeError` 崩溃（Issue #3217）。
+
 ## [3.9.43] - 2026-11-29
 
 ### Fixed

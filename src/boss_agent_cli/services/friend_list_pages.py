@@ -1,6 +1,6 @@
 from typing import Any
 
-from boss_agent_cli.api.models import dict_items
+from boss_agent_cli.api.models import dict_items, usable_job_id
 from boss_agent_cli.services.chat_utils import stable_uid
 
 
@@ -58,12 +58,15 @@ def _row_identity(item: dict[str, Any]) -> tuple[str, str] | None:
 	职位 ID 也必然相同。键里带上职位 ID 是因为去重会丢行：「同一联系人、不同职位
 	各占一行」无法离线证伪，宁可少并也不误并。securityId 每次请求轮换，不能
 	参与判定；两份都没有可用职位 ID 时退回只按 uid 判定。
+
+	职位 ID 与 ``usable_job_id`` 同口径（#3185 / #3202）：数字型
+	``encryptJobId`` 是可用的职位身份——只认字符串会让两个不同数字职位都归成
+	空串，同键后被静默合并丢行（Issue #3216）。
 	"""
 	uid = stable_uid(item.get("uid"))
 	if not uid:
 		return None
-	job_id = item.get("encryptJobId")
-	return uid, job_id.strip() if isinstance(job_id, str) else ""
+	return uid, usable_job_id(item.get("encryptJobId"))
 
 
 def collect_friend_list_items(
