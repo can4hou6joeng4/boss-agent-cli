@@ -173,7 +173,7 @@ def test_same_contact_under_another_job_is_not_merged(first_job: Any, second_job
 
 @pytest.mark.parametrize(
 	("first_job", "second_job"),
-	[(None, None), (5, {"id": 1}), ("", "   "), ("job_1", " job_1 ")],
+	[(None, None), (0, {"id": 1}), ("", "   "), ("job_1", " job_1 ")],
 	ids=["both-null", "both-drifted", "both-blank", "padded"],
 )
 def test_duplicate_contact_is_collapsed_when_job_ids_do_not_disagree(first_job: Any, second_job: Any) -> None:
