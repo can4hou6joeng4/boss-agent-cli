@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.37] - 2026-11-28
+
 ### Fixed
 
 - `ai` 命令族的位置参数提示统一用 `positional_hint` 拼接简历名与 security_id，并把 `--jd` / `--format` 放在位置参数之前：带前导 `-` 的简历名也能直接重放（Issue #3168）。
