@@ -1947,6 +1947,8 @@ _EXPORT_OUTPUT_CONTRACTS: dict[OutputPathProblem, tuple[str, str]] = {
 	OutputPathProblem.NOT_WRITABLE: ("LOCAL_IO_ERROR", "换一个父目录可写的路径后重试"),
 	OutputPathProblem.UNEXPANDABLE_USER: ("INVALID_PARAM", "改用绝对路径或 ~/ 开头的当前用户路径"),
 	OutputPathProblem.FILENAME_NOT_UTF8: ("INVALID_PARAM", "改用合法 UTF-8 的文件名后重试"),
+	OutputPathProblem.TRAILING_SEPARATOR: ("INVALID_PARAM", "在 output 里给出完整文件名（去掉结尾的目录分隔符）"),
+	OutputPathProblem.NAME_TOO_LONG: ("INVALID_PARAM", "缩短文件名或路径后重试"),
 }
 
 
@@ -1988,6 +1990,10 @@ def _export_output_path(context: ActionContext, inputs: Mapping[str, Any], fmt: 
 		message = f"wizard export 的 output 里有一个系统里查不到的用户，无法展开家目录写法: {str(target)!r}"
 	elif problem is OutputPathProblem.FILENAME_NOT_UTF8:
 		message = f"wizard export 的 output 文件名不是合法 UTF-8，当前文件系统无法创建: {str(target)!r}"
+	elif problem is OutputPathProblem.TRAILING_SEPARATOR:
+		message = f"wizard export 的 output 以目录分隔符结尾，需要的是文件路径: {str(target)!r}"
+	elif problem is OutputPathProblem.NAME_TOO_LONG:
+		message = f"wizard export 的 output 文件名或路径超出文件系统上限，无法创建: {str(target)!r}"
 	elif problem is OutputPathProblem.NOT_WRITABLE:
 		message = f"wizard export 的 output 父目录不可写，无法创建输出文件: {str(target)!r}"
 	else:
