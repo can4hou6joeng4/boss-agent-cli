@@ -168,8 +168,15 @@ def _create_salt_exclusive(salt_path: Path, payload: bytes) -> bytes:
 			written += os.write(fd, payload[written:])
 		os.fsync(fd)
 	except BaseException:
-		os.close(fd)
-		salt_path.unlink(missing_ok=True)
+		try:
+			os.close(fd)
+		except OSError:
+			pass
+		try:
+			salt_path.unlink(missing_ok=True)
+		except OSError:
+			# 失败路径的清理不能覆盖 os.write / fsync 的主错误（Issue #3163）。
+			pass
 		raise
 	os.close(fd)
 	chmod_best_effort(salt_path, FILE_MODE)
