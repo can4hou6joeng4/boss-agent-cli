@@ -26,7 +26,7 @@ def _page(job_id: object, *, has_more: bool, title: str = "示例职位") -> dic
 	}}
 
 
-@pytest.mark.parametrize("invalid_id", [True, 7, {"key": "value"}, ["value"], "   ", None])
+@pytest.mark.parametrize("invalid_id", [True, 0, 4.5, {"key": "value"}, ["value"], "   ", None])
 def test_favorites_sync_invalid_ids_do_not_hide_later_valid_page(tmp_path, invalid_id):
 	platform = _platform()
 	platform.job_favorites.side_effect = [

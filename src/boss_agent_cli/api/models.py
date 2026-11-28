@@ -184,9 +184,13 @@ class JobItem:
 			# 兜底：调用点应先用 dict_items 过滤，这里保证单独调用也不 traceback。
 			raw = {}
 		raw_job_type = scalar_or_none(raw.get("jobType"))
+		# 漂移的 encryptJobId（bool / 0 / 浮点 / 空白 / 容器）不能变成伪身份，
+		# 也不能拼出不可用的详情页 URL；与 job_card / pipeline 同口径
+		# （Issue #3202 / #3211）。
+		job_id = usable_job_id(raw.get("encryptJobId"))
 		return cls(
-			job_id=field_text(raw, "encryptJobId"),
-			job_url=job_public_url(field_text(raw, "encryptJobId")),
+			job_id=job_id,
+			job_url=job_public_url(job_id),
 			title=field_text(raw, "jobName"),
 			company=field_text(raw, "brandName"),
 			salary=field_text(raw, "salaryDesc"),
@@ -272,7 +276,7 @@ class JobDetail:
 		brand_info = field_dict(raw, "brandComInfo")
 		raw_job_type = scalar_or_none(job_info.get("jobType"))
 		return cls(
-			job_id=field_text(job_info, "encryptJobId"),
+			job_id=usable_job_id(job_info.get("encryptJobId")),
 			title=field_text(job_info, "jobName"),
 			company=field_text(brand_info, "brandName"),
 			salary=field_text(job_info, "salaryDesc"),

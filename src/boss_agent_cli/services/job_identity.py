@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from boss_agent_cli.api.models import usable_job_id
+
 
 def deduplicate_job_result(
 	items: list[dict[str, Any]], *, seen_job_ids: set[str] | None = None,
@@ -17,10 +19,13 @@ def deduplicate_job_result(
 	for item in items:
 		if not isinstance(item, dict):
 			continue
-		# 真值但不可用的 job_id（int / dict / list / 纯空白串）不能遮蔽合法的
-		# encryptJobId：纯空白 job_id 会让不同职位共用同一个去重键而被合并，
-		# 带空白的真实 ID 又会与干净值分裂（Issue #1879、#2140）。
-		job_id = _usable_id(item.get("job_id")) or _usable_id(item.get("encryptJobId"))
+		# 真值但不可用的 job_id（bool / 0 / dict / list / 纯空白串）不能遮蔽
+		# 合法的 encryptJobId：纯空白 job_id 会让不同职位共用同一个去重键而被
+		# 合并，带空白的真实 ID 又会与干净值分裂（Issue #1879、#2140）。
+		# ``job_id`` 是信封字段（命令层生成，正常总是字符串），类型漂移的整数
+		# 按缺失处理，保留 #1878 的回退语义；``encryptJobId`` 是平台原始字段，
+		# 非零整数是可用 ID（#3185 / #3202），两处共用同一个归一器（Issue #3211）。
+		job_id = _usable_id(item.get("job_id")) or usable_job_id(item.get("encryptJobId"))
 		if job_id:
 			if job_id in seen:
 				continue
@@ -30,5 +35,5 @@ def deduplicate_job_result(
 
 
 def _usable_id(value: Any) -> str:
-	"""ID 只认 strip 后非空的字符串；其他类型与空白串按缺失处理。"""
+	"""信封字段 ``job_id`` 只认 strip 后非空的字符串；其他类型按缺失处理。"""
 	return value.strip() if isinstance(value, str) else ""

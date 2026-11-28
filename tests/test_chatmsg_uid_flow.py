@@ -49,7 +49,7 @@ def _friend_item(uid=10001, sid="sid_this_request", name="联系人甲", brand="
 
 
 def _friend_list_response(items):
-	return {"zpData": {"result": items, "friendList": items}}
+	return {"zpData": {"result": items, "friendList": items, "hasMore": False}}
 
 
 # ── 1. boss chat 输出稳定标识 uid ────────────────────────────────────
