@@ -15,7 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from boss_agent_cli import display
-from boss_agent_cli.api.models import safe_text
+from boss_agent_cli.api.models import safe_text, usable_job_id
 from boss_agent_cli.services.chat_utils import message_text_value
 from boss_agent_cli.services.job_export import truncation_operator_action
 from boss_agent_cli.services.recruiter_chat_summary import message_text as last_message_text
@@ -411,8 +411,24 @@ def _as_mapping(value: Any) -> Mapping[str, Any] | None:
 	return value if isinstance(value, Mapping) else None
 
 
+def _job_skill_values(item: Mapping[str, Any]) -> list[Any]:
+	"""技能列表取第一个可用来源；布尔 / 数字 / 容器字典不遮蔽后续回退（Issue #3205）。"""
+	for key in ("skills", "jobLabels", "labels"):
+		value = item.get(key)
+		if isinstance(value, (list, tuple)):
+			return list(value)
+		if isinstance(value, str) and value.strip():
+			return [value]
+	return []
+
+
 def _extract_job_payload(last_result: Any) -> dict[str, Any] | None:
-	"""Pull a normalized job dict from StepResult / nested result shapes."""
+	"""Pull a normalized job dict from StepResult / nested result shapes.
+
+	文本字段统一走 ``_first_safe_text`` / ``_company_text``：``title=True`` 这类
+	漂移值不能遮蔽 ``jobName`` 回退，也不能把伪值带进详情面板或后续 inputs
+	（Issue #3205）。
+	"""
 	root = _as_mapping(last_result)
 	if root is None:
 		return None
@@ -422,11 +438,9 @@ def _extract_job_payload(last_result: Any) -> dict[str, Any] | None:
 		if candidate is None:
 			continue
 		# Normalized job from execute_candidate_detail has title/company.
-		if (
-			candidate.get("title")
-			or candidate.get("jobName")
-			or candidate.get("description")
-			or candidate.get("postDescription")
+		if any(
+			_safe_text(candidate.get(name))
+			for name in ("title", "jobName", "description", "postDescription")
 		):
 			if candidate.get("jobInfo") and isinstance(candidate.get("jobInfo"), Mapping):
 				# Raw job_detail envelope
@@ -434,38 +448,43 @@ def _extract_job_payload(last_result: Any) -> dict[str, Any] | None:
 				boss_info = _as_mapping(candidate.get("bossInfo")) or {}
 				brand_info = _as_mapping(candidate.get("brandComInfo")) or {}
 				return {
-					"title": job_info.get("jobName", ""),
-					"salary": job_info.get("salaryDesc", ""),
-					"city": job_info.get("cityName", ""),
-					"experience": job_info.get("experienceName", ""),
-					"education": job_info.get("degreeName", ""),
-					"company": brand_info.get("brandName", ""),
-					"boss_name": boss_info.get("name", ""),
-					"boss_title": boss_info.get("title", ""),
-					"description": candidate.get("jobDetail") or job_info.get("postDescription", ""),
-					"skills": job_info.get("jobLabels") or [],
-					"security_id": candidate.get("security_id") or "",
-					"job_id": candidate.get("job_id") or job_info.get("encryptJobId") or "",
-					"lid": candidate.get("lid") or "",
+					"title": _safe_text(job_info.get("jobName")),
+					"salary": _safe_text(job_info.get("salaryDesc")),
+					"city": _safe_text(job_info.get("cityName")),
+					"experience": _safe_text(job_info.get("experienceName")),
+					"education": _safe_text(job_info.get("degreeName")),
+					"company": _safe_text(brand_info.get("brandName")),
+					"boss_name": _safe_text(boss_info.get("name")),
+					"boss_title": _safe_text(boss_info.get("title")),
+					"description": _safe_text(candidate.get("jobDetail"))
+					or _safe_text(job_info.get("postDescription")),
+					"skills": _job_skill_values(job_info),
+					"security_id": _safe_text(candidate.get("security_id")),
+					"job_id": usable_job_id(candidate.get("job_id"))
+					or usable_job_id(job_info.get("encryptJobId")),
+					"lid": _safe_text(candidate.get("lid")),
 				}
 			return {
-				"title": candidate.get("title") or candidate.get("jobName") or "",
-				"salary": candidate.get("salary") or candidate.get("salaryDesc") or "",
-				"city": candidate.get("city") or candidate.get("cityName") or "",
-				"experience": candidate.get("experience") or candidate.get("experienceName") or "",
-				"education": candidate.get("education") or candidate.get("degreeName") or "",
-				"company": candidate.get("company") or candidate.get("brandName") or "",
-				"boss_name": candidate.get("boss_name") or candidate.get("bossName") or "",
-				"boss_title": candidate.get("boss_title") or candidate.get("bossTitle") or "",
-				"description": candidate.get("description") or candidate.get("postDescription") or "",
-				"skills": candidate.get("skills") or candidate.get("jobLabels") or [],
-				"security_id": candidate.get("security_id") or candidate.get("securityId") or "",
-				"job_id": candidate.get("job_id") or candidate.get("encryptJobId") or "",
-				"address": candidate.get("address") or "",
-				"lid": candidate.get("lid") or "",
+				"title": _first_safe_text(candidate, ("title", "jobName")),
+				"salary": _first_safe_text(candidate, ("salary", "salaryDesc")),
+				"city": _first_safe_text(candidate, ("city", "cityName")),
+				"experience": _first_safe_text(candidate, ("experience", "experienceName")),
+				"education": _first_safe_text(candidate, ("education", "degreeName")),
+				"company": _company_text(candidate),
+				"boss_name": _first_safe_text(candidate, ("boss_name", "bossName")),
+				"boss_title": _first_safe_text(candidate, ("boss_title", "bossTitle")),
+				"description": _first_safe_text(candidate, ("description", "postDescription")),
+				"skills": _job_skill_values(candidate),
+				"security_id": _first_safe_text(candidate, ("security_id", "securityId")),
+				"job_id": usable_job_id(candidate.get("job_id"))
+				or usable_job_id(candidate.get("encryptJobId")),
+				"address": _safe_text(candidate.get("address")),
+				"lid": _safe_text(candidate.get("lid")),
 			}
 	# Flat normalized job on data itself
-	if data.get("title") and (data.get("company") is not None or data.get("description") is not None):
+	if _safe_text(data.get("title")) and (
+		data.get("company") is not None or data.get("description") is not None
+	):
 		return dict(data)
 	return None
 
@@ -880,18 +899,32 @@ def _last_message_friend_ids(data: Mapping[str, Any]) -> set[int]:
 	}
 
 
-def _render_list_preview_if_any(run: Mapping[str, Any], *, limit: int = 8) -> None:
-	"""Markdown-style preview for generic list goals (search / shortlist / pipeline…)."""
+def _render_list_preview_if_any(
+	run: Mapping[str, Any],
+	*,
+	limit: int = 8,
+	items_override: list[Mapping[str, Any]] | None = None,
+	goal_override: str | None = None,
+) -> None:
+	"""Markdown-style preview for generic list goals (search / shortlist / pipeline…).
+
+	``items_override`` / ``goal_override`` 让 watch run 的 ``new_items`` 复用职位
+	列渲染，而不是落进监控名 / 关键词列（Issue #3205）。
+	"""
 	from rich import box
 	from rich.console import Group
 	from rich.text import Text
 
-	goal = _safe_text(run.get("goal"))
+	goal = goal_override or _safe_text(run.get("goal"))
 	last = _as_mapping(run.get("last_result")) or {}
 	data = _as_mapping(last.get("data")) or last
 	known_friend_ids = _last_message_friend_ids(data) if goal == "last_messages" else set()
 	# 聊天记录的 messages 已与 CLI 同口径；裸 items 可能含 dict.from / dict.body。
-	items = _list_items_from_run(run, preferred_keys=("messages",) if goal == "chat_history" else ())
+	items = (
+		items_override
+		if items_override is not None
+		else _list_items_from_run(run, preferred_keys=("messages",) if goal == "chat_history" else ())
+	)
 	if not items:
 		return
 	table = Table(
@@ -1142,9 +1175,19 @@ def _render_management_result(
 				table.add_row("已删除", "是" if removed else "否")
 			if data.get("new_count") is not None:
 				table.add_row("新发现", display.escape_markup(_count_text(data.get("new_count"))))
-			if data.get("total") is not None:
-				table.add_row("命中", display.escape_markup(_count_text(data.get("total"))))
+			if data.get("seen_count") is not None:
+				table.add_row("已见", display.escape_markup(_count_text(data.get("seen_count"))))
+			# CLI watch run 的键是 total_count；旧 total 仅作历史兼容（Issue #3205）。
+			total = data["total_count"] if "total_count" in data else data.get("total")
+			if total is not None:
+				table.add_row("命中", display.escape_markup(_count_text(total)))
 			display.console.print(Panel(table, title="监控结果", border_style="cyan"))
+			# 新增职位与 CLI 同口径列出，并可在结果菜单继续查看详情 / 投递。
+			raw_new_items = data.get("new_items")
+			if isinstance(raw_new_items, list):
+				jobs = [item for item in raw_new_items if isinstance(item, Mapping)]
+				if jobs:
+					_render_list_preview_if_any(run, items_override=jobs, goal_override="job_search")
 			return True
 
 	list_goals = {
