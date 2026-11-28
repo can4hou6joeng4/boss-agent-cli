@@ -74,12 +74,17 @@ def process_pending(
 	state: dict[str, Any] | None = None,
 	dispatched: list[bool] | None = None,
 	limit: int | None = None,
+	budget_used: list[int] | None = None,
 ) -> tuple[list[AutomationEvent], set[str]]:
 	"""派发待执行队列，返回 (事件列表, 本轮派发过的会话集合)。
 
 	``limit`` 是本轮全局会话上限（与扫描路径共用同一份预算）：达到上限后
 	剩余 pending 行保持原状态留待下一轮，不产生事件（Issue #2100）。同一会话
 	的多条动作只占一个名额，与 ``--limit`` 的「多少个会话」语义一致。
+
+	``budget_used`` 是给调用方的可选输出：追加本函数真正占用的预算数。
+	被在途门控跳过的行与「已完成、只做簿记」的行只进入认领集合，不消耗
+	预算（Issue #3182）；调用方据此计算扫描路径的剩余额度。
 	"""
 	actions = store.read_pending()
 	# 结果未知的在途行无论排在同源 pending 的前面还是后面，都不能让同源
@@ -92,6 +97,8 @@ def process_pending(
 	}
 	events: list[AutomationEvent] = []
 	dispatched_conversations: set[str] = set()
+	# 「认领集合」告诉扫描路径哪些会话已由队列处置；预算只统计真正派发的会话。
+	budgeted_conversations: set[str] = set()
 	for index, item in enumerate(actions):
 		if guard.stop_reason() is not None:
 			break
@@ -103,13 +110,13 @@ def process_pending(
 			reason = f"pending action {item.id!r} was interrupted while executing"
 			if dry_run:
 				# 预览不是执行：dry-run 不改写队列、不打开熔断（Issue #1257）。
-				# 只报告真实运行会怎么处理这条在途记录，操作者预览后不需要额外
-				# `--resume` 才能继续。
+				# 但报告必须体现真实运行会停下（Issue #3182），与安全告警的
+				# dry-run 分支同口径：发 CIRCUIT_BREAKER_OPEN 事件、不落盘。
 				event = make_event(
 					platform,
 					item.candidate_key,
 					queued_action(item, store.pending_path),
-					EventStatus.DRY_RUN,
+					EventStatus.CIRCUIT_BREAKER_OPEN,
 					item.confidence,
 					f"dry-run: {reason}；真实运行会把它转为 verification-required 并要求人工核对，不会自动重发",
 				)
@@ -217,12 +224,6 @@ def process_pending(
 			events.append(event)
 			store.append_event(event)
 			continue
-		if limit is not None and item.candidate_key not in dispatched_conversations:
-			if len(dispatched_conversations) >= limit:
-				# --limit 是本轮全局会话上限：预算用满后行保持 pending，留待
-				# 下一轮派发；不产生事件，队列统计不变（Issue #2100）。
-				continue
-			dispatched_conversations.add(item.candidate_key)
 		# 队列展示允许历史空字段，但派发前必须有明确的候选人和有效话术。
 		# 缺字段不能默认成 friend_id=0 或向真实候选人发送空消息；此处尚未
 		# 写入 executing，失败后原队列保持 pending（Issue #2071）。
@@ -246,6 +247,14 @@ def process_pending(
 				if stop:
 					break
 				continue
+		if limit is not None and item.candidate_key not in budgeted_conversations:
+			# --limit 是本轮全局会话上限，但只统计真正要调用适配器的会话：
+			# 在途门控跳过的行与上面的簿记行没有产生平台写入，不能让它们占满
+			# 预算、把后续候选人与扫描路径饿死（Issue #3182）。预算用满后行
+			# 保持 pending，留待下一轮派发；不产生事件（Issue #2100）。
+			if len(budgeted_conversations) >= limit:
+				continue
+			budgeted_conversations.add(item.candidate_key)
 		before_queue_dispatch: Callable[[], None] | None = None
 		if not dry_run:
 			def _before_queue_dispatch() -> None:
@@ -330,6 +339,8 @@ def process_pending(
 		)
 		events.append(event)
 		store.append_event(event)
+	if budget_used is not None:
+		budget_used.append(len(budgeted_conversations))
 	return events, dispatched_conversations
 
 
@@ -674,11 +685,12 @@ def _queue_inflight_gate(
 		store.append_event(event)
 		return event, False
 	if dry_run:
+		# 与真实运行的熔断路径同口径地报告「会停下」，但不落盘（Issue #3182）。
 		event = make_event(
 			platform,
 			candidate_key,
 			action,
-			EventStatus.DRY_RUN,
+			EventStatus.CIRCUIT_BREAKER_OPEN,
 			0.0,
 			f"dry-run: {reason}；真实运行会打开熔断并要求人工核对，不会派发这条队列动作",
 		)
@@ -761,11 +773,12 @@ def _process_inflight(
 		)
 	elif dry_run:
 		# 预览不是执行：不改写在途标记、不打开熔断（与队列 #1257 同口径）。
+		# 报告必须体现真实运行会停下（Issue #3182），事件状态与真实路径一致。
 		event = make_event(
 			platform,
 			candidate_key,
 			action,
-			EventStatus.DRY_RUN,
+			EventStatus.CIRCUIT_BREAKER_OPEN,
 			0.0,
 			f"dry-run: {reason}；真实运行会把它转为 verification-required 并要求人工核对，不会自动重发",
 		)

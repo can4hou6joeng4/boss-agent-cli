@@ -101,9 +101,18 @@ def _run_cycle_locked(
 
 		with request_control(check=guard.raise_if_stopped):
 			adapter.ensure_session()
+			pending_budget: list[int] = []
 			if guard.stop_reason() is None:
 				pending_events, pending_conversations = process_pending(
-					adapter, store, guard, platform, dry_run, state=state, dispatched=dispatched, limit=limit
+					adapter,
+					store,
+					guard,
+					platform,
+					dry_run,
+					state=state,
+					dispatched=dispatched,
+					limit=limit,
+					budget_used=pending_budget,
 				)
 				events.extend(pending_events)
 			if guard.stop_reason() is None:
@@ -112,7 +121,10 @@ def _run_cycle_locked(
 				# （Issue #2100）。用 is None 而不是 or：limit=0 表示「本轮不处理
 				# 任何会话」，而 `0 or max_per_tab` 会静默放大成默认的 20 个；
 				# 负数在这里归一为 0，否则 `items[:负数]` 会反转成「去掉最后 N 个」。
-				remaining = None if limit is None else max(0, limit - len(pending_conversations))
+				# 预算只算真正派发的会话：被在途门控跳过的行与簿记行不占名额
+				# （Issue #3182），扫描路径可以使用剩余额度。
+				used = pending_budget[0] if pending_budget else 0
+				remaining = None if limit is None else max(0, limit - used)
 				if remaining == 0:
 					# 预算已被待执行队列用满：不再发起扫描请求。
 					refs = []

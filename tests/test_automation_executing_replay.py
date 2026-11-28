@@ -153,12 +153,13 @@ def test_dry_run_with_inflight_row_does_not_open_breaker_or_rewrite_queue(tmp_pa
 
 	report = run_automation_cycle(_Adapter(), store, AutomationConfig(), platform="zhipin", dry_run=True)
 
-	# 预览不是执行：遗留的 executing 行保持原样，也不装熔断（Issue #1257）。
+	# 预览不是执行：遗留的 executing 行保持原样，也不落熔断（Issue #1257）；
+	# 但报告要体现真实运行会停下（Issue #3182）。
 	assert _statuses(store) == [("approved-1", "executing")]
 	assert not store.stop_path.exists()
-	assert report.status == "OK"
+	assert report.status == EventStatus.CIRCUIT_BREAKER_OPEN.value
 	event = report.events[-1]
-	assert event.status == "DRY_RUN"
+	assert event.status == EventStatus.CIRCUIT_BREAKER_OPEN.value
 	assert "verification-required" in event.reason
 
 

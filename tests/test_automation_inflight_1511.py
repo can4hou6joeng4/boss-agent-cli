@@ -316,7 +316,7 @@ def test_dry_run_with_inflight_marker_keeps_it_and_opens_no_breaker(tmp_path: Pa
 	assert adapter.sent == []
 	assert _inflight(store)["status"] == "executing"
 	assert not store.stop_path.exists()
-	assert report.events[-1].status == EventStatus.DRY_RUN.value
+	assert report.events[-1].status == EventStatus.CIRCUIT_BREAKER_OPEN.value
 	assert "verification-required" in report.events[-1].reason
 
 
