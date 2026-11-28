@@ -192,9 +192,21 @@ def redact_sensitive_text(message: str) -> str:
 
 #: ``json.dumps`` 对整数做十进制转换时受 ``sys.get_int_max_str_digits()`` 限制
 #: （Python 3.11+ 默认 4300 位）。bit_length <= 14284 的整数一定小于
-#: ``2**14284 < 10**4300``，最多 4300 位；bit_length 14285 起就可能已是 4301 位
-#: （``10**4300``），转换会抛 ValueError。用位长度估算避免真的去数位数。
+#: ``2**14284 < 10**4300``，最多 4300 位；bit_length 14285 起可能已是 4301 位，
+#: 但也可能是合法的 4300 位整数（``10**4300 - 1``）。快路径先放行，超过阈值
+#: 时实际调用 ``str()`` 判定，不能静默丢弃可序列化的值（Issue #3252）。
 _MAX_SAFE_INT_BITS = 14284
+
+
+def _json_safe_int(value: int) -> int | None:
+	"""保留可转成十进制文本的整数；只有实际转换失败时才归 null。"""
+	if value.bit_length() <= _MAX_SAFE_INT_BITS:
+		return value
+	try:
+		str(value)
+	except ValueError:
+		return None
+	return value
 
 
 def json_safe_value(value: Any) -> Any:
@@ -220,7 +232,7 @@ def json_safe_value(value: Any) -> Any:
 	if isinstance(value, bool) or value is None or isinstance(value, str):
 		return value
 	if isinstance(value, int):
-		return value if value.bit_length() <= _MAX_SAFE_INT_BITS else None
+		return _json_safe_int(value)
 	if isinstance(value, dict):
 		return {key: json_safe_value(item) for key, item in value.items()}
 	if isinstance(value, list):
