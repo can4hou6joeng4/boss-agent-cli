@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.44 (2026-11-29): communication-list aggregation shares the `usable_job_id` identity rule, so numeric `encryptJobId` values no longer cause distinct jobs of one contact to be silently merged; `default_headers` keys are validated at import time instead of crashing on the first request (Issues #3216, #3217).
+
 v3.9.43 (2026-11-29): `-o` rejects trailing directory syntax and overlong paths as parameter errors before any side effect; contact lookup reports "not found" only on an explicit `hasMore=false`; job detail and recommendation `job_id` / `job_url` no longer carry drifted pseudo-identities, numeric `encryptJobId` values participate in dedupe, and private-file directories created under a loose umask are tightened to 0700 (Issues #3208, #3210, #3211, #3213).
 
 v3.9.42 (2026-11-29): wizard result menus and the job detail panel keep usable fallbacks when earlier fields drift to containers / booleans / blanks; watch runs show hit / seen counts and new jobs, which can be opened for detail or apply from the result menu (Issue #3205).
