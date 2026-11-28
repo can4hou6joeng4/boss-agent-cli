@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, replace
 from json import JSONDecodeError
 from pathlib import Path
@@ -17,6 +18,13 @@ from boss_agent_cli.automation.models import Conversation, Decision, PlatformAct
 
 # 本地 reply provider 集合 == 本地模型运行时集合（单一真源在 ai.local_models）
 _LOCAL_AI_PROVIDERS = frozenset(RUNTIME_BASE_URLS)
+
+#: AI 回复里不可发送的字符：C0（保留 ``\t`` / ``\n``）与 C1 控制字符、
+#: Unicode 双向控制符。与 ``display._CONTROL_CHARS`` 同口径并补充 bidi：
+#: 回复会原样发给候选人，平台网页聊天按原文渲染（Issue #3178）。
+_UNSENDABLE_REPLY_CHARS = re.compile(
+	r"[\x00-\x08\x0b-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩]"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +188,7 @@ def parse_reply_draft(raw: str) -> ReplyDraft:
 		action=_utf8_text(action, "action"),
 		confidence=confidence,
 		# 首尾空白对聊天话术没有意义；全空白回复按空串处理，调用方退回模板。
-		reply=_utf8_text(reply, "reply").strip(),
+		reply=_sendable_reply(_utf8_text(reply, "reply")),
 		reason=_utf8_text(str(data["reason"]), "reason"),
 		risk_flags=tuple(_utf8_text(str(item), "risk_flags") for item in risk_flags),
 	)
@@ -199,6 +207,23 @@ def _utf8_text(value: str, field: str) -> str:
 		value.encode("utf-8")
 	except UnicodeEncodeError as exc:
 		raise ValueError(f"reply draft {field} is not valid UTF-8 text") from exc
+	return value
+
+
+def _sendable_reply(value: str) -> str:
+	"""校验 AI 回复是可发送的可见文本（Issue #3178）。
+
+	纯零宽 / 格式字符的回复经 ``.strip()`` 后仍非空，``if not draft.reply``
+	拦不住；confidence 达标时会作为一条空白消息发给候选人。NUL / C0 / C1
+	控制字符可能截断请求体，双向控制符可伪造消息的显示方向。统一抛
+	``ValueError`` 走既有的「本地 AI 解析失败」模板降级 + 人工复核分支，
+	不发送任何消息。CRLF 先归一为 LF，避免误伤正常的跨平台换行。
+	"""
+	value = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+	if _UNSENDABLE_REPLY_CHARS.search(value):
+		raise ValueError("reply draft reply contains control characters")
+	if value and not any(char.isprintable() for char in value):
+		raise ValueError("reply draft reply has no visible text")
 	return value
 
 
