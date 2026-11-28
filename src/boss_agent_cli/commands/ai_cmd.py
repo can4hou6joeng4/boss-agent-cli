@@ -40,6 +40,7 @@ from boss_agent_cli.display import (
 	boss_command_for_ctx,
 	handle_error_output,
 	handle_output,
+	positional_hint,
 	render_action_result,
 	render_ai_result,
 	shell_argument,
@@ -244,7 +245,7 @@ def _load_resume_text(ctx: click.Context, resume_name: str) -> str | None:
 	if resume is not None:
 		return resume_to_text(resume)
 	if load_error is not None:
-		delete_cmd = _hint_command(ctx, f"resume delete {shell_argument(resume_name)}")
+		delete_cmd = _hint_command(ctx, f"resume delete {positional_hint(resume_name)}")
 		handle_error_output(
 			ctx,
 			"ai",
@@ -468,7 +469,7 @@ def _fill_and_validate_ai_result(ctx: click.Context, result: dict[str, Any], def
 def _fit_missing_detail_item(ctx: click.Context, item: dict[str, Any]) -> dict[str, Any]:
 	security_id = str(item.get("security_id") or "")
 	hint = (
-		f"先 {_hint_command(ctx, f'detail {shell_argument(security_id)}')}"
+		f"先 {_hint_command(ctx, f'detail {positional_hint(security_id)}')}"
 		if security_id
 		else f"先 {_hint_command(ctx, 'detail <security_id>')}"
 	)
@@ -785,8 +786,8 @@ def ai_analyze_jd_cmd(ctx: click.Context, jd_text: str, resume_name: str) -> Non
 		ctx, "ai-analyze-jd", result,
 		render=lambda d: render_ai_result(d, title="ai-analyze-jd"),
 		hints={"next_actions": [
-			_hint_command(ctx, f"ai optimize {shell_argument(resume_name)} --jd <jd_text>"),
-			_hint_command(ctx, f"ai suggest {shell_argument(resume_name)} --jd <jd_text>"),
+			_hint_command(ctx, f"ai optimize --jd <jd_text> {positional_hint(resume_name)}"),
+			_hint_command(ctx, f"ai suggest --jd <jd_text> {positional_hint(resume_name)}"),
 		]},
 	)
 
@@ -812,7 +813,7 @@ def ai_polish_cmd(ctx: click.Context, resume_name: str) -> None:
 	handle_output(
 		ctx, "ai-polish", result,
 		render=lambda d: render_ai_result(d, title="ai-polish"),
-		hints={"next_actions": [_hint_command(ctx, f"resume show {shell_argument(resume_name)}")]},
+		hints={"next_actions": [_hint_command(ctx, f"resume show {positional_hint(resume_name)}")]},
 	)
 
 
@@ -845,8 +846,8 @@ def ai_optimize_cmd(ctx: click.Context, resume_name: str, jd_text: str) -> None:
 		ctx, "ai-optimize", result,
 		render=lambda d: render_ai_result(d, title="ai-optimize"),
 		hints={"next_actions": [
-			_hint_command(ctx, f"resume show {shell_argument(resume_name)}"),
-			_hint_command(ctx, f"resume export {shell_argument(resume_name)} --format pdf"),
+			_hint_command(ctx, f"resume show {positional_hint(resume_name)}"),
+			_hint_command(ctx, f"resume export --format pdf {positional_hint(resume_name)}"),
 		]},
 	)
 
@@ -880,8 +881,8 @@ def ai_suggest_cmd(ctx: click.Context, resume_name: str, jd_text: str) -> None:
 		ctx, "ai-suggest", result,
 		render=lambda d: render_ai_result(d, title="ai-suggest"),
 		hints={"next_actions": [
-			_hint_command(ctx, f"ai optimize {shell_argument(resume_name)} --jd <jd_text>"),
-			_hint_command(ctx, f"resume show {shell_argument(resume_name)}"),
+			_hint_command(ctx, f"ai optimize --jd <jd_text> {positional_hint(resume_name)}"),
+			_hint_command(ctx, f"resume show {positional_hint(resume_name)}"),
 		]},
 	)
 
@@ -960,7 +961,7 @@ def ai_fit_cmd(ctx: click.Context, resume_name: str, limit: int) -> None:
 		"ai-fit",
 		result,
 		render=lambda d: render_ai_result(d, title="ai-fit"),
-		hints={"next_actions": [_hint_command(ctx, f"ai optimize {shell_argument(resume_name)} --jd <jd_text>")]},
+		hints={"next_actions": [_hint_command(ctx, f"ai optimize --jd <jd_text> {positional_hint(resume_name)}")]},
 	)
 
 
@@ -1252,8 +1253,8 @@ def ai_resume_optimize_cmd(ctx: click.Context, resume_name: str, jd_text: str | 
 		ctx, "ai-resume-optimize", result,
 		render=lambda d: render_ai_result(d, title="ai-resume-optimize"),
 		hints={"next_actions": [
-			_hint_command(ctx, f"resume edit {shell_argument(resume_name)}"),
-			_hint_command(ctx, f"ai optimize {shell_argument(resume_name)} --jd <jd_text>"),
+			_hint_command(ctx, f"resume edit {positional_hint(resume_name)}"),
+			_hint_command(ctx, f"ai optimize --jd <jd_text> {positional_hint(resume_name)}"),
 		]},
 	)
 
