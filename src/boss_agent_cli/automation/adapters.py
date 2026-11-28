@@ -43,10 +43,16 @@ def build_automation_adapter(
 	data_dir: Path | None = None,
 	delay: tuple[float, float] = DEFAULT_REQUEST_DELAY,
 	cdp_url: str | None = None,
+	browser_source: str | None = None,
 	live: bool = False,
 	sample_conversations: list[Conversation] | None = None,
 ) -> RecruiterAutomationPlatform:
-	"""Return the recruiter automation adapter for a platform."""
+	"""Return the recruiter automation adapter for a platform.
+
+	``browser_source`` 与其它命令共用同一份来源策略：自动化页面动作同样受
+	``httpx-only`` / ``stored-cookie`` 等来源约束，不能静默落回 ``auto``
+	（Issue #3227）。
+	"""
 	if sample_conversations is not None:
 		from boss_agent_cli.automation.mock_adapter import (
 			MockRecruiterAutomationPlatform,
@@ -63,6 +69,7 @@ def build_automation_adapter(
 				data_dir=data_dir,
 				delay=delay,
 				cdp_url=cdp_url,
+				browser_source=browser_source,
 				live=live,
 			)
 		case _:

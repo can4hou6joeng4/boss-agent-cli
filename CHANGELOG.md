@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 平台响应无法判定时按结果未知处理：布尔 `code` 的 `INTERNAL_ERROR` 加入 `_UNKNOWN_CODES`，`classify_platform_response` 不再释放 `greet` / `apply` 预约，同一职位下一次调用按 `ACTION_UNCONFIRMED` 拦下；向导 `_unwrap` 的写步骤同样记 `replay_safe: false`，`--resume` 不再重放结果未知的写请求（Issue #3225）。
+- `browser-source=httpx-only` 不再读取本地凭据：策略表的 `use_stored_credentials` 改为 `False`，与 `channels=()` 一致；未登录用户触发页面能力时按承诺返回 `BROWSER_DISABLED`，而不是先被引导去登录（Issue #3226）。
+- `boss agent run` 透传全局 `--browser-source`：自动化适配器构造 `BossRecruiterClient` 时带上来源，显式 `httpx-only` / `stored-cookie` 不再静默落回 `auto`，与其它命令同一份策略 fail-closed（Issue #3227）。
+
 ## [3.9.45] - 2026-11-29
 
 ### Fixed

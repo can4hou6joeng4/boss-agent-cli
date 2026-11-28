@@ -1014,7 +1014,9 @@ def _unwrap(
 	details = response.get("__cli_error_details__") if isinstance(response, dict) else None
 	# 写操作的结果未知一律禁止重放：ACTION_UNCONFIRMED 明确结果未知，UNKNOWN 则
 	# 无法证明动作没有发生（读取的 UNKNOWN 会先被映射成可重试的 NETWORK_ERROR）。
-	replay_safe = not (code == "ACTION_UNCONFIRMED" or (code == "UNKNOWN" and write))
+	# INTERNAL_ERROR 在平台响应路径上只由布尔 code 产生，文案即「无法判定操作
+	# 结果」，写步骤同样必须拦下（Issue #3225）。
+	replay_safe = not (code == "ACTION_UNCONFIRMED" or (code in {"UNKNOWN", "INTERNAL_ERROR"} and write))
 	if not replay_safe and context is not None:
 		recovery = _unconfirmed_write_recovery(context, check_command)
 	raise WorkflowActionError(

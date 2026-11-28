@@ -93,7 +93,9 @@ POLICIES: dict[str, BrowserSourcePolicy] = {
 	"httpx-only": BrowserSourcePolicy(
 		name="httpx-only",
 		channels=(),
-		use_stored_credentials=True,
+		# 没有浏览器通道就没有凭据注入目标：读取本地凭据只会让未登录用户先
+		# 得到 AUTH_REQUIRED，而不是策略承诺的 BROWSER_DISABLED（Issue #3226）。
+		use_stored_credentials=False,
 		may_create_context=False,
 		allow_browser_launch=False,
 		auto_probe_cdp=False,
