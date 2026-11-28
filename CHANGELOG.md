@@ -17,6 +17,8 @@
 - `--preset` 的筛选失效诊断改为按字段来源判断：命令行坏值不再被误报为预设问题，预设里的坏值即使同时传了其它筛选项也仍给出删除重建指引；`welfare` / `active` 同样纳入来源记录（Issue #3243）。
 - `boss history` 的 `securityId` / `lid` 与 `encryptJobId` 统一按可用标识符口径归一：布尔 / 浮点 / 空白串不再变成 `"True"` / `"False"` 伪 ID 并进入后继 `detail` / `apply` 提示，合法字符串与非零整数照常保留（Issue #3245）。
 - `preset list` 对语义上不可运行的预设也给出 `hints.corrupt` 与删除重建指引：空白关键词 / 未知筛选值不再以 `ok:true` 被推荐为 `search --preset`，`watch run --all` 的结构损坏与语义失效口径保持不变（Issue #3246）。
+- 聊天工具的整数身份与编码改为「实际调用 `str()` 再按 `ValueError` 判定」：恰好 4300 位的合法整数不再被位宽预检误杀，超过上限的整数仍按缺失处理，与 `safe_text` 口径一致（Issue #3247）。
+- `message_type_label` 对 JSON 解析出的 `NaN` / `Infinity` 按缺失归一，不再把 `nan` / `inf` 这类 Python 字面量写进聊天信封与 TTY（Issue #3248）。
 
 ## [3.9.46] - 2026-11-29
 
