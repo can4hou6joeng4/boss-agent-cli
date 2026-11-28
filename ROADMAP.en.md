@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.39 (2026-11-29): automation read failures are classified by platform code (login / rate limit / parameter each get the matching recovery guidance); state and audit-log writes tolerate lone surrogate characters; local-AI replies must be sendable visible text; the `--limit` budget only counts conversations actually dispatched, and dry-run reports reflect the breaker state a real run would hit (Issues #3176, #3177, #3178, #3182).
+
 v3.9.38 (2026-11-28): the automation queue now fails closed when a record's `platform` key is missing or blank, and `CREATE_INTERVIEW_LEAD` shares the `allowed_actions` / `auto_execute_threshold` gates with other actions (Issues #3171, #3173).
 
 v3.9.37 (2026-11-28): successor/recovery hints in the `crawl` and `ai` command families now protect dash-leading positional arguments and put options first, so run_ids and resume names starting with `-` can be replayed verbatim (Issues #3165, #3168).
