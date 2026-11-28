@@ -452,10 +452,13 @@ class AutomationStore:
 			if "open" in breaker and not isinstance(breaker["open"], bool):
 				raise AutomationStateError(self.state_path, "autonomy.circuit_breaker.open 必须是布尔值")
 			stop = self.read_stop()
-			if breaker.get("open") and not stop:
+			if breaker.get("open") and stop.get("open") is not True:
 				# 内存快照可能来自周期开始时：操作者可能已显式清除闩锁
 				# （agent resume / 手工删除 stop.json）。磁盘 state.json 存在时以它
 				# 为准——仍熔断才重建 stop，已解除则不复活（Issue #2562）。
+				# stop.json 的关闭标记只是显式恢复的痕迹，不能当作“已处理”跳过
+				# 磁盘校验：读侧（Issue #3140）仍以 state.json 里打开的熔断为准，
+				# 写侧若把关闭标记当真，dry-run checkpoint 会把闩锁抹掉（Issue #3160）。
 				try:
 					state_mode = _path_mode(self.state_path)
 				except (OSError, ValueError) as exc:
@@ -478,7 +481,7 @@ class AutomationStore:
 					state.setdefault("autonomy", {})["circuit_breaker"] = (
 						disk_breaker if isinstance(disk_breaker, dict) else {}
 					)
-			if "open" in stop:
+			if stop.get("open") is True:
 				state.setdefault("autonomy", {})["circuit_breaker"] = stop
 			self._write_json_atomic(self.state_path, state)
 
