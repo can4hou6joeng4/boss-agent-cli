@@ -37,8 +37,12 @@ _ALREADY_MESSAGE: dict[str, str] = {
 _ACTION_LABEL: dict[str, str] = {"greet": "打招呼", "apply": "投递"}
 #: 无法证明请求没有生效的错误码：保留 pending，禁止自动重放。
 #: ``NETWORK_ERROR`` 包含 HTTP 5xx 与超时 / 连接中断文案：写请求可能已在平台
-#: 落库，不能当成明确拒绝释放预约（Issue #2316）。
-_UNKNOWN_CODES = frozenset({"ACTION_UNCONFIRMED", "UNKNOWN", "NETWORK_ERROR"}) | frozenset(RISK_ERROR_BY_CODE)
+#: 落库，不能当成明确拒绝释放预约（Issue #2316）。``INTERNAL_ERROR`` 在平台
+#: 响应路径上只由布尔 ``code`` 产生（``platforms/zhipin.py``），文案本身就是
+#: 「无法判定操作结果」，同样不能当作平台明确拒绝（Issue #3225）。
+_UNKNOWN_CODES = frozenset({"ACTION_UNCONFIRMED", "UNKNOWN", "NETWORK_ERROR", "INTERNAL_ERROR"}) | frozenset(
+	RISK_ERROR_BY_CODE
+)
 
 
 class CandidateActionBlocked(Exception):

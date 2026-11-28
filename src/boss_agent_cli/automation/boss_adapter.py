@@ -95,6 +95,7 @@ class BossRecruiterAutomationPlatform:
 		data_dir: Path | None,
 		delay: tuple[float, float],
 		cdp_url: str | None,
+		browser_source: str | None = None,
 		live: bool,
 	) -> "BossRecruiterAutomationPlatform":
 		if not live or data_dir is None:
@@ -104,7 +105,9 @@ class BossRecruiterAutomationPlatform:
 		from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
 
 		auth = AuthManager(data_dir, platform="zhipin")
-		client = BossRecruiterClient(auth, delay=delay, cdp_url=cdp_url)
+		client = BossRecruiterClient(
+			auth, delay=delay, cdp_url=cdp_url, browser_source=browser_source
+		)
 		return cls(BossRecruiterPlatform(client), check_local_risk=client.check_local_risk)
 
 	def ensure_session(self) -> None:

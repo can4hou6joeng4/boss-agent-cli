@@ -943,6 +943,9 @@ def _run_agent(
 			data_dir=ctx.obj["data_dir"],
 			delay=ctx.obj.get("delay", DEFAULT_REQUEST_DELAY),
 			cdp_url=ctx.obj.get("cdp_url"),
+			# 全局 --browser-source 对自动化同样生效：显式来源不能在这里落回 auto
+			# （Issue #3227）。
+			browser_source=ctx.obj.get("browser_source"),
 			live=not dry_run,
 		)
 		return run_automation_cycle(
