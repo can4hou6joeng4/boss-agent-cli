@@ -1435,15 +1435,24 @@ def _detail_id(value: Any) -> str:
 	return value
 
 
+def _stable_job_id(value: Any) -> str:
+	"""稳定职位标识：只接受非空字符串或非零整数，其余类型按缺失处理。
+
+	``bool`` 是 ``int`` 的子类但语义不同（``True`` 会被当成职位 ID），必须
+	显式排除。容器与浮点同理：``str()`` 出来的 ``"{'a': 1}"`` / ``"1.5"``
+	不是平台下发的标识，写进候选池后既不能用于请求，还会让不同职位以同一个
+	伪主键互相去重（Issue #3185）。
+	"""
+	if isinstance(value, str):
+		return value if value.strip() else ""
+	if type(value) is int and value != 0:
+		return safe_text(value)
+	return ""
+
+
 def _normalize_job(raw: dict[str, Any], query: str, page_no: int, rank: int) -> tuple[str, dict[str, Any]]:
 	# 不能把对象等异常值变成稳定身份，否则不同职位可能共用去重键（Issue #2574）。
-	raw_id = raw.get("encryptJobId")
-	if isinstance(raw_id, str):
-		job_id = raw_id if raw_id.strip() else ""
-	elif type(raw_id) is int and raw_id != 0:
-		job_id = safe_text(raw_id)
-	else:
-		job_id = ""
+	job_id = _stable_job_id(raw.get("encryptJobId"))
 	# 平台 JSON 可能出现孤立代理项；SQLite 绑定的去重键需保留可编码的形式
 	# （Issue #2350）。详情标识用于请求，不得发送改写过的值。
 	job_id = sanitize_surrogates(job_id)
