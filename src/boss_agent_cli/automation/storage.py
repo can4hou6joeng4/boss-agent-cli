@@ -955,6 +955,23 @@ def _row_text(row: dict[str, Any], key: str, path: Path, default: str = "") -> s
 	return value
 
 
+def _row_platform(row: dict[str, Any], path: Path) -> str:
+	"""读取队列记录的平台归属；缺失 / 空串 / 纯空白按状态损坏上报。
+
+	``platform`` 是队列的归属键：`_row_text` 的默认值 `""` 不属于任何
+	`--platform`，这类行既不会参与在途认领，也不会有任何 run 处理它。
+	结果未知的 executing 行因此失去重放屏障，同候选人 pending 仍会被
+	派发；stats 却仍会计数（Issue #3171）。与缺失 status 的 Issue #2022
+	同口径 fail-closed；非空但未注册的平台名保持可读，按平台过滤跳过。
+	"""
+	platform = _row_text(row, "platform", path)
+	if not platform.strip():
+		raise AutomationStateError(
+			path, f"记录 {str(row.get('id', ''))!r} 缺少 platform 字段或为空"
+		)
+	return platform
+
+
 def _review_from_row(row: dict[str, Any], path: Path) -> ReviewItem:
 	if "status" not in row:
 		# 与 pending 队列同口径（Issue #2022）：缺字段的复核项不能默认成
@@ -971,7 +988,7 @@ def _review_from_row(row: dict[str, Any], path: Path) -> ReviewItem:
 	return ReviewItem(
 		id=str(row.get("id", "")),
 		ts=str(row.get("ts", "")),
-		platform=_row_text(row, "platform", path),
+		platform=_row_platform(row, path),
 		candidate_key=_row_text(row, "candidate_key", path),
 		action=action,
 		status=status,
@@ -1019,7 +1036,7 @@ def _pending_from_row(row: dict[str, Any], path: Path) -> PendingAction:
 	return PendingAction(
 		id=str(row.get("id", "")),
 		ts=str(row.get("ts", "")),
-		platform=_row_text(row, "platform", path),
+		platform=_row_platform(row, path),
 		candidate_key=_row_text(row, "candidate_key", path),
 		action=action,
 		status=status,

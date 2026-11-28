@@ -48,15 +48,16 @@ def test_non_string_text_fields_fail_closed(parser, key: str, value: object) -> 
 
 @pytest.mark.parametrize("parser", [_pending_from_row, _review_from_row], ids=["pending", "review"])
 def test_missing_text_fields_default_to_empty(parser) -> None:
+	# platform 是队列归属键：缺字段 / 空串按状态损坏拒绝，不再默认成 ""（Issue #3171）。
 	row = _row_for(parser)
-	for key in ("platform", "candidate_key", "reason", "message"):
+	for key in ("candidate_key", "reason", "message"):
 		row.pop(key, None)
 
 	item = parser(row, PATH)
 	assert item.message == ""
-	assert item.platform == ""
 	assert item.candidate_key == ""
 	assert item.reason == ""
+	assert item.platform == "zhipin"
 
 
 @pytest.mark.parametrize("parser", [_pending_from_row, _review_from_row], ids=["pending", "review"])
