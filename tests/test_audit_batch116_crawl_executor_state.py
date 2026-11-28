@@ -81,7 +81,7 @@ def test_status_marks_running_run_without_executor_as_stale(tmp_path):
 	assert payload["data"]["executor_active"] is False
 	assert payload["data"]["running_stale"] is True
 	next_actions = payload["hints"]["next_actions"]
-	assert any("crawl resume run-1 --background" in action for action in next_actions)
+	assert any("crawl resume --background run-1" in action for action in next_actions)
 	assert not any("crawl stop" in action for action in next_actions), (
 		"执行器已不在时提示 stop 只会得到一个空操作"
 	)
@@ -112,7 +112,7 @@ def test_status_queued_after_grace_without_worker_offers_resume(tmp_path):
 	payload = _envelope(_invoke(tmp_path, "status", "run-1"))
 
 	assert payload["data"]["executor_active"] is False
-	assert any("crawl resume run-1 --background" in action for action in payload["hints"]["next_actions"])
+	assert any("crawl resume --background run-1" in action for action in payload["hints"]["next_actions"])
 
 
 def test_status_terminal_run_never_probes_or_claims_stale(tmp_path):
@@ -163,7 +163,7 @@ def test_stop_recovers_stale_running_run_and_status_stops_claiming_running(tmp_p
 	assert run["stop_requested"] is True
 	assert run["next_page"] == 1
 	assert "resume" in run["error"]
-	assert any("crawl resume run-1 --background" in action for action in payload["hints"]["next_actions"])
+	assert any("crawl resume --background run-1" in action for action in payload["hints"]["next_actions"])
 
 	# 落盘后 status 不再谎报运行中，也不再提示 stop。
 	after = _envelope(_invoke(tmp_path, "status", "run-1"))

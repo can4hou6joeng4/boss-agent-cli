@@ -1048,7 +1048,7 @@ def test_status_offers_background_resume_only_for_an_overdue_queue(tmp_path, age
 	assert payload["data"]["status"] == "queued"
 	expected = ["crawl results run-queued", "crawl stop run-queued"]
 	if overdue:
-		expected.append("crawl resume run-queued --background")
+		expected.append("crawl resume --background run-queued")
 	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, *expected)
 
 
@@ -1339,8 +1339,11 @@ def test_results_import_hint_runs_with_visible_selection(tmp_path, monkeypatch, 
 	assert follow.exit_code == 0, follow.output
 	imported = _envelope(follow)["data"]
 	assert imported["selected_count"] == imported["imported_count"] == len(selected_indexes)
-	assert argv[:6] == ["boss", "--data-dir", str(data_dir), "crawl", "shortlist", run_id]
-	assert argv[6:] == [part for job in payload["data"]["jobs"] for part in ("--selector", job["selector"])]
+	# 选项放在 run_id 之前：run_id 以 ``-`` 开头时 positional_hint 会前置
+	# ``--``，写在后面的选项会变成普通参数（Issue #3165）。
+	assert argv[:5] == ["boss", "--data-dir", str(data_dir), "crawl", "shortlist"]
+	assert argv[5:-1] == [part for job in payload["data"]["jobs"] for part in ("--selector", job["selector"])]
+	assert argv[-1] == run_id
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
 		assert {job["job_id"] for job in cache.list_shortlist()} == {f"job-{index}" for index in selected_indexes}
 	assert not (default_home / ".boss-agent" / "cache" / "boss_agent.db").exists()

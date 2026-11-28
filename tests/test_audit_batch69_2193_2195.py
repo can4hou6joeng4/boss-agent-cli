@@ -93,7 +93,7 @@ def test_status_marks_far_future_queue_as_overdue(tmp_path):
 	assert result.exit_code == 0, result.output
 	payload = json.loads(result.stdout)
 	next_actions = payload["hints"]["next_actions"]
-	assert any("crawl resume run-1 --background" in action for action in next_actions)
+	assert any("crawl resume --background run-1" in action for action in next_actions)
 
 
 # ── Issue #2194：output_dir 控制字符在读取边界 fail-closed ────────────────

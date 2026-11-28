@@ -97,7 +97,7 @@ def test_stale_running_without_pending_stop_still_suggests_resume(tmp_path):
 	_seed(tmp_path, status="running")
 	actions = _status_actions(tmp_path)
 
-	assert any("crawl resume run-1 --background" in action for action in actions)
+	assert any("crawl resume --background run-1" in action for action in actions)
 	assert not any("crawl stop run-1" in action for action in actions)
 
 
@@ -133,7 +133,7 @@ def test_overdue_queued_without_pending_stop_suggests_resume(tmp_path):
 	_expire_update(tmp_path)
 	actions = _status_actions(tmp_path)
 
-	assert any("crawl resume run-1 --background" in action for action in actions)
+	assert any("crawl resume --background run-1" in action for action in actions)
 
 
 def test_terminal_run_does_not_replay_historical_stop_flag(tmp_path):

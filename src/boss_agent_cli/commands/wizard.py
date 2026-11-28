@@ -18,6 +18,7 @@ from boss_agent_cli.display import (
 	escape_markup,
 	handle_error_output,
 	handle_output,
+	positional_hint,
 	recovery_command_for_ctx,
 	shell_argument,
 )
@@ -248,7 +249,7 @@ def _workflow_next_actions(ctx: click.Context, run: Mapping[str, Any]) -> list[s
 			# crawl run 也只存在于同一个数据目录，指引必须带上它（同 #861 的迁移）。
 			actions.insert(
 				0,
-				boss_command_for_ctx(ctx, f"crawl resume {shell_argument(inner_run_id)}", include_data_dir=True),
+				boss_command_for_ctx(ctx, f"crawl resume {positional_hint(inner_run_id)}", include_data_dir=True),
 			)
 		actions.append(status_cmd)
 		return actions
@@ -284,7 +285,7 @@ def _busy_hints(ctx: click.Context, error: Mapping[str, Any]) -> dict[str, list[
 	if error.get("code") == "WORKFLOW_BUSY":
 		status_cmd = boss_command_for_ctx(ctx, f"wizard --status {shell_argument(run_id)}", include_data_dir=True)
 	elif error.get("code") == "CRAWL_BUSY":
-		status_cmd = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+		status_cmd = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 	else:
 		return None
 	return {"next_actions": [status_cmd]}

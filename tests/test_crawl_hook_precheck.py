@@ -273,7 +273,7 @@ def test_status_marks_non_finite_queue_as_overdue(tmp_path):
 	assert result.exit_code == 0, result.output
 	payload = json.loads(result.stdout)
 	next_actions = payload["hints"]["next_actions"]
-	assert any("crawl resume run-1 --background" in action for action in next_actions)
+	assert any("crawl resume --background run-1" in action for action in next_actions)
 
 
 # ── 缺陷 3：resume 读到坏 Hook 目录按确定性本地失败上报（Issue #1460）────────
