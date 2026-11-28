@@ -9,12 +9,13 @@ from boss_agent_cli.api.models import (
 	field_text,
 	safe_text,
 	scalar_or_none,
+	usable_job_id,
 )
 from boss_agent_cli.services.json_files import strict_json_text
 
 
 def _text_item(value: Any) -> str:
-	"""列表元素渲染为文本：null / 非有限数 → 空串，容器 → JSON 文本，标量 → str。"""
+	"""列表元素渲染为文本：null / 非有限数 → 空串，容器 → JSON 文本，布尔 → true/false，标量 → str。"""
 	if value is None:
 		return ""
 	if isinstance(value, (dict, list, tuple)):
@@ -28,6 +29,10 @@ def _text_item(value: Any) -> str:
 			return ""
 	if isinstance(value, float) and not math.isfinite(value):
 		return ""
+	if isinstance(value, bool):
+		# 与 job_export._cell_text / display.job_field_text 同口径：布尔用 JSON
+		# 字面量，``safe_text`` 会输出 Python 的 ``True`` / ``False``（Issue #3202）。
+		return "true" if value else "false"
 	return safe_text(value)
 
 
@@ -45,7 +50,7 @@ def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool
 		card = {}
 	raw_job_type = card.get("jobType")
 	return {
-		"job_id": field_text(card, "encryptJobId"),
+		"job_id": usable_job_id(card.get("encryptJobId")),
 		"title": field_text(card, "jobName"),
 		"company": field_text(card, "brandName"),
 		"salary": field_text(card, "salaryDesc"),

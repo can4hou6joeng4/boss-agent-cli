@@ -25,6 +25,23 @@ def safe_text(value: Any) -> str:
 		return ""
 
 
+
+def usable_job_id(value: Any) -> str:
+	"""职位 ID 只认可用的标识值：strip 后非空字符串或非零整数。
+
+	``safe_text`` / ``field_text`` 会把类型漂移的 ``encryptJobId`` 变成伪身份：
+	``True`` / ``0`` / ``4.5`` / ``"  "`` 都会成为真值字符串，Agent 按该值继续
+	查询或打招呼会发出不可用的加密 ID，多个职位漂移成同一布尔时还会共用同一个
+	伪身份（Issue #3202）。非零整数按 #3185 的口径保留：平台可能把同一 ID 编码
+	成 JSON 数字；bool 是 int 子类但语义不同，浮点 / 容器 / 空白串按缺失处理。
+	"""
+	if isinstance(value, str):
+		return value.strip()
+	if type(value) is int and value != 0:
+		return safe_text(value)
+	return ""
+
+
 # 平台响应里的字段可能是显式的 null（"welfareList": null、"bossInfo": null）。
 # dict.get(key, default) 只在键不存在时用默认值，值为 null 时照样返回 None，
 # 下游一 join / 遍历 / 取子字段就崩，所以平台数据在边界处统一归一化。
