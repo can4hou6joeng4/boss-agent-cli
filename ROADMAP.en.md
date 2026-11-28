@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.40 (2026-11-29): `crawl shortlist` imports reject type-drifted identifiers; `crawl status` / `resume` fail closed on non-object `hook_results` entries; the risk-lock fallback write and stale cleanup stay inside the data directory; the crawl request budget applies the list-pacing wait floor; automation decisions use only candidate-side text as evidence; interview-time extraction understands candidate negation and cancellation; recruiter last-message merging picks the newest by timestamp (Issues #3185, #3186, #3189, #3190, #3193, #3194, #3197).
+
 v3.9.39 (2026-11-29): automation read failures are classified by platform code (login / rate limit / parameter each get the matching recovery guidance); state and audit-log writes tolerate lone surrogate characters; local-AI replies must be sendable visible text; the `--limit` budget only counts conversations actually dispatched, and dry-run reports reflect the breaker state a real run would hit (Issues #3176, #3177, #3178, #3182).
 
 v3.9.38 (2026-11-28): the automation queue now fails closed when a record's `platform` key is missing or blank, and `CREATE_INTERVIEW_LEAD` shares the `allowed_actions` / `auto_execute_threshold` gates with other actions (Issues #3171, #3173).
