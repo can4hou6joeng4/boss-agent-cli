@@ -246,6 +246,10 @@ def _latest_interview_time(conversation: Conversation) -> str:
 		interview_time = _extract_interview_time(text)
 		if interview_time:
 			return interview_time
+		if _cancels_interview(text):
+			# 最新消息明确否定 / 取消且没有给出新时刻：继续向更旧消息回退会取出
+			# 已作废的历史时间，操作者会按被取消的时刻赴约（Issue #3194）。
+			return ""
 	return ""
 
 
@@ -345,6 +349,31 @@ _INTERVIEW_TIME = re.compile(
 	r"(?P<prefix>" + _INTERVIEW_DAY + r"\s*" + _INTERVIEW_PERIOD + r"\s*\d{1,2})" + _INTERVIEW_MINUTES
 )
 
+#: 紧邻时间之后出现即视为该时刻被否定 / 撤销；同一位置后续若给出新时刻，
+#: 由「最后一个有效匹配」规则覆盖。推迟 / 改期但没给新时刻时宁可等待补充，
+#: 不能把作废时刻写进面试线索（Issue #3194）。
+_INTERVIEW_CANCEL_TOKENS = (
+	"不行",
+	"不太行",
+	"没空",
+	"不方便",
+	"不太方便",
+	"去不了",
+	"来不了",
+	"取消",
+	"算了",
+	"改到",
+	"改成",
+	"改期",
+	"推迟",
+	"换个时间",
+	"不去了",
+)
+
+
+def _cancels_interview(text: str) -> bool:
+	return any(token in text for token in _INTERVIEW_CANCEL_TOKENS)
+
 
 def _extract_interview_time(text: str) -> str:
 	"""Extract one spoken-time expression as ``<day><period> H:MM``.
@@ -359,7 +388,8 @@ def _extract_interview_time(text: str) -> str:
 	越界时刻（25点 / 99 分）跳过而不是让整条消息失效。
 	"""
 	interview_time = ""
-	for match in _INTERVIEW_TIME.finditer(text):
+	matches = list(_INTERVIEW_TIME.finditer(text))
+	for index, match in enumerate(matches):
 		hour = match.group("prefix")
 		hour_digits = re.search(r"\d{1,2}$", hour)
 		if hour_digits is None or int(hour_digits.group()) > 23:
@@ -376,6 +406,11 @@ def _extract_interview_time(text: str) -> str:
 		else:
 			minutes = "00"
 		if int(minutes) > 59:
+			continue
+		# 时间之后、下一个时间之前的文字若是否定 / 撤销措辞，这一处不算有效约定：
+		# 「明天下午3点不行」不能产出 15:00（Issue #3194）。
+		trailing_end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+		if _cancels_interview(text[match.end():trailing_end]):
 			continue
 		# 保留日期/时段原样（旧格式如「周二 14:00」继续带内部空格），仅去首尾空白。
 		interview_time = f"{hour.strip()}:{minutes}"
