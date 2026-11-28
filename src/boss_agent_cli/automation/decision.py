@@ -94,12 +94,15 @@ def decide_action(
 
 
 def snapshot_from_conversation(conversation: Conversation) -> CandidateSnapshot:
+	# 只看候选人一侧：我方 follow_up / 问卷 / 自定义话术里的关键词、意图与风险
+	# 措辞不能变成候选人的简历证据。此前 outgoing 消息会被拼进来，「沟通」等
+	# 话术词可把分数抬过自动执行阈值，「隐私」还会变成候选人的风险标记
+	# （Issue #3193）。没有方向信息时才按 `_candidate_texts` 的既有兜底退回
+	# 全部消息。
 	text = "\n".join((
 		conversation.title,
 		conversation.item_title,
-		*conversation.incoming_messages,
-		*conversation.outgoing_messages,
-		*conversation.all_messages,
+		*_candidate_texts(conversation),
 	))
 	return CandidateSnapshot(
 		key=CandidateKey(
