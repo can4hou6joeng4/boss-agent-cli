@@ -7,6 +7,7 @@
 ### Fixed
 
 - `crawl shortlist` 导入的标识字段与列表归一化同口径：`job_id` 只接受非空字符串或非零整数，`security_id` 只接受可发送文本，bool / 容器 / 浮点按缺失计入 `skipped_count`。此前 `safe_text()` 会把 `true`、dict 变成 `"True"` / `"{'a': 1}"` 这类伪主键，不同职位互相去重、重复行被静默计成已存在，伪 ID 落库后也无法用于后续请求（Issue #3185）。
+- `crawl status` / 已完成 run 的 `crawl resume` 对 `hook_results` 非对象元素按 `CACHE_RECORD_INVALID` 上报，与 `success` 非布尔同一契约。此前这类损坏记录被静默跳过并返回 `hooks=[]`，把本地记录损坏伪装成「没有 Hook 记录」（Issue #3186）。
 
 ## [3.9.39] - 2026-11-29
 

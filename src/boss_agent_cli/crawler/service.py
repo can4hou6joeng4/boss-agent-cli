@@ -1510,8 +1510,13 @@ def _hook_injections(raw: Any, *, run_id: str = "") -> tuple[HookInjection, ...]
 		return ()
 	injections: list[HookInjection] = []
 	for item in raw:
+		# 非对象元素之前被静默跳过：与 ``success`` 类型漂移的 fail-closed 口径
+		# 不一致，crawl status / resume 会把损坏记录伪装成「没有 Hook 记录」
+		# （Issue #3186）。
 		if not isinstance(item, dict):
-			continue
+			raise CacheRecordInvalid(
+				"crawl_run", run_id, "hook_results", f"数组元素期望对象，实际是 {type(item).__name__}"
+			)
 		success = item.get("success", False)
 		# bool("false") / bool(0) 都会把失败的注入显示成成功：断点里的 success
 		# 只认真正的布尔值，类型漂移按记录损坏处理（Issue #1484）。
