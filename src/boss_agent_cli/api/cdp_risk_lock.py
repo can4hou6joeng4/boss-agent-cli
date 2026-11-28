@@ -213,6 +213,22 @@ def _is_same_locked_file(written: os.stat_result, candidate: Path) -> bool:
 	return (written.st_dev, written.st_ino) == (target.st_dev, target.st_ino)
 
 
+def _is_within_data_dir(data_dir: Path, path: Path) -> bool:
+	"""候选锁路径的父目录解析后是否仍位于 ``data_dir`` 内。
+
+	``data_dir/cache`` 可能是指向另一个数据目录的符号链接：沿着它写入会覆盖
+	对方的锁，清理 stale 时会删掉对方唯一的有效锁，让对方新进程读到「未锁定」
+	（Issue #3189）。解析失败（链接环、权限）时按「不在目录内」处理，宁可
+	留下陈旧锁也不改动目录之外的本地状态。
+	"""
+	try:
+		root = data_dir.resolve(strict=False)
+		parent = path.parent.resolve(strict=False)
+	except (OSError, RuntimeError, ValueError):
+		return False
+	return parent == root or root in parent.parents
+
+
 def write_lock(
 	data_dir: Path,
 	stoken_sha256: str | None,
@@ -242,7 +258,12 @@ def write_lock(
 		"cdp_url": cdp_url,
 	}
 	errors: list[OSError | UnicodeError] = []
+	main_path = lock_path(data_dir)
 	for path in lock_paths(data_dir):
+		# 后备位置可能经 cache 符号链接指向另一个数据目录：不写、也不清，
+		# 避免覆盖或删除对方的锁（Issue #3189）。主位置始终属于本目录。
+		if path != main_path and not _is_within_data_dir(data_dir, path):
+			continue
 		try:
 			# 走统一的原子 JSON 写入：`mkstemp` 默认 0600，且用
 			# `errors="backslashreplace"` 处理孤立代理字符（Issue #1294 / #1487）。
@@ -263,6 +284,10 @@ def write_lock(
 			written_stat = None
 		for stale in lock_paths(data_dir):
 			if stale == path:
+				continue
+			# 目录之外的「另一位置」不属于本数据目录：清理它会删掉另一个数据
+			# 目录的唯一锁，让对方的进程失去本地阻断（Issue #3189）。
+			if not _is_within_data_dir(data_dir, stale):
 				continue
 			if written_stat is None or _is_same_locked_file(written_stat, stale):
 				continue
