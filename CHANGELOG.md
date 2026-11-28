@@ -8,6 +8,7 @@
 
 - 联系人查找的重复页早停不再把不完整遍历报成确定不存在：只有显式 `hasMore=false` 才落 `CONTACT_NOT_FOUND`，数字 `1` / 字符串 `"true"` / 缺失按遍历结果未知处理，与空页分支及 `pagination` 的 unknown 口径一致（Issue #3210）。
 - 职位 ID 归一收口：`JobItem` / `JobDetail` 的 `job_id`、`job_url` 改用 `usable_job_id`，bool / 0 / 浮点 / 空白 / 容器不再变成 `"True"` 这类伪身份和不可用详情页 URL；`deduplicate_job_result` 对数值型 `encryptJobId` 参与去重，与字符串 `"123"` 视为同一职位，同时保留 `job_id` 字段的字符串回退语义（Issue #3211）。
+- 私有文件模块在宽松 umask 下收紧自建目录：`write_private_bytes` / `load_or_create_private_salt` 创建多级目录时，`pathlib.mkdir(parents=True)` 的中间层不传 mode（`0777 & ~umask`），逐层收紧不再复用「跳过世界可写目录」的守卫，本次新建的每一级都无条件收紧为 0700；既有共享目录（`/tmp` 类）与调用方已有目录仍不被改动（Issue #3213）。
 
 ## [3.9.42] - 2026-11-29
 

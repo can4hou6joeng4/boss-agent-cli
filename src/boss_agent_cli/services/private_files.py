@@ -86,6 +86,57 @@ def tighten_private_directory(path: Path) -> None:
 	chmod_best_effort(path, DIRECTORY_MODE)
 
 
+def _missing_directories(path: Path) -> list[Path]:
+	"""收集 ``path`` 及其缺失祖先，用于创建后只收紧本次新建的目录。
+
+	读不到状态（权限 / 非法路径）时停止收集：无法安全判断哪些是本次新建的，
+	交给随后的 ``mkdir`` 按原有错误路径处理。
+	"""
+	missing: list[Path] = []
+	cursor = path
+	while True:
+		try:
+			cursor.lstat()
+			return missing
+		except FileNotFoundError:
+			missing.append(cursor)
+			if cursor.parent == cursor:
+				return missing
+			cursor = cursor.parent
+		except (OSError, ValueError):
+			return missing
+
+
+def _tighten_created_directory(path: Path) -> None:
+	"""本进程刚创建的目录无条件收紧为 0700。
+
+	与 ``tighten_private_directory`` 只差一处：不跳过世界可写目录。守卫是为
+	「已存在的共享目录」（``/tmp`` 1777）设计的；而 ``mkdir(parents=True)`` 的
+	中间层不传 mode，宽松 umask 下正是 0777 / 0757，复用该守卫会让私有目录链
+	一直可被同机其他用户改写（Issue #3213）。仍按 ``lstat`` 判定类型，不跟随
+	符号链接。
+	"""
+	try:
+		mode = path.lstat().st_mode
+	except (OSError, ValueError):
+		return
+	if stat.S_ISDIR(mode):
+		chmod_best_effort(path, DIRECTORY_MODE)
+
+
+def _mkdir_private_tree(path: Path) -> None:
+	"""创建目录（含父链）并把本次新建的每一级收紧为 0700。
+
+	``Path.mkdir(parents=True, mode=...)`` 的 mode 只作用于最末一级：``pathlib``
+	递归创建父目录时不传 mode，中间层按默认 0777 与 umask 落盘（Issue #3213）。
+	调用方负责把 ``mkdir`` 的异常转换成各自的错误口径。
+	"""
+	created = _missing_directories(path)
+	path.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+	for directory in reversed(created):
+		_tighten_created_directory(directory)
+
+
 def _read_salt(salt_path: Path) -> bytes | None:
 	"""读取普通文件 salt；缺失返回 None，状态异常按 RuntimeError 报出。
 
@@ -194,7 +245,7 @@ def load_or_create_private_salt(auth_dir: Path) -> bytes:
 	静默派生密钥（Issue #1688、#1699、#2200）。
 	"""
 	try:
-		auth_dir.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+		_mkdir_private_tree(auth_dir)
 	except ValueError as exc:
 		# 内嵌 NUL 等非法目录名在 mkdir 处只抛裸 ValueError；补上 filename
 		# 后命令层按本地路径错误报，而不是未分类异常（Issue #2374）。
@@ -228,22 +279,9 @@ def write_private_bytes(path: Path, data: bytes) -> None:
 	umask 的 0644 权限。写入器负责检查目标类型，避免替换已有的特殊文件。
 	"""
 	refuse_non_regular_target(path)
-	# mkdir(mode=...) 只作用于最末一级，默认 umask 下中间层仍是 0755；先记下
-	# 本次真正新建的目录，创建完逐层收紧，不动调用方已有的目录（Issue #2892）。
-	created_dirs: list[Path] = []
-	cursor = path.parent
-	while True:
-		try:
-			cursor.lstat()
-			break
-		except FileNotFoundError:
-			created_dirs.append(cursor)
-			if cursor.parent == cursor:
-				break
-			cursor = cursor.parent
-	path.parent.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
-	for directory in reversed(created_dirs):
-		tighten_private_directory(directory)
+	# 先记下本次真正新建的目录，创建完逐层收紧；只动新建的目录，不碰调用方
+	# 已有的目录（Issue #2892 / #3213）。
+	_mkdir_private_tree(path.parent)
 	temporary: Path | None = None
 	try:
 		# 临时名只用截断后的目标名（最多 32 字符）：把完整目标名拼进前缀时，
