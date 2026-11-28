@@ -2,7 +2,7 @@ from typing import Any
 
 import click
 
-from boss_agent_cli.api.models import dict_items, JobItem, field_list
+from boss_agent_cli.api.models import dict_items, JobItem, field_list, usable_job_id
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.display import boss_command_for_ctx, handle_auth_errors, handle_not_supported, handle_output, handle_platform_error_output, render_job_table
@@ -30,15 +30,19 @@ _HISTORY_LIST_KEYS = ("skills", "welfareList", "jobLabels")
 
 
 def _normalize_history_job(raw_item: dict[str, Any]) -> dict[str, Any]:
-	"""把类型漂移收敛成 `JobItem` 可安全消费的形状（Issue #1855）。
+	"""把类型漂移收敛成 `JobItem` 可安全消费的形状（Issue #1855 / #3245）。
 
-	ID / 文本字段里的 dict / list 会被 ``field_text`` 的 ``str()`` 变成 Python
-	repr 并作为 job_id / security_id / job_url 写进信封，Agent 再拿它去跑
-	detail / apply / greet 只会得到参数错误。容器一律按缺失处理；列表字段
-	只保留字符串元素。
+	ID 字段里的 dict / list 会被 ``field_text`` 的 ``str()`` 变成 Python
+	repr 并作为 security_id / job_url 写进信封，Agent 再拿它去跑
+	detail / apply / greet 只会得到参数错误。标识符统一按 ``usable_job_id``
+	口径归一：容器 / bool / 浮点 / 空白串归空，合法字符串与非零整数保留；
+	`encryptJobId` 在 `JobItem.from_api` 里已是同一口径。文本字段只清容器，
+	列表字段只保留字符串元素。
 	"""
 	item = dict(raw_item)
-	for key in (*_HISTORY_ID_KEYS, *_HISTORY_TEXT_KEYS):
+	for key in _HISTORY_ID_KEYS:
+		item[key] = usable_job_id(item.get(key))
+	for key in _HISTORY_TEXT_KEYS:
 		if isinstance(item.get(key), (dict, list, tuple, set)):
 			item[key] = ""
 	for key in _HISTORY_LIST_KEYS:
