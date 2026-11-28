@@ -438,8 +438,9 @@ def status_for_decision(
 	match decision.action:
 		case PlatformAction.SKIP | PlatformAction.QUEUE_REVIEW:
 			return EventStatus.SKIPPED
-		case PlatformAction.CREATE_INTERVIEW_LEAD:
-			return _lead_status(config, decision, dry_run)
+		# CREATE_INTERVIEW_LEAD 只写本地线索表，但仍是自动化动作：allowed_actions
+		# 与 auto_execute_threshold 必须与其它动作共用同一套门控，否则收紧配置
+		# 后仍会写 interview-leads.csv 并记 AUTO_EXECUTED（Issue #3173）。
 		case _:
 			return _action_status(config, decision, dry_run)
 
@@ -798,17 +799,6 @@ def _common_gate(config: AutomationConfig, decision: Decision) -> EventStatus | 
 	if decision.confidence < config.human_review_threshold:
 		return EventStatus.SKIPPED
 	return None
-
-
-def _lead_status(
-	config: AutomationConfig,
-	decision: Decision,
-	dry_run: bool,
-) -> EventStatus:
-	gated = _common_gate(config, decision)
-	if gated is not None:
-		return gated
-	return EventStatus.DRY_RUN if dry_run else EventStatus.AUTO_EXECUTED
 
 
 def _action_status(
