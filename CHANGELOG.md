@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 自动化读取失败按平台码分类：401 / 7 走登录恢复指引、9 归为限流、121 与端点迁移按不可重试的 `INVALID_PARAM` / `ENDPOINT_DEPRECATED` 上报，5xx 与未知码仍按可重试网络错误处理。此前一律兜成 `NETWORK_ERROR` +「重试」，Agent 会对着过期登录态无界重跑，且不产生 action-log 事件（Issue #3176）。
+
 ## [3.9.38] - 2026-11-28
 
 ### Fixed

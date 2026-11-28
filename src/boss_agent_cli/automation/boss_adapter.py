@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.models import safe_text
 from boss_agent_cli.api.recruiter_resume import message_texts
 from boss_agent_cli.api.zhipin_errors import (
@@ -13,7 +13,9 @@ from boss_agent_cli.api.zhipin_errors import (
 	raise_platform_risk_response,
 	response_message,
 )
+from boss_agent_cli.auth.manager import AuthRequired, TokenRefreshFailed
 from boss_agent_cli.display import risk_error_message
+from boss_agent_cli.platforms.base import classify_platform_error
 
 from boss_agent_cli.automation.models import (
 	ActionResult,
@@ -26,6 +28,25 @@ from boss_agent_cli.automation.models import (
 
 
 _INVALID_FRIEND_ID = "会话缺少有效的正整数 friend_id，未访问平台"
+
+#: 读取失败时重试必然复现的认证族统一码：交给命令层的登录恢复指引。
+_AUTH_READ_CODES = frozenset({"AUTH_REQUIRED", "AUTH_EXPIRED"})
+
+#: 确定性拒绝的统一码：参数 / 端点问题，命令层按登记表输出不可重试的信封。
+_DETERMINISTIC_READ_CODES = frozenset({"INVALID_PARAM", "ENDPOINT_DEPRECATED"})
+
+
+class AutomationPlatformReadError(RuntimeError):
+	"""自动化读取被平台确定性拒绝；``code`` 是错误码登记表里的统一错误码。
+
+	读取发生在任何写动作之前，不会产生结果未知的写操作；但认证过期、参数
+	拒绝、端点迁移这类失败重试必然复现，不能兜成可重试的 ``NETWORK_ERROR``
+	让 Agent 无界重跑（Issue #3176）。
+	"""
+
+	def __init__(self, code: str, message: str) -> None:
+		super().__init__(message)
+		self.code = code
 
 
 class BossRecruiterPlatformLike(Protocol):
@@ -166,6 +187,30 @@ class BossRecruiterAutomationPlatform:
 		if self._risk is not None:
 			raise self._risk
 
+	def _classify_read_failure(self, response: dict[str, Any]) -> tuple[str, str]:
+		"""读取失败的统一分类：平台对象提供 ``parse_error`` 时优先使用。
+
+		``parse_error`` 是 ``BossRecruiterPlatform`` 的既有真源（含 7/9/121 等
+		招聘者码表与 401 通用兜底）；测试里的轻量 fake 没有该方法时退回
+		``classify_platform_error`` 的通用 HTTP 码兜底。``Mock`` 的任意属性调用
+		会返回 Mock，非二元字符串元组一律视为不可用。
+		"""
+		message = response_message(response)
+		parse_error = getattr(self._recruiter, "parse_error", None)
+		if callable(parse_error):
+			try:
+				parsed = parse_error(response)
+			except (TypeError, ValueError):
+				parsed = None
+			if (
+				isinstance(parsed, tuple)
+				and len(parsed) == 2
+				and isinstance(parsed[0], str)
+				and isinstance(parsed[1], str)
+			):
+				return parsed[0], parsed[1] or message
+		return classify_platform_error(response, default="UNKNOWN", message_keywords=False)
+
 	def _checked_response(
 		self, operation: Callable[[], dict[str, Any]], *, require_success: bool = True
 	) -> dict[str, Any]:
@@ -179,7 +224,20 @@ class BossRecruiterAutomationPlatform:
 			self._risk = exc
 			raise
 		if require_success and not (is_platform_success_code(response.get("code")) or response.get("ok") is True):
-			raise RuntimeError(response_message(response) or "招聘者读取失败，不能将错误响应视为空列表")
+			# 读取失败必须保留平台码的语义：认证族给登录指引、限流不碰登录态、
+			# 确定性参数 / 端点拒绝不可重试。裸 RuntimeError 会被 handle_auth_errors
+			# 的通用兜底报成可重试 NETWORK_ERROR（Issue #3176）。
+			unified, message = self._classify_read_failure(response)
+			fallback = message or "招聘者读取失败，不能将错误响应视为空列表"
+			if unified in _AUTH_READ_CODES:
+				raise AuthRequired(message or "平台认证已失效，请重新登录")
+			if unified == "TOKEN_REFRESH_FAILED":
+				raise TokenRefreshFailed(message or "Token 刷新失败，请重新登录")
+			if unified == "RATE_LIMITED":
+				raise PlatformRateLimitError(message or "平台限流，请稍后重试")
+			if unified in _DETERMINISTIC_READ_CODES:
+				raise AutomationPlatformReadError(unified, fallback)
+			raise RuntimeError(fallback)
 		return response
 
 	def health_check(self) -> PlatformHealth:
