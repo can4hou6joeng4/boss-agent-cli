@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.43 (2026-11-29): `-o` rejects trailing directory syntax and overlong paths as parameter errors before any side effect; contact lookup reports "not found" only on an explicit `hasMore=false`; job detail and recommendation `job_id` / `job_url` no longer carry drifted pseudo-identities, numeric `encryptJobId` values participate in dedupe, and private-file directories created under a loose umask are tightened to 0700 (Issues #3208, #3210, #3211, #3213).
+
 v3.9.42 (2026-11-29): wizard result menus and the job detail panel keep usable fallbacks when earlier fields drift to containers / booleans / blanks; watch runs show hit / seen counts and new jobs, which can be opened for detail or apply from the result menu (Issue #3205).
 
 v3.9.41 (2026-11-29): chat export diff ordering is stable across processes and drifted `prev_date` no longer renders `None`; job-id normalization rejects type-drifted values (bool / 0 / float / blank) and `job_card` list booleans use JSON literals (Issues #3200, #3202).
