@@ -192,15 +192,61 @@ def has_summary(message: dict[str, Any]) -> bool:
 	return any(message.get(key) is not None for key in ("unread", "msg_status", "last_msg", "last_time"))
 
 
+def sortable_timestamp(item: dict[str, Any]) -> int | float | None:
+	"""同一联系人多条消息时用于「取最新」排序的毫秒时间戳。
+
+	与 ``message_time`` 共用来源字段，但只接受能通过 ``safe_local_time`` 校验的
+	数值：``"10-09 12:00"`` 这类展示串、越界 / 非有限时间戳不能当排序依据
+	（Issue #1295 / #3197）。没有可比时间戳时返回 None，调用方保持响应顺序。
+	"""
+	for value in (
+		item.get("lastTS"),
+		item.get("lastMsgTime"),
+		last_info(item).get("msgTime"),
+		item.get("lastTime"),
+		item.get("time"),
+		item.get("timestamp"),
+		item.get("last_time"),
+	):
+		if isinstance(value, bool) or value in (None, ""):
+			continue
+		if isinstance(value, str):
+			text = value.strip()
+			if not text.isdigit():
+				continue
+			try:
+				value = int(text)
+			except (ValueError, OverflowError):
+				continue
+		if safe_local_time(value) is None:
+			continue
+		return value
+	return None
+
+
 def summaries_by_friend(
 	items: list[dict[str, Any]], known_ids: set[int] | None = None
 ) -> dict[int, dict[str, Any]]:
 	summaries: dict[int, dict[str, Any]] = {}
+	timestamps: dict[int, int | float] = {}
 	for item in items:
 		message = normalize_last_message(item, known_ids)
 		friend_id = message["friendId"]
-		if friend_id is not None and has_summary(message):
-			summaries.setdefault(friend_id, message)
+		if friend_id is None or not has_summary(message):
+			continue
+		stamp = sortable_timestamp(item)
+		if friend_id not in summaries:
+			summaries[friend_id] = message
+			if stamp is not None:
+				timestamps[friend_id] = stamp
+			continue
+		# 同一联系人可返回多条消息（wizard/renderer.py 的注释同样如此说明），
+		# 响应顺序无契约：按时间取最新，任一侧没有可比时间戳时保持首个
+		# （Issue #3197）。
+		previous = timestamps.get(friend_id)
+		if stamp is not None and previous is not None and stamp > previous:
+			summaries[friend_id] = message
+			timestamps[friend_id] = stamp
 	return summaries
 
 
