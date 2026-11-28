@@ -4,6 +4,8 @@
 
 ## 已发布
 
+v3.9.46（2026-11-29）：平台响应无法判定（布尔 code 的 `INTERNAL_ERROR`）按结果未知处理，预约保留、向导写步骤记 `replay_safe: false`；`httpx-only` 不再读取本地凭据，未登录也按承诺返回 `BROWSER_DISABLED`；`boss agent run` 透传全局 `--browser-source`（Issue #3225、#3226、#3227）。
+
 v3.9.45（2026-11-29）：聊天身份与 raw 标识归一（`stable_uid(0)` 按缺失、`message_id` 回退跳过不可用值、超长类型码不再抛错），简历解析载荷按可用 `geekDetailInfo` 回退、空白串不再遮蔽，爬取导入的稳定职位 ID 与 `usable_job_id` 同口径 strip（Issue #3220、#3221、#3222）。
 
 v3.9.44（2026-11-29）：沟通列表聚合的职位身份与 `usable_job_id` 同口径，数字型 `encryptJobId` 不再被当成缺失导致同一联系人的不同职位被合并丢行；端点配置的 `default_headers` 键在导入期校验，损坏 YAML 不再推迟到首次请求时崩溃（Issue #3216、#3217）。
