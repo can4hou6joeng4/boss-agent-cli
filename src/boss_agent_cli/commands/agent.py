@@ -13,6 +13,7 @@ from click.core import ParameterSource
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
 from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions, raise_if_locked
 from boss_agent_cli.automation.adapters import build_automation_adapter
+from boss_agent_cli.automation.boss_adapter import AutomationPlatformReadError
 from boss_agent_cli.automation.config import automation_config_from_dict
 from boss_agent_cli.automation.events import make_event, now_iso
 from boss_agent_cli.automation.models import (
@@ -58,6 +59,7 @@ from boss_agent_cli.crawler.operations import crawl_status, import_crawl_shortli
 from boss_agent_cli.crawler.service import CrawlBusyError, CrawlService
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
+	error_contract_for_code,
 	handle_auth_errors,
 	handle_error_output,
 	handle_output,
@@ -958,6 +960,19 @@ def _run_agent(
 		_emit_control_busy_after_dispatch(ctx, command, exc)
 	except AutomationControlBusy as exc:
 		_emit_control_busy(ctx, command, exc)
+	except AutomationPlatformReadError as exc:
+		# 平台读取被确定性拒绝（参数 / 端点迁移）：按错误码登记表输出不可
+		# 重试的信封，不能落进通用兜底变成 NETWORK_ERROR +「重试」（#3176）。
+		recoverable, recovery_action = error_contract_for_code(exc.code)
+		handle_error_output(
+			ctx,
+			command,
+			code=exc.code,
+			message=str(exc),
+			recoverable=recoverable,
+			recovery_action=recovery_action,
+		)
+		ctx.exit(1)
 	except AutomationStateError as exc:
 		_emit_state_error(ctx, command, exc)
 	except KeyboardInterrupt:
