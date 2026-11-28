@@ -488,7 +488,13 @@ class AutomationStore:
 	def _write_json_atomic(self, path: Path, value: dict[str, Any]) -> None:
 		fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=self.root)
 		try:
-			with os.fdopen(fd, "w", encoding="utf-8") as handle:
+			# 平台失败文案里的 ``"\ud800"`` 转义经 json.loads 还原成孤立代理字符，
+			# 严格 UTF-8 编码会让 state.json / stop.json 的整次写入失败。预派发时
+			# 已落盘的 executing 标记因此无法清理，下一轮把平台的确定性拒绝误判成
+			# 「结果未知」并打开熔断（Issue #3177）。与 json_files.write_json_atomic
+			# 同口径（Issue #1294）：backslashreplace 落成 JSON 合法的 ``\ud800``
+			# 转义，读回值不变。
+			with os.fdopen(fd, "w", encoding="utf-8", errors="backslashreplace") as handle:
 				try:
 					json.dump(value, handle, ensure_ascii=False, indent=2, sort_keys=True)
 				except (ValueError, TypeError, RecursionError) as exc:
@@ -897,8 +903,11 @@ class AutomationStore:
 		_refuse_symlink_write(path, "队列文件")
 		try:
 			# 上一次写入的末行可能缺少换行。保留其分隔符，避免追加后两条记录
-			# 粘成一行并在读取时一起丢失（Issue #2072）。
-			record = (json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+			# 粘成一行并在读取时一起丢失（Issue #2072）。平台失败文案可含孤立
+			# 代理字符：action-log 是审计记录，不能因为原因不可编码而丢失
+			# （Issue #3177，与 json_files.write_json_atomic 的 backslashreplace
+			# 同口径，读回值不变）。
+			record = (json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8", "backslashreplace")
 			with path.open("a+b") as handle:
 				handle.seek(0, os.SEEK_END)
 				if handle.tell() > 0:
