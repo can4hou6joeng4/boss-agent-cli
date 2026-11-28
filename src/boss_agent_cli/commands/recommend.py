@@ -61,8 +61,9 @@ def recommend_cmd(ctx: click.Context, page: int, with_score: bool) -> None:
 				handle_platform_error_output(ctx, "recommend", platform, raw, fallback_message="推荐职位获取失败")
 				return
 			platform_data = platform.unwrap_data(raw)
-			if not isinstance(platform_data, dict):
-				platform_data = {}
+			# 不把非 dict 载荷提前改写成 {}：dict_rows_from 明确接受顶层列表
+			# （Issue #3037），提前改写会让平台把职位放在顶层数组时整页丢失
+			# 且信封报成功（Issue #3232）。非对象漂移仍由它过滤成空列表。
 			job_list = dict_rows_from(
 				platform_data, "recommendList", "jobList", "list", "items", "result"
 			) or []
