@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.41] - 2026-11-29
+
 ### Fixed
 
 - 职位 ID 归一统一拒绝漂移值：`job_card`（`show` / `detail` 浏览器兜底）与 `pipeline` / `digest` 的 `encryptJobId` 只接受 strip 后非空字符串或非零整数，bool / 0 / 浮点 / 空白串按缺失处理，不再产出 `"True"` / `"0"` / `"4.5"` 这类伪职位身份；`job_card` 列表元素里的布尔改用 JSON 字面量 `true` / `false`，与导出通道一致（Issue #3202）。
