@@ -4,6 +4,8 @@
 
 ## 已发布
 
+v3.9.47（2026-11-29）：聊天快照完整性判定与跨天 diff 身份同口径，空 `uid` 观察行不再让基线误报「新增」（#3230）；`boss recommend` 接受顶层列表载荷、沟通列表重复页在 `hasMore` 未知时标记截断（#3232、#3233）；招聘者聊天摘要的最近消息与状态回退跳过空值，`merge_last_messages` 按字段保留来源，向导聊天历史容器与 `hr chatmsg` 同口径（#3234–#3237）；浏览器预派发本地异常保留 `request_sent=False` 证据，确定未发出的写请求不再永久 pending（#3240）；`search --page` 显式值优先于 URL 页码，预设失效恢复指引按字段来源生成（#3242、#3243）；浏览历史的 `securityId` / `lid` 与 `encryptJobId` 同口径拒绝伪 ID，`preset list` 标记语义损坏预设（#3245、#3246）；聊天工具改为实际 `str()` 判定整数上限，`NaN` / `Infinity` 不再作为类型标签（#3247、#3248）；输出归一同样保留可序列化的 4300 位整数（#3252）。
+
 v3.9.46（2026-11-29）：平台响应无法判定（布尔 code 的 `INTERNAL_ERROR`）按结果未知处理，预约保留、向导写步骤记 `replay_safe: false`；`httpx-only` 不再读取本地凭据，未登录也按承诺返回 `BROWSER_DISABLED`；`boss agent run` 透传全局 `--browser-source`（Issue #3225、#3226、#3227）。
 
 v3.9.45（2026-11-29）：聊天身份与 raw 标识归一（`stable_uid(0)` 按缺失、`message_id` 回退跳过不可用值、超长类型码不再抛错），简历解析载荷按可用 `geekDetailInfo` 回退、空白串不再遮蔽，爬取导入的稳定职位 ID 与 `usable_job_id` 同口径 strip（Issue #3220、#3221、#3222）。
