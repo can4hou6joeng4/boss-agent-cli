@@ -55,6 +55,7 @@ from boss_agent_cli.display import (
 	handle_error_output,
 	handle_output,
 	login_action_for_ctx,
+	positional_hint,
 	registry_recovery_for_ctx,
 	render_action_result,
 	risk_lock_persistence_actions,
@@ -359,7 +360,7 @@ def _report_corrupt_run(ctx: click.Context, command: str, run_id: str | None, ex
 	"""
 	next_actions = [boss_command_for_ctx(ctx, "crawl start <关键词> --city <城市>", include_data_dir=True)]
 	if run_id is not None:
-		next_actions.append(boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True))
+		next_actions.append(boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True))
 	handle_error_output(
 		ctx,
 		command,
@@ -501,7 +502,7 @@ def _run_service(
 		note("CRAWL_BUSY", str(exc))
 		# 同一个 run 只能有一个执行器：另一个进程正在抓页时，本次调用没有发出任何请求。
 		# 照做 --resume 只会再撞一次，后继动作只有查看状态。
-		status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(exc.run_id)}", include_data_dir=True)
+		status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(exc.run_id)}", include_data_dir=True)
 		handle_error_output(
 			ctx,
 			"crawl",
@@ -534,7 +535,7 @@ def _run_service(
 		# 与断点进度矛盾时要调整的是本次参数，不是 crawl 配置。run_id 为空表示
 		# crawl start，没有断点进度可矛盾，不会抛这个异常。
 		note("INVALID_PARAM", str(exc))
-		status_target = shell_argument(run_id) if run_id is not None else "<run_id>"
+		status_target = positional_hint(run_id) if run_id is not None else "<run_id>"
 		status_command = boss_command_for_ctx(ctx, f"crawl status {status_target}", include_data_dir=True)
 		handle_error_output(
 			ctx,
@@ -551,7 +552,7 @@ def _run_service(
 			# 前台 resume：断点里的设置语义损坏（空白关键词、非法上限），
 			# 重试或调整 --pages 都不会成功；与后台入口同口径（Issue #2403 / #2412）。
 			status_command = boss_command_for_ctx(
-				ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True
+				ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True
 			)
 			start_command = boss_command_for_ctx(ctx, "crawl start <query>", include_data_dir=True)
 			handle_error_output(
@@ -582,10 +583,10 @@ def _run_service(
 			# 采集结果已按 run 落库：给出可直接续跑的恢复命令，别让人重建任务
 			# 重复采集（Issue #1835）。
 			resume_command = boss_command_for_ctx(
-				ctx, f"crawl resume {shell_argument(known_run_id)}", include_data_dir=True
+				ctx, f"crawl resume {positional_hint(known_run_id)}", include_data_dir=True
 			)
 			status_command = boss_command_for_ctx(
-				ctx, f"crawl status {shell_argument(known_run_id)}", include_data_dir=True
+				ctx, f"crawl status {positional_hint(known_run_id)}", include_data_dir=True
 			)
 			handle_error_output(
 				ctx,
@@ -696,8 +697,8 @@ def _run_service(
 			recovery_action=f"安装 {extras_requirement('crawl')} 并执行 {configure_cmd}",
 		)
 		return
-	resume_command = boss_command_for_ctx(ctx, f"crawl resume {shell_argument(outcome.run_id)}", include_data_dir=True)
-	status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(outcome.run_id)}", include_data_dir=True)
+	resume_command = boss_command_for_ctx(ctx, f"crawl resume {positional_hint(outcome.run_id)}", include_data_dir=True)
+	status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(outcome.run_id)}", include_data_dir=True)
 	if outcome.status == "risk_stopped":
 		hints = {"operator_actions": [
 			*unlock_operator_actions(boss_command_for_ctx(ctx, "clean --risk-lock", include_data_dir=True)),
@@ -709,7 +710,7 @@ def _run_service(
 		]}
 	elif outcome.status == "budget_stopped":
 		# 预算计数随断点持久化。先提供只读状态与已有结果（Issue #1238、#2463）。
-		results_command = boss_command_for_ctx(ctx, f"crawl results {shell_argument(outcome.run_id)}", include_data_dir=True)
+		results_command = boss_command_for_ctx(ctx, f"crawl results {positional_hint(outcome.run_id)}", include_data_dir=True)
 		hints = {
 			"next_actions": [status_command],
 			"operator_actions": [
@@ -741,7 +742,7 @@ def _run_service(
 		hints = {
 			# 采集跑完后 output_paths 只是落盘文件；Agent 要继续筛选得先按 run_id 读结果，
 			# 空 next_actions 会让它只能自己猜命令（crawl status 的 completed 分支同此口径）。
-			"next_actions": [boss_command_for_ctx(ctx, f"crawl results {shell_argument(outcome.run_id)}", include_data_dir=True)],
+			"next_actions": [boss_command_for_ctx(ctx, f"crawl results {positional_hint(outcome.run_id)}", include_data_dir=True)],
 			"operator_actions": ["查看 output_paths 中的 JSON、CSV 或 XLSX 结果文件"],
 		}
 	handle_output(
@@ -1198,7 +1199,7 @@ def start_cmd(
 						list_finished=bool(run["list_finished"]),
 					)
 		# operating_mode 在新版本不再限制能力，指引应指向真正的启动失败原因。
-		resume_command = boss_command_for_ctx(ctx, f"crawl resume {shell_argument(run_id)}", include_data_dir=True) if run_id is not None else None
+		resume_command = boss_command_for_ctx(ctx, f"crawl resume {positional_hint(run_id)}", include_data_dir=True) if run_id is not None else None
 		recovery_action = (
 			f"检查磁盘空间与数据目录权限后执行 {resume_command} 重试"
 			if resume_command is not None
@@ -1216,11 +1217,11 @@ def start_cmd(
 	# 终端里看到的下一步必须与信封 hints 同口径：此前终端只提示 stop、
 	# 信封只提示 results，真人不知道去哪里看结果，Agent 不知道可以中止。
 	next_steps = [
-		boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True),
-		boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True),
-		boss_command_for_ctx(ctx, f"crawl stop {shell_argument(run_id)}", include_data_dir=True),
+		boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True),
+		boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True),
+		boss_command_for_ctx(ctx, f"crawl stop {positional_hint(run_id)}", include_data_dir=True),
 	]
-	resume_command = boss_command_for_ctx(ctx, f"crawl resume {shell_argument(run_id)}", include_data_dir=True)
+	resume_command = boss_command_for_ctx(ctx, f"crawl resume {positional_hint(run_id)}", include_data_dir=True)
 	handle_output(
 		ctx,
 		"crawl.start",
@@ -1322,7 +1323,7 @@ def _resume(
 			return
 		except CrawlHandoffPending as exc:
 			# worker 已在交接窗口内启动：显式参数不会生效，报可重试的忙碌而不是成功。
-			status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+			status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 			handle_error_output(
 				ctx,
 				"crawl.resume",
@@ -1350,7 +1351,7 @@ def _resume(
 			return
 		except PagesOverrideError as exc:
 			# --pages 与断点进度矛盾：要调整的是本次参数（Issue #2075）。
-			status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+			status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 			handle_error_output(
 				ctx,
 				"crawl.resume",
@@ -1363,7 +1364,7 @@ def _resume(
 		except ValueError as exc:
 			# 断点里的设置语义损坏（空白关键词、非法上限）：重试或调整 --pages
 			# 都不会成功，正确处置是修正断点或新建任务（Issue #2403）。
-			status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+			status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 			start_command = boss_command_for_ctx(ctx, "crawl start <query>", include_data_dir=True)
 			handle_error_output(
 				ctx,
@@ -1386,7 +1387,7 @@ def _resume(
 			except OSError as exc:
 				# 状态已落成 queued：worker 没能拉起时把原因写回，不留无人执行的排队。
 				_settle_unstarted_worker(Path(ctx.obj["data_dir"]), run_id, f"无法启动后台任务: {exc}")
-				resume_command = boss_command_for_ctx(ctx, f"crawl resume {shell_argument(run_id)}", include_data_dir=True)
+				resume_command = boss_command_for_ctx(ctx, f"crawl resume {positional_hint(run_id)}", include_data_dir=True)
 				handle_error_output(
 					ctx,
 					"crawl.resume",
@@ -1398,7 +1399,7 @@ def _resume(
 				return
 		if status == "completed":
 			# 拉起一个没有工作的后台进程只会让它立即退出，却让调用方以为任务重新排队。
-			results_command = boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True)
+			results_command = boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True)
 			handle_output(
 				ctx,
 				"crawl.resume",
@@ -1407,7 +1408,7 @@ def _resume(
 				hints={"next_actions": [results_command]},
 			)
 			return
-		status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+		status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 		handle_output(
 			ctx,
 			"crawl.resume",
@@ -1460,9 +1461,9 @@ def status_cmd(ctx: click.Context, run_id: str) -> None:
 	stop_pending = bool(payload.get("stop_requested"))
 	hints: dict[str, list[str]] | None = None
 	# TTY 与信封共用下一步指引，终态任务只提示读取结果。
-	next_steps = [boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True)]
-	resume_command = boss_command_for_ctx(ctx, f"crawl resume {shell_argument(run_id)} --background", include_data_dir=True)
-	stop_command = boss_command_for_ctx(ctx, f"crawl stop {shell_argument(run_id)}", include_data_dir=True)
+	next_steps = [boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True)]
+	resume_command = boss_command_for_ctx(ctx, f"crawl resume --background {positional_hint(run_id)}", include_data_dir=True)
+	stop_command = boss_command_for_ctx(ctx, f"crawl stop {positional_hint(run_id)}", include_data_dir=True)
 	if payload["status"] in ("queued", "running"):
 		if running_stale and not stop_pending:
 			# 执行器已退出，可重新启动 worker 从断点继续。
@@ -1528,12 +1529,12 @@ def stop_cmd(ctx: click.Context, run_id: str) -> None:
 	except CacheRecordInvalid as exc:
 		_report_corrupt_run(ctx, "crawl.stop", run_id, exc)
 		return
-	status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(run_id)}", include_data_dir=True)
+	status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
 	if not accepted:
 		if status is None:
 			handle_error_output(ctx, "crawl.stop", code="CRAWL_RUN_NOT_FOUND", message=f"未找到 crawl run: {run_id}", hints=_run_not_found_hints(ctx))
 			return
-		results_command = boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True)
+		results_command = boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True)
 		handle_error_output(
 			ctx,
 			"crawl.stop",
@@ -1547,7 +1548,7 @@ def stop_cmd(ctx: click.Context, run_id: str) -> None:
 	next_steps = [status_command]
 	if settle_reason is not None:
 		payload = {"run_id": run_id, "status": "stopped", "stale_recovered": True}
-		next_steps.append(boss_command_for_ctx(ctx, f"crawl resume {shell_argument(run_id)} --background", include_data_dir=True))
+		next_steps.append(boss_command_for_ctx(ctx, f"crawl resume --background {positional_hint(run_id)}", include_data_dir=True))
 	handle_output(
 		ctx,
 		"crawl.stop",
@@ -1576,15 +1577,17 @@ def results_cmd(ctx: click.Context, run_id: str, page: int | None, detail_status
 		_report_corrupt_run(ctx, "crawl.results", run_id, exc)
 		return
 	# 后继导入必须明确选择范围：缺少 --selector / --all 会被 shortlist 拒绝。
-	# 使用本次实际返回的 selector，保留页码和详情状态筛选的结果范围。
-	argv = ["crawl"]
+	# 使用本次实际返回的 selector，保留页码和详情状态筛选的结果范围。选项必须
+	# 放在 run_id 之前：run_id 以 ``-`` 开头时 positional_hint 会前置 ``--``，
+	# 之后的内容一律按位置参数解析，写在后面的选项会变成普通参数（Issue #3165）。
 	if payload["jobs"]:
-		argv.extend(["shortlist", run_id])
-		for job in payload["jobs"]:
-			argv.extend(["--selector", str(job["selector"])])
+		selectors = " ".join(
+			f"--selector {shell_argument(str(job['selector']))}" for job in payload["jobs"]
+		)
+		command = f"crawl shortlist {selectors} {positional_hint(run_id)}"
 	else:
-		argv.extend(["status", run_id])
-	next_steps = [boss_command_for_ctx(ctx, " ".join(shell_argument(part) for part in argv), include_data_dir=True)]
+		command = f"crawl status {positional_hint(run_id)}"
+	next_steps = [boss_command_for_ctx(ctx, command, include_data_dir=True)]
 	handle_output(
 		ctx,
 		"crawl.results",
@@ -1615,7 +1618,7 @@ def shortlist_cmd(
 	if not _require_run_id(ctx, "crawl.shortlist", run_id):
 		return
 	if include_all == bool(selectors):
-		results_cmd = boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True)
+		results_cmd = boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True)
 		handle_error_output(
 			ctx,
 			"crawl.shortlist",
@@ -1654,7 +1657,7 @@ def shortlist_cmd(
 		_report_corrupt_run(ctx, "crawl.shortlist", run_id, exc)
 		return
 	except ValueError as exc:
-		results_cmd = boss_command_for_ctx(ctx, f"crawl results {shell_argument(run_id)}", include_data_dir=True)
+		results_cmd = boss_command_for_ctx(ctx, f"crawl results {positional_hint(run_id)}", include_data_dir=True)
 		handle_error_output(
 			ctx,
 			"crawl.shortlist",

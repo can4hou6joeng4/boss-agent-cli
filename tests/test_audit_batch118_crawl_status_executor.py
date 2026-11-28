@@ -78,14 +78,16 @@ def test_wizard_status_marks_stale_running_and_hints_background_resume(tmp_path)
 	assert result.data["executor_active"] is False
 	assert result.data["running_stale"] is True
 	assert result.next_action is not None
+	# 选项放在 run_id 之前：run_id 以 ``-`` 开头时 positional_hint 会前置
+	# ``--``，写在后面的选项会变成普通参数（Issue #3165）。
 	assert shlex.split(result.next_action) == [
 		"boss",
 		"--data-dir",
 		str(tmp_path.resolve()),
 		"crawl",
 		"resume",
-		"run-1",
 		"--background",
+		"run-1",
 	]
 
 
@@ -155,5 +157,5 @@ def test_cli_status_exposes_queue_overdue_for_agents(tmp_path):
 	assert payload["data"]["executor_active"] is False
 	assert payload["data"]["queue_overdue"] is True
 	assert any(
-		"crawl resume run-1 --background" in action for action in payload["hints"]["next_actions"]
+		"crawl resume --background run-1" in action for action in payload["hints"]["next_actions"]
 	)

@@ -13,7 +13,7 @@ from boss_agent_cli.crawler.service import (
 	crawl_executor_active,
 	crawl_run_awaiting_worker,
 )
-from boss_agent_cli.display import boss_command, shell_argument
+from boss_agent_cli.display import boss_command, positional_hint
 from boss_agent_cli.services.text_files import is_utf8_encodable
 
 _PUBLIC_JOB_FIELDS = {
@@ -47,7 +47,7 @@ def crawl_status_from_run(
 	details_completed = sum(1 for item in jobs if item["detail_done"])
 	checkpoint: dict[str, Any] = {
 		"next_page": run["next_page"],
-		"resume_command": boss_command(f"crawl resume {shell_argument(run_id)}", data_dir=data_dir),
+		"resume_command": boss_command(f"crawl resume {positional_hint(run_id)}", data_dir=data_dir),
 	}
 	if run["status"] == "risk_stopped":
 		# 风险锁会先于浏览器构造阻断 resume（raise_if_locked）。这里只标记前置条件，

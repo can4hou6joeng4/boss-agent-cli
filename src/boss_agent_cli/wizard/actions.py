@@ -111,9 +111,9 @@ from boss_agent_cli.display import (
 	RISK_ERROR_CONTRACTS,
 	boss_command,
 	error_contract_for_code,
+	positional_hint,
 	risk_error_contract,
 	risk_error_message,
-	positional_hint,
 	shell_argument,
 )
 from boss_agent_cli.match_score import score_job_dict
@@ -2453,7 +2453,7 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 		# 兜底只服务拿不到 checkpoint 的 outcome（如测试替身）：有 data_dir 时同样
 		# 保留目录，避免恢复命令落到默认目录的另一份采集记录。
 		resume_command = boss_command(
-			f"crawl resume {shell_argument(outcome.run_id)}",
+			f"crawl resume {positional_hint(outcome.run_id)}",
 			data_dir=getattr(outcome, "data_dir", None),
 		)
 	if cache is not None:
@@ -2461,7 +2461,7 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 	# stop 的恢复命令不能是 `crawl resume`：它默认清除 stop 标记，用户刚发出的
 	# 停止会被工具自己的指引撤销（Issue #1238）。只读的 status 足够让人核对断点。
 	status_command = boss_command(
-		f"crawl status {shell_argument(outcome.run_id)}",
+		f"crawl status {positional_hint(outcome.run_id)}",
 		data_dir=getattr(outcome, "data_dir", None),
 	)
 	if outcome.status == "timeout_stopped":
@@ -2536,7 +2536,7 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 
 def _crawl_busy_error(context: ActionContext, exc: CrawlBusyError) -> WorkflowActionError:
 	"""同一个 crawl run 正由别的进程执行：本次没有发出任何请求，稍后恢复是安全的。"""
-	status_command = _hint_command(context, f"crawl status {shell_argument(exc.run_id)}")
+	status_command = _hint_command(context, f"crawl status {positional_hint(exc.run_id)}")
 	return WorkflowActionError(
 		"CRAWL_BUSY",
 		str(exc),
@@ -2974,9 +2974,9 @@ def _crawl_status(context: ActionContext, inputs: Mapping[str, Any], prior: Mapp
 	next_action = None
 	if data.get("running_stale") or data.get("queue_overdue"):
 		if data.get("stop_requested"):
-			next_action = _hint_command(context, f"crawl stop {shell_argument(run_id)}")
+			next_action = _hint_command(context, f"crawl stop {positional_hint(run_id)}")
 		else:
-			next_action = _hint_command(context, f"crawl resume {shell_argument(run_id)} --background")
+			next_action = _hint_command(context, f"crawl resume --background {positional_hint(run_id)}")
 	return StepResult(data, next_action=next_action)
 
 
@@ -3034,8 +3034,8 @@ def _crawl_resume(context: ActionContext, inputs: Mapping[str, Any], prior: Mapp
 
 
 def _crawl_run_finished_error(context: ActionContext, run_id: str, status: str | None) -> WorkflowActionError:
-	status_command = _hint_command(context, f"crawl status {shell_argument(run_id)}")
-	results_command = _hint_command(context, f"crawl results {shell_argument(run_id)}")
+	status_command = _hint_command(context, f"crawl status {positional_hint(run_id)}")
+	results_command = _hint_command(context, f"crawl results {positional_hint(run_id)}")
 	return WorkflowActionError(
 		"CRAWL_RUN_FINISHED",
 		f"crawl 任务已结束（{status}），停止请求没有生效",
@@ -3078,7 +3078,7 @@ def _crawl_stop(context: ActionContext, inputs: Mapping[str, Any], prior: Mappin
 		raise _crawl_run_finished_error(context, run_id, final_status)
 	# 与 CLI `boss crawl stop` 的 next_actions 同口径：停止请求被受理或按
 	# 断点结算后，都要用 crawl status 确认最终进度（Issue #3053）。
-	status_command = _hint_command(context, f"crawl status {shell_argument(run_id)}")
+	status_command = _hint_command(context, f"crawl status {positional_hint(run_id)}")
 	if settle_reason is not None:
 		return StepResult(
 			{"run_id": run_id, "status": "stopped", "stale_recovered": True},

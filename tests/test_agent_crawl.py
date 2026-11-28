@@ -310,8 +310,10 @@ def test_agent_crawl_missing_details_hint_quotes_run_id(tmp_path: Path, monkeypa
 	)
 	assert result.exit_code == 0, result.output
 	payload = json.loads(result.output)
+	# 选项必须放在 run_id 之前：run_id 以 ``-`` 开头时 positional_hint 会前置
+	# ``--``，写在后面的选项会变成普通参数（Issue #3165）。
 	assert [shlex.split(action) for action in payload["hints"]["next_actions"]] == [
-		["boss", "--data-dir", str(tmp_path.resolve()), "crawl", "resume", run_id, "--with-detail"],
+		["boss", "--data-dir", str(tmp_path.resolve()), "crawl", "resume", "--with-detail", run_id],
 	]
 
 

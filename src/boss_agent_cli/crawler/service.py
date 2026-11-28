@@ -54,7 +54,7 @@ from boss_agent_cli.crawler.hooks import (
 	verify_hook_profile,
 )
 from boss_agent_cli.crawler.transport import CrawlRiskError, CrawlTransport
-from boss_agent_cli.display import boss_command, risk_error_message, shell_argument
+from boss_agent_cli.display import boss_command, positional_hint, risk_error_message
 from boss_agent_cli.services.file_lock import exclusive_file_lock, run_lock_path
 from boss_agent_cli.services.text_files import sanitize_surrogates
 
@@ -382,7 +382,7 @@ class CrawlOutcome:
 			"detail_checks": self.detail_checks,
 			"checkpoint": {
 				"next_page": self.next_page,
-				"resume_command": boss_command(f"crawl resume {shell_argument(self.run_id)}", data_dir=self.data_dir),
+				"resume_command": boss_command(f"crawl resume {positional_hint(self.run_id)}", data_dir=self.data_dir),
 			},
 			"output_paths": self.output_paths,
 			"requests_attempted": self.requests_attempted,

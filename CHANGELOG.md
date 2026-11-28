@@ -7,6 +7,7 @@
 ### Fixed
 
 - `ai` 命令族的位置参数提示统一用 `positional_hint` 拼接简历名与 security_id，并把 `--jd` / `--format` 放在位置参数之前：带前导 `-` 的简历名也能直接重放（Issue #3168）。
+- `crawl status` / `results` / `stop` / `resume` 的后继提示统一用 `positional_hint` 拼接 run_id，并把 `--background` / `--with-detail` / `--selector` 放在 run_id 之前：带前导 `-` 的 run_id 也能直接重放，不再被 click 当成选项或普通参数（Issue #3165）。
 
 ## [3.9.36] - 2026-11-28
 

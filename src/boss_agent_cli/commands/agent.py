@@ -394,7 +394,7 @@ def crawl_cmd(
 	except CrawlBusyError as exc:
 		# 新建的 run_id 几乎不可能被别人持有；真撞上时仍要按「另一个执行器在跑」回报，
 		# 不能被下面的 RuntimeError 兜成「安装 crawl 依赖」。
-		status_command = boss_command_for_ctx(ctx, f"crawl status {shell_argument(exc.run_id)}", include_data_dir=True)
+		status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(exc.run_id)}", include_data_dir=True)
 		handle_error_output(
 			ctx,
 			"agent.crawl",
@@ -489,7 +489,7 @@ def crawl_cmd(
 		return
 
 	if not jobs:
-		resume_command = boss_command_for_ctx(ctx, f"crawl resume {positional_hint(run_id or '')} --with-detail", include_data_dir=True)
+		resume_command = boss_command_for_ctx(ctx, f"crawl resume --with-detail {positional_hint(run_id or '')}", include_data_dir=True)
 		handle_output(
 			ctx,
 			"agent.crawl",
