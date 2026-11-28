@@ -19,6 +19,7 @@
 - `preset list` 对语义上不可运行的预设也给出 `hints.corrupt` 与删除重建指引：空白关键词 / 未知筛选值不再以 `ok:true` 被推荐为 `search --preset`，`watch run --all` 的结构损坏与语义失效口径保持不变（Issue #3246）。
 - 聊天工具的整数身份与编码改为「实际调用 `str()` 再按 `ValueError` 判定」：恰好 4300 位的合法整数不再被位宽预检误杀，超过上限的整数仍按缺失处理，与 `safe_text` 口径一致（Issue #3247）。
 - `message_type_label` 对 JSON 解析出的 `NaN` / `Infinity` 按缺失归一，不再把 `nan` / `inf` 这类 Python 字面量写进聊天信封与 TTY（Issue #3248）。
+- 输出信封的 `json_safe_value` 归一改为实际 `str()` 判定整数上限：恰好 4300 位的合法整数不再被位宽阈值清成 `null`，同信封里的 `NaN` / `Infinity` 触发归一时也不会连带丢失大整数（Issue #3252）。
 
 ## [3.9.46] - 2026-11-29
 
