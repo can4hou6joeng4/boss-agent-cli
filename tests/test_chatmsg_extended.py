@@ -20,7 +20,7 @@ def _ctx_mock(mock_cls):
 
 
 def _friend_list_response(items):
-	return {"zpData": {"result": items, "friendList": items}}
+	return {"zpData": {"result": items, "friendList": items, "hasMore": False}}
 
 
 def _make_friend(name="张HR", sid="sec_001", uid=12345):

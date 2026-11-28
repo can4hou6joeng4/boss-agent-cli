@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 联系人查找的重复页早停不再把不完整遍历报成确定不存在：只有显式 `hasMore=false` 才落 `CONTACT_NOT_FOUND`，数字 `1` / 字符串 `"true"` / 缺失按遍历结果未知处理，与空页分支及 `pagination` 的 unknown 口径一致（Issue #3210）。
+- 职位 ID 归一收口：`JobItem` / `JobDetail` 的 `job_id`、`job_url` 改用 `usable_job_id`，bool / 0 / 浮点 / 空白 / 容器不再变成 `"True"` 这类伪身份和不可用详情页 URL；`deduplicate_job_result` 对数值型 `encryptJobId` 参与去重，与字符串 `"123"` 视为同一职位，同时保留 `job_id` 字段的字符串回退语义（Issue #3211）。
+
 ## [3.9.42] - 2026-11-29
 
 ### Fixed

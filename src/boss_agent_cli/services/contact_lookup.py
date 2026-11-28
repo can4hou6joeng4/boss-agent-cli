@@ -137,11 +137,15 @@ def find_friend(
 		if any(identity[0] or identity[1] for identity in identities):
 			signature = tuple(identities)
 			if signature in seen_signatures:
-				if has_more is True:
-					# 重复页仍明确声明有后续时遍历结果不可信：保留早停，
-					# 但不能落成确定的「不存在」（Issue #2916）。
+				# 只有显式 hasMore=false 才能把重复页后的早停落成确定结论；真值
+				# 非布尔（1 / "true"）与缺失都是未知，和空页分支的
+				# ``has_more is not False`` 以及 services/pagination 的口径一致
+				# （Issue #2670 / #2916 / #3210）。
+				if has_more is not False:
+					# 重复页仍声明有后续（或 hasMore 漂移 / 缺失）时遍历结果
+					# 不可信：保留早停，但不能落成确定的「不存在」（Issue #2916）。
 					raise FriendLookupLimitExceeded(
-						"沟通列表出现重复页但仍声明有后续，无法确认联系人是否存在；"
+						"沟通列表出现重复页但无法确认列表已结束，无法确认联系人是否存在；"
 						"请先用 boss chat 取到稳定 uid 再查询，不要重放同一 security_id 查询"
 					)
 				terminated = True

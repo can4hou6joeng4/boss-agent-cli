@@ -164,7 +164,7 @@ def test_mark_resolve_label_unknown_raises():
 def test_mark_security_id_not_found_in_friend_list(mock_auth_cls, mock_client_cls):
 	client = _ctx_mock(mock_client_cls)
 	client.friend_list.return_value = {
-		"zpData": {"result": [{"securityId": "other", "uid": 1}]},
+		"zpData": {"result": [{"securityId": "other", "uid": 1}], "hasMore": False},
 	}
 	runner = CliRunner()
 	result = runner.invoke(cli, ["--json", "mark", "ghost", "--label", "收藏"])

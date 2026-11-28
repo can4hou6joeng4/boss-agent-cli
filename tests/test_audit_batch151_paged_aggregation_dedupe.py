@@ -418,8 +418,8 @@ def test_duplicate_favorite_within_one_page_is_collapsed() -> None:
 
 @pytest.mark.parametrize(
 	"drifted_job_id",
-	[None, 5, True, {"id": 1}, "", "   "],
-	ids=["null", "int", "bool", "dict", "empty", "blank"],
+	[None, 0, 4.5, True, {"id": 1}, "", "   "],
+	ids=["null", "zero", "float", "bool", "dict", "empty", "blank"],
 )
 def test_favorites_without_usable_job_id_are_all_kept(drifted_job_id: Any) -> None:
 	"""没有可用职位 ID 的卡片无法判断是否重复：照旧保留，由入库层按缺主键跳过。"""
