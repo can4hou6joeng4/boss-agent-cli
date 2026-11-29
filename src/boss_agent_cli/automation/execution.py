@@ -161,6 +161,23 @@ def process_pending(
 		if item.status != "pending" or item.candidate_key in claimed_inflight:
 			continue
 		action = queued_action(item, store.pending_path)
+		if action is PlatformAction.CREATE_INTERVIEW_LEAD:
+			# 队列行没有 interview_time：只有扫描路径能从会话文本读到面试时间
+			# 并写进 interview-leads.csv（execution.py 的 process_ref）。通用
+			# 适配器对本地线索只返回 executed，照常派发会把批准的队列行消费成
+			# executed 却没有任何 CSV 记录，线索永久丢失（Issue #3352）。
+			# 与配置收紧后的遗留队列同口径：留在 pending 等人处理，不静默丢数据。
+			event = make_event(
+				platform,
+				item.candidate_key,
+				action,
+				EventStatus.SKIPPED,
+				item.confidence,
+				"面试线索需由扫描路径按会话时间写入 interview-leads.csv；请删除该队列项后重新扫描会话",
+			)
+			events.append(event)
+			store.append_event(event)
+			continue
 		ref = ConversationRef(id=item.candidate_key, tab="pending")
 		decision = Decision(
 			action=action,

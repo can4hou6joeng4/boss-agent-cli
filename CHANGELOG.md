@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 批准队列里的 `create_interview_lead` 不再被通用适配器消费成 `executed` 却不写 `interview-leads.csv`：队列行保持 pending 并给出扫描路径指引，避免面试线索静默丢失（Issue #3352）。
+
 ## [3.9.61] - 2026-11-29
 
 ### Fixed
