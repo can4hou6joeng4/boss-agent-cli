@@ -719,6 +719,17 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 		updates["ai_temperature"] = temperature
 	if max_tokens is not None:
 		updates["ai_max_tokens"] = max_tokens
+	# 既有 base_url 的类型 / 语法漂移也会让写后回显 _strict_resolved_base_url 抛错，
+	# 那时密钥或配置已经落盘，调用方却收到失败信封并可能重试写密钥（Issue #3307）。
+	# 本次写入若不是用来修复 / 清除该值，就在任何写盘前先校验；回显仍保留为最后防线。
+	if base_url is None and not clear_base_url:
+		try:
+			existing_base_url = ai_text_setting(store.load_config(), "ai_base_url")
+			if existing_base_url:
+				normalize_base_url(existing_base_url)
+		except AIConfigValueError as exc:
+			_ai_config_invalid(ctx, exc)
+			return
 	# 先写密钥再写配置：反过来的话密钥写失败会留下「配置已改、密钥没变」的半截
 	# 更新，调用方按新配置继续用旧密钥（Issue #1967）。
 	if api_key is not None:

@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `ai config` 对不涉及端点的写操作先校验既有 `ai_base_url`，类型 / 语法漂移时不再留下已落盘的密钥或配置却返回失败信封；`--clear-base-url` 修复路径不受影响（Issue #3307）。
+- AI 调用遇到非字符串正文时按确定性响应错误上报，不再建议检查网络或密钥；`finish_reason=length` 即使正文是数组也保留截断提示（Issue #3308）。
+- `ai local import` 的 strict 登记表读取拒绝非对象行和非字符串字段，不再静默丢行或把 `null` 强转成路径后覆盖原登记（Issue #3309）。
+
 ## [3.9.52] - 2026-11-29
 
 ### Fixed
