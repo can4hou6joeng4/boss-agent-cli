@@ -286,6 +286,26 @@ def _saved_search_corrupt_label(raw: Any) -> str:
 	return decoded
 
 
+def _shortlist_corrupt_label(raw: Any) -> str:
+	"""候选池坏记录标识按读取侧同一口径解码（Issue #3328）。
+
+	BLOB 存储类经 ``str()`` 会变成 ``b'J2'``，照抄到
+	``shortlist remove S2 b'J2'`` 只会返回 ``removed: false``。与
+	``_saved_search_corrupt_label`` 同口径还原；标识本身不是有效 UTF-8 时
+	保留可读转义并说明需手工清理，不给出必然失败的删除命令。
+	"""
+	try:
+		decoded = _decode_text_column("shortlist", "", "job_id", raw, allow_surrogates=True)
+	except CacheRecordInvalid:
+		if raw is None:
+			return ""
+		return f"{sanitize_surrogates(str(raw))}（标识不是有效 UTF-8，需手工清理本地数据库）"
+	assert isinstance(decoded, str)
+	if not is_utf8_encodable(decoded):
+		return f"{sanitize_surrogates(decoded)}（标识不是有效 UTF-8，需手工清理本地数据库）"
+	return decoded
+
+
 def _tolerated_timestamp(raw: Any, *, default: float = 0.0) -> float:
 	"""调度用时间戳的容错读取：漂移值按无历史处理（与 Issue #1206 同口径）。
 
@@ -2220,6 +2240,29 @@ class CacheStore:
 		).fetchone()
 		return row is not None
 
+	def _normalize_shortlist_identity(self, security_id: str, job_id: str) -> None:
+		"""把同展示身份的 BLOB 旧行转成 TEXT，避免 upsert 造出重复行（Issue #3328）。
+
+		SQLite 的 TEXT 亲和性不强制存储类：历史行可能把主键写成 BLOB，读取侧
+		会解码成正常文本，但 TEXT 参数的 `ON CONFLICT` 与 BLOB 行不相等。
+		已有 TEXT 行时直接返回；只有 BLOB 行时先原地归一化主键，保留该行的
+		标签、备注和首次加入时间。
+		"""
+		row = self._conn.execute(
+			"SELECT rowid, typeof(security_id), typeof(job_id) FROM shortlist_records "
+			"WHERE (security_id = ? OR security_id = CAST(? AS BLOB)) "
+			"AND (job_id = ? OR job_id = CAST(? AS BLOB)) "
+			"ORDER BY (typeof(security_id) = 'text' AND typeof(job_id) = 'text') DESC, rowid ASC "
+			"LIMIT 1",
+			(security_id, security_id, job_id, job_id),
+		).fetchone()
+		if row is None or (row[1] == "text" and row[2] == "text"):
+			return
+		self._conn.execute(
+			"UPDATE shortlist_records SET security_id = ?, job_id = ? WHERE rowid = ?",
+			(security_id, job_id, row[0]),
+		)
+
 	def add_shortlist(self, item: dict[str, Any]) -> dict[str, Any]:
 		"""加入候选池；同一主键重复加入只刷新本次给出的字段。
 
@@ -2243,6 +2286,7 @@ class CacheStore:
 		lid = lid_value if isinstance(lid_value, str) and is_utf8_encodable(lid_value) else ""
 		if not lid:
 			lid = self._crawl_shortlist_lid(security_id, job_id, source)
+		self._normalize_shortlist_identity(security_id, job_id)
 		self._conn.execute(
 			"INSERT INTO shortlist_records "
 			"(security_id, job_id, title, company, city, salary, source, tags, note, lid, created_at) "
@@ -2421,7 +2465,7 @@ class CacheStore:
 		return items, corrupt
 
 	def _shortlist_row_to_dict(self, row: Any) -> dict[str, Any]:
-		record_id = str(row[1] or row[0] or "")
+		record_id = _shortlist_corrupt_label(row[1]) or _shortlist_corrupt_label(row[0])
 		security_id = _decode_text_column("shortlist", record_id, "security_id", row[0])
 		job_id = _decode_text_column("shortlist", record_id, "job_id", row[1])
 		source = _decode_text_column("shortlist", record_id, "source", row[6])
