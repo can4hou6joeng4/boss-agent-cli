@@ -37,8 +37,14 @@ def _text_item(value: Any) -> str:
 
 
 def text_items(data: Any, key: str) -> list[str]:
-	"""列表字段逐个归一为文本并丢弃空元素，不把 repr / None 交给展示层。"""
-	return [text for item in field_list(data, key) if (text := _text_item(item))]
+	"""列表字段逐个归一为文本并丢弃空元素，不把 repr / None 交给展示层。
+
+	平台把标签字段漂移成单个字符串时按一条处理，与 ``display.label_items``
+	同口径（Issue #2247 / #3355）；其余非列表形态仍按缺失处理。
+	"""
+	value = data.get(key) if isinstance(data, dict) else None
+	items = [value] if isinstance(value, str) else field_list(data, key)
+	return [text for item in items if (text := _text_item(item))]
 
 
 def stable_job_id(card: Any, fallback: str = "") -> str:
@@ -61,6 +67,11 @@ def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool
 		# INTERNAL_ERROR（Issue #2162）。
 		card = {}
 	raw_job_type = card.get("jobType")
+	# 纯空白的调用方 lid 是真值但不是可用标识，不能遮蔽卡片里的合法值；
+	# 校验只看 strip 结果，输出仍保留原值（与 security_id 的 strip 口径同族，
+	# Issue #1879 / #3211 / #3355）。
+	card_lid = card.get("lid")
+	usable_lid = lid if isinstance(lid, str) and lid.strip() else card_lid if isinstance(card_lid, str) else ""
 	return {
 		"job_id": stable_job_id(card),
 		"title": field_text(card, "jobName"),
@@ -76,7 +87,7 @@ def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool
 		"boss_title": field_text(card, "bossTitle"),
 		"boss_active": field_text(card, "activeTimeDesc", "离线"),
 		"security_id": security_id,
-		"lid": lid or (card.get("lid") if isinstance(card.get("lid"), str) else ""),
+		"lid": usable_lid,
 		"raw_job_type": scalar_or_none(raw_job_type),
 		"employment_type": employment_type_from_raw(raw_job_type),
 		"days_per_week": field_text(card, "daysPerWeekDesc"),
