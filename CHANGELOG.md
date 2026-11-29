@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 招聘者最近消息的归属判定改为 `known_ids` 命中优先：`from` / `to` 中属于本次请求的 uid 不再被未验证的顶层 uid 抢先覆盖；`{friendId: 消息}` 映射形状里值内的 `null` 也不再抹掉键推导出的会话 ID（Issue #3255）。
+- `hr chatmsg` 在平台称 `hasMore=true` 但本页没有可用 `mid` 时给出真人指引：不再静默停在半截历史，也不再暗示有可执行的下一页命令（Issue #3256）。
+
 ## [3.9.47] - 2026-11-29
 
 ### Fixed
