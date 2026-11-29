@@ -9,6 +9,10 @@
 - `hr reply` 对写后结果未知的异常按 `ACTION_UNCONFIRMED` 收尾，不再报可重试的 `NETWORK_ERROR`；确定未发出的异常仍走既有契约（Issue #3292）。
 - `exchange` 的写后异常统一使用求职者侧核对指引，不再提示招聘者 `hr chatmsg` 或自动重试（Issue #3293）。
 - `CIRCUIT_BREAKER_OPEN` 的 `recovery_action`、信封提示与 TTY 文案统一按运行角色生成，求职者侧不再出现 `--role recruiter`（Issue #3294）。
+- `clean --risk-lock --privacy` 先清锁再做缓存 / 隐私预检：坏缓存库不再吞掉已解除的锁与 `data.results`，dry-run 同样带回进度（Issue #3297）。
+- `shortlist remove` 同时匹配 TEXT 与 BLOB 形态的标识，旧格式候选行不再「看得到、删不掉」却报 `removed:true`（Issue #3298）。
+- `preset list` 只剩损坏预设时 `next_actions` 改为先 `preset remove`，不再建议同名 add 覆盖坏记录（Issue #3299）。
+- `clean --privacy --dry-run` 的 `operator_actions` 同样提示会清除本地登录态并需要重新登录，TTY 预演不再漏掉该后果（Issue #3300）。
 
 ## [3.9.50] - 2026-11-29
 

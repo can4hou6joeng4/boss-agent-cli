@@ -123,20 +123,9 @@ def clean_cmd(
 	risk_lock_info: dict[str, Any] | None = None
 	current_target = "搜索缓存"
 
-	# 库文件存在但读不动时，先在这里失败：main.py 会把 CacheDatabaseInvalid 转成
-	# CACHE_DATABASE_INVALID 信封。否则 --privacy 会先删掉登录态和简历，再在
-	# sqlite 里抛 traceback，用户既看不到信封，也不知道哪些文件已经删了。
-	# 只对 --privacy 预检：该命令同时是 `clean --risk-lock` 这个恢复入口，锁清理
-	# 不读缓存库，不能因为无关的坏库而清不掉锁（Issue #1548）。其余模式由
-	# _clean_search_cache 打开库时按同一口径报错。
-	db_path = data_dir / "cache" / "boss_agent.db"
-	if privacy and _cache_db_present(db_path):
-		_open_cache_db(db_path, root=data_dir).close()
-
-	# 隐私清理的只读预检必须发生在任何删除之前：否则登录态先被删掉，随后
-	# 在某个目录链接 / 不可写目录上失败，用户既看不到已完成项，也无法判断
-	# 隐私数据是否真的清理干净（Issue #1497）。符号链接目标按「跳过并报告」
-	# 处理，属于可安全完成；真正不可处理的路径直接出错误信封。
+	# 隐私清理的只读预检必须在任何隐私删除之前；风险锁是独立的恢复入口，
+	# 先于预检执行，不依赖缓存库（Issue #1548、#3297）。预检本身放在 try 里，
+	# 失败时把已经清除的锁与进度一并带回信封（Issue #1497、#1830）。
 	privacy_targets: list[tuple[str, Path]] = []
 	if privacy:
 		privacy_targets = [
@@ -146,22 +135,6 @@ def clean_cmd(
 			("导出文件", data_dir / "chat-export"),
 			("crawl 任务与导出", data_dir / "crawl"),
 		]
-		# 预检是只读的，预览也必须执行：否则 dry-run 会把真实执行必然失败的
-		# 阻塞条件描述成可清理，Agent 照 next_actions 执行时才发现失败（Issue #3283）。
-		problems = _privacy_preflight(data_dir, privacy_targets)
-		if problems:
-			failed_targets = {item["target"] for item in problems}
-			_emit_privacy_failure(
-				ctx,
-				dry_run=dry_run,
-				results=[],
-				completed=[],
-				failed=problems,
-				remaining=[target for target, _ in privacy_targets if target not in failed_targets],
-				message=f"隐私清理预检失败：{problems[0]['target']}（{problems[0]['reason']}）",
-			)
-			return
-
 	try:
 		# 0) 本地风险锁：显式 opt-in，文件名及 target 标签沿用历史协议，不连浏览器。
 		if risk_lock:
@@ -197,6 +170,33 @@ def clean_cmd(
 				"local_lock_removed": local_lock_removed,
 				"platform_risk_status": "unverified",
 			}
+
+		# 库文件存在但读不动时在这里失败：--privacy 会先删登录态和简历，
+		# 再在 sqlite 里抛 traceback；清锁已在前面完成，不因坏库回滚（Issue #3297）。
+		db_path = data_dir / "cache" / "boss_agent.db"
+		if privacy and _cache_db_present(db_path):
+			current_target = "搜索缓存"
+			_open_cache_db(db_path, root=data_dir).close()
+
+		# 预检只读且预览也必须执行；放在清锁之后、任何隐私删除之前
+		# （Issue #1497、#3283）。失败时带回已清锁与进度（Issue #1830）。
+		if privacy:
+			# 预检是只读的，预览也必须执行：否则 dry-run 会把真实执行必然失败的
+			# 阻塞条件描述成可清理，Agent 照 next_actions 执行时才发现失败（Issue #3283）。
+			problems = _privacy_preflight(data_dir, privacy_targets)
+			if problems:
+				failed_targets = {item["target"] for item in problems}
+				_emit_privacy_failure(
+					ctx,
+					dry_run=dry_run,
+					results=results,
+					completed=[],
+					failed=problems,
+					remaining=[target for target, _ in privacy_targets if target not in failed_targets],
+					message=f"隐私清理预检失败：{problems[0]['target']}（{problems[0]['reason']}）",
+					risk_lock_info=risk_lock_info,
+				)
+				return
 
 		# 1) 搜索缓存
 		current_target = "搜索缓存"
@@ -416,6 +416,8 @@ def clean_cmd(
 			operator_actions.append(f"预演未解除锁；确认恢复后由用户执行 {clean_action}")
 		else:
 			hints["next_actions"].append(clean_action)
+		if privacy:
+			operator_actions.append("隐私清理会清除本地登录态，需要重新登录后再继续")
 	elif privacy:
 		hints["next_actions"].append(f"{hint_prefix} login")
 		hints["next_actions"].append(f"{hint_prefix} doctor")

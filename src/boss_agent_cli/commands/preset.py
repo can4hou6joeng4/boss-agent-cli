@@ -177,7 +177,14 @@ def preset_list_cmd(ctx: click.Context) -> None:
 	remove_cmd = _hint_command(ctx, "preset remove <name>")
 	hints: dict[str, Any] = {
 		# 空列表里没有 name 可搜索 / 删除：照抄只会换回一个不存在的预设。
-		"next_actions": [add_cmd] if not items else [search_cmd, remove_cmd]
+		# 只剩损坏项时先删坏行，同名 add 会覆盖并抹掉损坏状态（Issue #3299）。
+		"next_actions": (
+			[add_cmd]
+			if not items and not corrupt
+			else [_hint_command(ctx, "preset remove <名称>")]
+		)
+		if not items
+		else [search_cmd, remove_cmd]
 	}
 	if corrupt:
 		# 坏条目不能假装不存在：列表照常返回可用项，同时指明该删哪个。
