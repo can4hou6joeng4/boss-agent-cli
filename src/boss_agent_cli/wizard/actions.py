@@ -388,8 +388,12 @@ def execute_candidate_search(
 			if inputs.get(key) is not None:
 				extra[key] = inputs[key]
 	if browser_detail:
-		# CDP 模式：详情只走浏览器、串行，并按 CrawlBudget 间隔（wizard 等调用方没传节流时补上）
+		# CDP 模式：详情只走浏览器、串行。
 		extra["detail_channel"] = "browser"
+	if active or browser_detail:
+		# active 逐个查详情与 CDP 串行详情都要按 CrawlBudget 间隔。命令层
+		# search / export / watch 在两种模式下都传节流回调，向导此前只在浏览器
+		# 模式补，non-browser 的 active 会绕过跨进程共享预算（Issue #3371）。
 		if (
 			extra.get("before_detail_request") is None
 			and isinstance(cache, CacheStore)
@@ -1831,8 +1835,14 @@ def _candidate_digest(context: ActionContext, inputs: Mapping[str, Any], prior: 
 
 def _local_shortlist(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping[str, Any]) -> StepResult:
 	with CacheStore(context.data_dir / "cache" / "boss_agent.db") as cache:
-		items = cache.list_shortlist()
-	return StepResult({"items": items, "total": len(items)})
+		items, corrupt = cache.list_shortlist_with_corrupt()
+	data: dict[str, Any] = {"items": items, "total": len(items)}
+	if corrupt:
+		# 与 `boss shortlist list` / `_local_resumes` / watch list 同口径
+		# （Issue #3370）：坏记录不能假装不存在，向导用户也要能拿到删除重建
+		# 指引，否则候选池里有一行永远读不出来而无人知道。
+		data["corrupt"] = corrupt
+	return StepResult(data)
 
 
 def _local_resumes(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping[str, Any]) -> StepResult:
