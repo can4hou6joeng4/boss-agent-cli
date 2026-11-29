@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 平台响应 details 不再覆盖 `ACTION_UNCONFIRMED` 的 `replay_safe=false`，显式调用方的精确判定保持原契约（Issue #3319）。
+- 写操作的 `NETWORK_ERROR` / `UNKNOWN` 若带回结果未知标记，统一归一为不可重试的核对指引，不再同时给出「重试」与 `replay_safe=false`（Issue #3320）。
+
 ## [3.9.54] - 2026-11-29
 
 ### Fixed

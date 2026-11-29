@@ -147,7 +147,7 @@ def test_apply_unknown_outcome_never_suggests_resending(
 	body = json.loads(result.output)
 	assert body["ok"] is False
 	error = body["error"]
-	assert error["code"] == error_code
+	assert error["code"] == "ACTION_UNCONFIRMED"
 	assert error["recoverable"] is False
 	assert error["details"]["replay_safe"] is False
 	assert error["details"]["reason"] == "unparsed_response"
