@@ -194,7 +194,14 @@ def shortlist_list_cmd(ctx: click.Context) -> None:
 	with CacheStore(ctx.obj["data_dir"] / "cache" / "boss_agent.db") as cache:
 		items, corrupt = cache.list_shortlist_with_corrupt()
 	hints: dict[str, Any] = {
-		"next_actions": [_hint_command(ctx, "shortlist add <security_id> <job_id>")]
+		"next_actions": (
+			# 池里只剩损坏行时不能再指出 add：真人指引要求先删坏行，JSON
+			# 的 next_actions 也必须先指向删除，否则添加同名条目会被连带删掉
+			# （Issue #3280）。
+			[_hint_command(ctx, "shortlist remove <security_id> <job_id>")]
+			if corrupt
+			else [_hint_command(ctx, "shortlist add <security_id> <job_id>")]
+		)
 		if not items
 		else [_hint_command(ctx, "detail <security_id> --job-id <job_id>")]
 	}
@@ -374,7 +381,7 @@ def shortlist_compare_cmd(ctx: click.Context, tag: str | None) -> None:
 		return
 	normalized_tag = tag.strip() if tag is not None else None
 	with CacheStore(ctx.obj["data_dir"] / "cache" / "boss_agent.db") as cache:
-		pool = cache.list_shortlist()
+		pool, corrupt = cache.list_shortlist_with_corrupt()
 	items = pool
 	if normalized_tag:
 		items = [item for item in items if normalized_tag in item.get("tags", [])]
@@ -382,7 +389,13 @@ def shortlist_compare_cmd(ctx: click.Context, tag: str | None) -> None:
 	# 带 --tag 时为空有两种原因：候选池本来就是空的，或者只是没有条目带这个标签。
 	# 后者再提示 `shortlist add` 是错的——池子里明明有条目，缺的是标签或一次不带
 	# 过滤的比较。按池子是否为空分别给下一步。
-	if not compare_items and normalized_tag and pool:
+	if not compare_items and corrupt:
+		# 不可读行不能静默消失：先删坏行，再重新比较（Issue #3281）。
+		next_actions = [
+			_hint_command(ctx, "shortlist remove <security_id> <job_id>"),
+			_hint_command(ctx, "shortlist list"),
+		]
+	elif not compare_items and normalized_tag and pool:
 		next_actions = [
 			_hint_command(ctx, "shortlist compare"),
 			_hint_command(ctx, "shortlist list"),
@@ -391,6 +404,13 @@ def shortlist_compare_cmd(ctx: click.Context, tag: str | None) -> None:
 		next_actions = [_hint_command(ctx, "shortlist add <security_id> <job_id>")]
 	else:
 		next_actions = [_hint_command(ctx, "shortlist annotate <security_id> <job_id>")]
+	hints: dict[str, Any] = {"next_actions": next_actions}
+	if corrupt:
+		hints["corrupt"] = corrupt
+		hints["operator_actions"] = [
+			"以下候选记录的字段已损坏、无法读取，先执行 "
+			f"{_hint_command(ctx, 'shortlist remove <security_id> <job_id>')} 再重新比较：{', '.join(corrupt)}"
+		]
 	handle_output(
 		ctx,
 		"shortlist",
@@ -410,7 +430,7 @@ def shortlist_compare_cmd(ctx: click.Context, tag: str | None) -> None:
 				("note", "note", "white"),
 			],
 		),
-		hints={"next_actions": next_actions},
+		hints=hints,
 	)
 
 

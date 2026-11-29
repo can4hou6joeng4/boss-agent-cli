@@ -12,6 +12,9 @@
 - `ai config --provider <name> --clear-base-url` 不再读取待清除的坏类型旧端点，清除路径可正常落盘（Issue #3275）。
 - 向导采集超时是终态：`crawl_start` / `crawl_resume` 的 `WORKFLOW_TIMEOUT` 不再被 runner 自动重试并另建 run_id，保留原断点与恢复命令；runner 等待重试期间自身的超时语义不变（Issue #3276）。
 - 向导在途写被 stop 命中后，TTY 改为渲染错误面板和「先核对平台记录、不要重试」指引，不再把 `replay_safe=false` 的停止运行显示成「操作成功 / 已完成」（Issue #3277）。
+- `hr location` 在平台响应没有明确失败码（`null` / 布尔 / 空白串）时保留 pending 并按 `LOCATION_RESULT_UNKNOWN` 收尾，不再一边提示核对送达结果一边删掉防重发预约；明确业务失败码的释放口径不变（Issue #3279）。
+- `shortlist list` 在候选池只剩损坏行时，`next_actions` 改为先删除坏行，不再与真人指引里的「先删后加」互相矛盾（Issue #3280）。
+- `shortlist compare` 改用带损坏名单的读取入口：不可读行不再静默报空并建议 add，JSON 信封同样暴露 `corrupt` 与真人核对指引（Issue #3281）。
 
 ## [3.9.48] - 2026-11-29
 

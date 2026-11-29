@@ -155,6 +155,25 @@ def _duplicate_failure(ctx: click.Context, friend_id: int, status: str) -> None:
 	)
 
 
+def _has_explicit_failure_code(response: Any) -> bool:
+	"""响应体是否给出了明确的平台失败码。
+
+	`code` 为 `null` / 布尔 / 空白串时，`parse_error()` 会兜成 `UNKNOWN`，但
+	这不能证明请求没有发出；此时必须保留预约（Issue #3279）。数字与数字串
+	（含 `code=1`）按既有契约视为明确业务失败，可以继续释放预约。
+	"""
+	if not isinstance(response, dict):
+		return False
+	raw = response.get("code")
+	if raw is None or isinstance(raw, bool):
+		return False
+	if isinstance(raw, int):
+		return raw != 0
+	if isinstance(raw, str):
+		return bool(raw.strip())
+	return False
+
+
 def _friend_id_matches(item: dict[str, Any], friend_id: int) -> bool:
 	"""会话条目是否属于 friend_id：逐个尝试非空标识键（Issue #1838）。
 
@@ -372,6 +391,20 @@ def location_cmd(ctx: click.Context, friend_id: int, yes: bool, dry_run: bool) -
 			code, _message = platform.parse_error(result)
 			# 风控响应同样不能证明请求未发出；只有明确失败才释放预约（Issue #1644）。
 			if code != "ACTION_UNCONFIRMED" and code not in RISK_ERROR_BY_CODE:
+				if not _has_explicit_failure_code(result):
+					# 响应没有明确失败码时无法判定送达结果：保留 pending，
+					# 下一次调用由重复发送守卫拦住，不能边提示核对边删预约。
+					_fail(
+						ctx,
+						code="LOCATION_RESULT_UNKNOWN",
+						message="工作地点发送结果未确认，禁止自动重发",
+						details={"friend_id": friend_id, "sent": None},
+						hints={
+							"next_actions": [hint_command(ctx, "hr chatmsg <friend_id>")],
+							"operator_actions": ["先在官方页面或聊天记录核对地点卡是否已发出，不要自动重发"],
+						},
+					)
+					return
 				if not _release(ctx, cache, friend_id, cause_code=code):
 					return
 			handle_platform_error_output(
