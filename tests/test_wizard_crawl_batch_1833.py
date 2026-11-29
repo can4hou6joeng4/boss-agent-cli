@@ -111,7 +111,7 @@ def test_crawl_status_accepts_string_run_id_shape(tmp_path) -> None:
 		("throttle_stopped", "REQUEST_BUDGET_EXHAUSTED"),
 		("timeout_stopped", "WORKFLOW_TIMEOUT"),
 		("workflow_stopped", "WORKFLOW_STOPPED"),
-		("stopped", "NETWORK_ERROR"),
+		("stopped", "WORKFLOW_STOPPED"),
 	],
 )
 def test_crawl_outcome_stopped_keeps_partial_details(status, code) -> None:

@@ -2433,12 +2433,6 @@ def _attach_wizard_jobs(data: dict[str, Any], cache: CacheStore, run_id: str) ->
 	return merged
 
 
-def _is_stop_error(error: Any) -> bool:
-	"""普通 stopped 记录里识别「用户/工作流 stop」的中英文文案（Issue #1238）。"""
-	message = str(error or "")
-	return "stop requested" in message or "stop 请求" in message or "workflow stop" in message
-
-
 def _crawl_partial_details(data: Any) -> dict[str, Any]:
 	"""采集未完成时的断点信息：进度与已落盘结果（Issue #1834）。
 
@@ -2487,7 +2481,10 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 			recovery_action=resume_command,
 			details=_crawl_partial_details(data),
 		)
-	if outcome.status == "workflow_stopped" or (outcome.status == "stopped" and _is_stop_error(outcome.error)):
+	# stopped 本身已是终态，不依赖错误文案是否含 stop token：文案漂移时
+	# 旧判定会落进通用 NETWORK_ERROR 并让 runner 自动重放 crawl_resume，
+	# 而该步骤带 clear_stop=True，等于撤销用户刚发出的停止（Issue #3303）。
+	if outcome.status in {"workflow_stopped", "stopped"}:
 		raise WorkflowActionError(
 			"WORKFLOW_STOPPED",
 			outcome.error or "crawl 已停止",

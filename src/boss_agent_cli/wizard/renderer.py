@@ -23,6 +23,7 @@ from boss_agent_cli.services.recruiter_last_messages import as_friend_int, frien
 from boss_agent_cli.wizard.catalog import GOALS
 from boss_agent_cli.wizard.models import count_or_none
 from boss_agent_cli.wizard.prompts import STATUS_LABELS
+from boss_agent_cli.wizard.runner import _error_blocks_replay
 
 STEP_LABELS = {
 	"auth_status": "检查登录状态",
@@ -628,9 +629,22 @@ def render_run(
 	status = _safe_text(run.get("status"))
 	raw_error = run.get("error")
 	error = _as_mapping(raw_error) or {}
-	# 在途写被 stop 命中时 run 状态是 stopped，但 error.replay_safe=False 说明
-	# 平台结果未确认；真人通道必须显示错误面板与核对指引（Issue #3277）。
-	unknown_write = status == "stopped" and error.get("replay_safe") is False
+	# 在途写被 stop 命中时 run 状态是 stopped，恢复层按错误码 fail-closed，
+	# TTY 必须显示同一份错误面板与核对指引（Issue #3277、#3304）。
+	# run 级错误可能只是 WORKFLOW_STOPPED，真正的写后未确认在步骤错误里，
+	# 且旧数据可能缺 replay_safe 布尔值——与 has_blocked_step 共用判定。
+	write_error = error
+	if not _error_blocks_replay(write_error):
+		steps = run.get("steps")
+		if isinstance(steps, Sequence):
+			for step in steps:
+				if not isinstance(step, Mapping):
+					continue
+				step_error = _as_mapping(step.get("error"))
+				if step_error and _error_blocks_replay(step_error):
+					write_error = step_error
+					break
+	unknown_write = status == "stopped" and _error_blocks_replay(write_error)
 	if status == "failed" or unknown_write:
 		raw_text = "" if raw_error is None or isinstance(raw_error, Mapping) else _safe_text(raw_error)
 		code = _safe_text(error.get("code")) or raw_text or "NETWORK_ERROR"
@@ -640,8 +654,8 @@ def render_run(
 			code = "ACTION_UNCONFIRMED"
 		render_error(
 			code=code,
-			message=_safe_text(error.get("message")) or raw_text,
-			recovery_action=_safe_text(error.get("recovery_action")) or None,
+			message=_safe_text(write_error.get("message")) or raw_text,
+			recovery_action=_safe_text(write_error.get("recovery_action")) or None,
 			command_for=command_for,
 			prefer_recovery_action=unknown_write,
 		)
