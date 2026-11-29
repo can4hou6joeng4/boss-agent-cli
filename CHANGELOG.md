@@ -10,6 +10,9 @@
 - 缺少 `scheme://` 的 base_url 错误回显同样剥离 `user:token@host`，凭据不再进入错误信封与终端（Issue #3377）。
 - AI 服务 HTTP 402（额度不足）按不可恢复的确定性失败上报，恢复指引指向充值或切换 provider；HTTP 200 错误体里的字符串状态码也参与归因（Issue #3378）。
 - `ai config --model` 与 `AIService` 统一 strip 模型名首尾空白，推理 / Kimi 模型不再因为空白走错参数分支（Issue #3379）。
+- `boss_chat` / `boss_export` / `boss_digest` / `boss_stats` 带本地输出参数（含 `chat --export` 不带 `-o` 的默认落盘）时超时 / 取消按写语义上报，不再承诺 `replay_safe=true`，恢复文案改为核对本机输出文件与聊天快照（Issue #3381）。
+- 候选池 / 预设 / watch / crawl 导入等只写本地 SQLite 的工具，超时恢复文案不再引导核对不存在的平台结果，改为先查对应的本机列表（Issue #3382）。
+- `mcp_args._build_args()` 在入口统一把显式 `null` 当作缺键，兼容导出的直接调用方不再拼出字面量 `"None"`（Issue #3383）。
 
 ## [3.9.65] - 2026-11-29
 
