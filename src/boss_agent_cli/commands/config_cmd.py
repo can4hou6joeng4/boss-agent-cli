@@ -62,8 +62,22 @@ def _hint_command(ctx: click.Context, command: str) -> str:
 	return boss_command_for_ctx(ctx, command, include_data_dir=True)
 
 
-def _emit_unknown_key(ctx: click.Context) -> None:
+def _emit_unknown_key(ctx: click.Context, key: str) -> None:
 	"""未知配置项：消息里列出可用项，hints 给出能看到当前值的 config list。"""
+	if key == "low_risk_mode":
+		# 启动期仍从旧键派生 operating_mode，用户照着「未知配置项」找不到迁移路径
+		# 会继续在旧键上试值（Issue #3311）。
+		assisted = _hint_command(ctx, "config set operating_mode assisted")
+		research = _hint_command(ctx, "config set operating_mode research")
+		handle_error_output(
+			ctx,
+			"config",
+			code="INVALID_PARAM",
+			message="该旧键已由 operating_mode 取代（仍会被读取，但不再接受写入）",
+			recovery_action=f"改用 {assisted} 或 {research}",
+			hints={"next_actions": [assisted, research, _hint_command(ctx, "config list")]},
+		)
+		return
 	handle_error_output(
 		ctx,
 		"config",
@@ -203,7 +217,7 @@ def config_get_cmd(ctx: click.Context, key: str) -> None:
 	"""查看单个配置项的值。"""
 	cfg = ctx.obj["config"]
 	if key not in _PUBLIC_CONFIG_KEYS:
-		_emit_unknown_key(ctx)
+		_emit_unknown_key(ctx, key)
 		ctx.exit(1)
 		return
 
@@ -234,7 +248,7 @@ def config_get_cmd(ctx: click.Context, key: str) -> None:
 def config_set_cmd(ctx: click.Context, key: str, value: str) -> None:
 	"""修改配置项。"""
 	if key not in _PUBLIC_CONFIG_KEYS:
-		_emit_unknown_key(ctx)
+		_emit_unknown_key(ctx, key)
 		ctx.exit(1)
 		return
 
@@ -310,7 +324,7 @@ def config_set_cmd(ctx: click.Context, key: str, value: str) -> None:
 def config_reset_cmd(ctx: click.Context, key: str) -> None:
 	"""将配置项恢复为默认值。"""
 	if key not in _PUBLIC_CONFIG_KEYS:
-		_emit_unknown_key(ctx)
+		_emit_unknown_key(ctx, key)
 		ctx.exit(1)
 		return
 
