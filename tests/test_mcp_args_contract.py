@@ -115,11 +115,19 @@ _EXCLUSIVE_SAMPLE_KEYS: dict[str, set[str]] = {
 	"boss_crawl_shortlist": {"all"},
 }
 
+#: schema 用 ``if/then`` 固定输出路径配套的 format：按 properties 生成样例时
+#: 必须覆盖 enum 首项，否则样例本身就不满足 schema（Issue #3326）。
+_CONDITIONAL_SAMPLE_VALUES: dict[str, dict[str, Any]] = {
+	"boss_digest": {"format": "md"},
+	"boss_stats": {"format": "html"},
+}
+
 
 def _sample_arguments(tool, *, action: str | None = None) -> dict[str, Any]:
 	"""按所选 action 与互斥约束裁剪样例参数。"""
 	properties = tool.input_schema.get("properties") or {}
 	arguments = {key: _sample_value(prop, key) for key, prop in properties.items()}
+	arguments.update(_CONDITIONAL_SAMPLE_VALUES.get(tool.name, {}))
 	for key in _EXCLUSIVE_SAMPLE_KEYS.get(tool.name, ()):
 		arguments.pop(key, None)
 	if action is not None:

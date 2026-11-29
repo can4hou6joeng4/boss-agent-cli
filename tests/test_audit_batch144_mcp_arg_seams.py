@@ -121,7 +121,11 @@ def test_wizard_run_id_double_dash_keeps_timeout_visible() -> None:
 ])
 @pytest.mark.parametrize("path", ["--", "--report.csv"])
 def test_short_output_options_preserve_path(tool, key, output_param, path) -> None:
-	name, *argv = _build_args(tool, {key: path})
+	arguments = {key: path}
+	if tool == "boss_digest":
+		# digest 的 output 只在 format=md 分支生效（Issue #3326）。
+		arguments["format"] = "md"
+	name, *argv = _build_args(tool, arguments)
 	parent = click.Context(cli)
 	command = cli.get_command(parent, name)
 	assert command is not None

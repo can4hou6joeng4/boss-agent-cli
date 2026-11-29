@@ -206,6 +206,25 @@ def _optional(
 	args.extend(_option_pair(flag, str(value)))
 
 
+def _require_output_format(
+	tool_name: str,
+	arguments: dict[str, Any],
+	output_key: str,
+	allowed_formats: frozenset[str],
+	usage: str,
+) -> None:
+	"""输出路径必须和 schema 声明的 format 一起下发（Issue #3326）。
+
+	只有 ``output`` / ``output_file`` 时，CLI 必然返回 ``INVALID_PARAM``；
+	映射层先拒绝可以避免启动注定失败的子进程，也让错误来源保持在 MCP 参数校验。
+	"""
+	if output_key not in arguments or arguments[output_key] is None:
+		return
+	output_format = arguments.get("format")
+	if output_format not in allowed_formats:
+		raise ValueError(f"{tool_name} 的 {output_key} 需要配合 {usage} 使用；请补充或修正 format 参数")
+
+
 def _literal_positionals(args: list[str], *, start: int = 1, count: int = 1) -> list[str]:
 	"""以连字符开头的位置参数放到 ``--`` 后，选项保持生效（Issue #1102）。"""
 	end = start + count
@@ -339,6 +358,7 @@ def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 		if "page" in arguments:
 			args.extend(_option_pair("--page", str(arguments["page"])))
 		_optional(args, "--export", "format", arguments)
+		_require_output_format(name, arguments, "output_file", frozenset({"html", "md", "csv", "json"}), "--export")
 		_optional(args, "--output", "output_file", arguments, command=name)
 		if arguments.get("raw"):
 			args.append("--raw")
@@ -509,8 +529,11 @@ def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 				# 缺 key 时 value 会被补进 KEY 位置，CLI 报的是「缺少 VALUE」，
 				# 恢复指引指向错误参数（Issue #2175）：按条件必填拒绝。
 				raise KeyError("key")
-			if "value" in arguments:
-				args.append(arguments["value"])
+			if "value" not in arguments:
+				# value 是 action=set 的条件必填；缺省时不能启动注定失败的 CLI
+				# 子进程，错误应在 MCP 参数校验阶段返回（Issue #3326）。
+				raise KeyError("value")
+			args.append(arguments["value"])
 		return _literal_positionals(args, start=2, count=len(args) - 2)
 
 	if name == "clean":
@@ -530,6 +553,7 @@ def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 		if "days_stale" in arguments:
 			args.extend(_option_pair("--days-stale", str(arguments["days_stale"])))
 		_optional(args, "--format", "format", arguments)
+		_require_output_format(name, arguments, "output", frozenset({"md"}), "--format md")
 		_optional(args, "-o", "output", arguments, command=name)
 		return args
 
@@ -538,6 +562,7 @@ def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 		if "days" in arguments:
 			args.extend(_option_pair("--days", str(arguments["days"])))
 		_optional(args, "--format", "format", arguments)
+		_require_output_format(name, arguments, "output_file", frozenset({"html"}), "--format html")
 		_optional(args, "--output", "output_file", arguments, command=name)
 		return args
 
