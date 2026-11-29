@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.52] - 2026-11-29
+
 ### Fixed
 
 - 采集 outcome 的 `status="stopped"` 不再依赖错误文案判定，runner 不会自动重试并撤销用户的 stop；恢复指引改为只读 `crawl status`（Issue #3303）。
