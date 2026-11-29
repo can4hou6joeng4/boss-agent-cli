@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `hr reply` 对写后结果未知的异常按 `ACTION_UNCONFIRMED` 收尾，不再报可重试的 `NETWORK_ERROR`；确定未发出的异常仍走既有契约（Issue #3292）。
+- `exchange` 的写后异常统一使用求职者侧核对指引，不再提示招聘者 `hr chatmsg` 或自动重试（Issue #3293）。
+- `CIRCUIT_BREAKER_OPEN` 的 `recovery_action`、信封提示与 TTY 文案统一按运行角色生成，求职者侧不再出现 `--role recruiter`（Issue #3294）。
+
 ## [3.9.50] - 2026-11-29
 
 ### Fixed
