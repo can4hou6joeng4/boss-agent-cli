@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.62 (2026-11-29): approved interview-lead queue rows are no longer consumed without recording a CSV lead; they stay pending with scan-path guidance (Issue #3352).
+
 v3.9.61 (2026-11-29): error panel sanitizes platform error text before literal rendering so lone surrogates cannot abort the TTY error path (Issue #3349).
 
 v3.9.60 (2026-11-29): wizard fallback menu sanitizes lone surrogates so platform text cannot abort strict-UTF-8 terminals (Issue #3346).
