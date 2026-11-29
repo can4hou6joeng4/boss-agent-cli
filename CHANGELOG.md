@@ -8,6 +8,8 @@
 
 - 缓存库单行 TEXT 存了非法 UTF-8 时不再升级成「整库损坏、备份后删库」：`job_desc` 删除该行按未命中处理，候选池 / 预设 / workflow / 简历关联列表把坏行计入 `corrupt` 或按 `CACHE_RECORD_INVALID` 上报，其余记录保持可见（Issue #3367）。
 - 共享 `zhipin:all` 预算的并发预留不再在第 10 个左右被误判为漂移并清空队列；一小时窗口内的合法排队槽位按顺序等待，只有超出窗口的远未来值仍按漂移自愈（Issue #3368）。
+- 向导 `shortlist` 步骤与 `boss shortlist list` 同口径，在 `data.corrupt` 带回无法解码的候选记录标识，不再静默隐藏坏行（Issue #3370）。
+- 向导的 `active` 搜索 / 导出 / watch 运行在非浏览器模式下也自动补上共享 `CrawlBudget` 节流回调，详情请求不再绕过跨进程预算（Issue #3371）。
 
 ## [3.9.64] - 2026-11-29
 
