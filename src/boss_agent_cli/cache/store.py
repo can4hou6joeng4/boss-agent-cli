@@ -322,11 +322,15 @@ def _tolerated_timestamp(raw: Any, *, default: float = 0.0) -> float:
 	return parsed if math.isfinite(parsed) else default
 
 
-#: ``crawl_budget`` 的合法未来预留窗口（Issue #1422）。
+#: ``crawl_budget`` 允许的最大未来排队窗口（Issue #3368）。
 #:
-#: 写入方最多把 ``last_request_at`` 推到 ``now + interval``；更远的有限未来值
-#: 只能是漂移。它会让 ``reserve_crawl_budget`` 返回一个巨大的等待秒数，并把
-#: 值继续推向未来，采集预算永远无法自愈。
+#: 每个调用者会把预留槽向后堆叠一个 interval；多个 Agent 进程共享同一
+#: budget key 时，这是合法排队，不能按漂移清空队列。一小时窗口在列表节流
+#: 上限（10s）下支持约 360 个排队槽位，远超实际并发；超过它的有限未来值
+#: 只可能来自外部写坏，仍按漂移自愈（Issue #1422）。
+_CRAWL_MAX_RESERVED_AHEAD_SECONDS = 3600.0
+
+#: 单次预留允许额外超出的余量，覆盖调用方时钟抖动。
 _CRAWL_FUTURE_SKEW_SECONDS = 60.0
 
 #: 本地缓存允许的最大未来预留窗口。写入方不应把 created_at 放到当前时间之后；
@@ -710,6 +714,23 @@ class CacheStore:
 			raise CacheDatabaseInvalid(db_path, str(exc)) from exc
 		except sqlite3.DatabaseError as exc:
 			raise CacheDatabaseInvalid(db_path, str(exc)) from exc
+
+	@contextmanager
+	def _text_columns_as_bytes(self) -> Iterator[None]:
+		"""临时让 TEXT 列按字节返回，逐行解码以隔离单行非法 UTF-8（Issue #3367）。
+
+		sqlite3 把 TEXT 值转成 ``str`` 时整行抛错：``fetchall`` 遇到一行坏文本
+		就让整个查询失败，列表读取无法把该行计入 ``corrupt``，最终被升级成
+		「整库损坏、备份后删库」。改为返回字节后，``_decode_text_column`` 等
+		既有解码器会按行报 ``CacheRecordInvalid``，与 BLOB 存储类的类型漂移
+		共用同一处理路径。仅用于单线程读取，``finally`` 恢复原 ``text_factory``。
+		"""
+		original = self._conn.text_factory
+		self._conn.text_factory = bytes
+		try:
+			yield
+		finally:
+			self._conn.text_factory = original
 
 	def _init_tables(self) -> None:
 		self._conn.executescript("""
@@ -1410,9 +1431,15 @@ class CacheStore:
 				(budget_key,),
 			).fetchone()
 			last_reserved = _tolerated_timestamp(row[0]) if row is not None else None
-			# 有限的远未来值与文本 / nan / inf 一样按漂移处理：当作没有预留，
-			# 本次预留会覆盖坏值，等待时间回到一个 interval 以内（Issue #1422）。
-			if last_reserved is not None and last_reserved > now + interval + _CRAWL_FUTURE_SKEW_SECONDS:
+			# 排队槽位是合法的未来预留：只有超出最大排队窗口的有限远未来值
+			# 才按漂移处理（Issue #1422 / #3368）。旧实现只允许 now + interval
+			# + 60，队列深到约 10 个调用者时会把已排好的槽位全部清空，多个
+			# 请求随即同时发出。
+			max_ahead = max(
+				interval + _CRAWL_FUTURE_SKEW_SECONDS,
+				_CRAWL_MAX_RESERVED_AHEAD_SECONDS,
+			)
+			if last_reserved is not None and last_reserved > now + max_ahead:
 				last_reserved = None
 			reserved_at = now if last_reserved is None else max(now, last_reserved + interval)
 			self._conn.execute(
@@ -1472,11 +1499,14 @@ class CacheStore:
 		return value if isinstance(value, str) else None
 
 	def get_workflow_run(self, run_id: str) -> dict[str, Any] | None:
-		row = self._conn.execute(
-			"SELECT run_id, role, platform, goal, mode, status, current_step, params, last_result, error, created_at, updated_at "
-			"FROM workflow_runs WHERE run_id = ?",
-			(run_id,),
-		).fetchone()
+		# 逐列解码：单列非法 UTF-8 按该记录的 CacheRecordInvalid 上报，不能
+		# 让 sqlite3 在取数阶段把整库判成损坏（Issue #3367）。
+		with self._text_columns_as_bytes():
+			row = self._conn.execute(
+				"SELECT run_id, role, platform, goal, mode, status, current_step, params, last_result, error, created_at, updated_at "
+				"FROM workflow_runs WHERE run_id = ?",
+				(run_id,),
+			).fetchone()
 		if row is None:
 			return None
 		return {
@@ -1506,10 +1536,12 @@ class CacheStore:
 		单行写坏不该让整个任务列表不可用：坏行本身也无法恢复，保留条目名称
 		交给调用方提示重建。
 		"""
-		rows = self._conn.execute(
-			"SELECT run_id FROM workflow_runs ORDER BY updated_at DESC LIMIT ?",
-			(max(1, limit),),
-		).fetchall()
+		# 按字节取行，坏行才能单独计入 corrupt（Issue #3367）。
+		with self._text_columns_as_bytes():
+			rows = self._conn.execute(
+				"SELECT run_id FROM workflow_runs ORDER BY updated_at DESC LIMIT ?",
+				(max(1, limit),),
+			).fetchall()
 		runs: list[dict[str, Any]] = []
 		corrupt: list[str] = []
 		for row in rows:
@@ -1893,10 +1925,18 @@ class CacheStore:
 		if not isinstance(job_id, str) or not job_id:
 			return None
 		job_key = _text_key(job_id)
-		row = self._conn.execute(
-			"SELECT description, created_at FROM job_desc_cache WHERE job_id = ?",
-			(job_key,),
-		).fetchone()
+		try:
+			row = self._conn.execute(
+				"SELECT description, created_at FROM job_desc_cache WHERE job_id = ?",
+				(job_key,),
+			).fetchone()
+		except CacheRowDecodeError:
+			# 该行 TEXT 存了非法 UTF-8：只影响这一条可重建缓存，删除后按未命中
+			# 处理，下次取详情会覆盖；不能引导用户删除整个缓存库（Issue #3367，
+			# 与 get_search 的 #2545 同口径）。
+			self._conn.execute("DELETE FROM job_desc_cache WHERE job_id = ?", (job_key,))
+			self._conn.commit()
+			return None
 		if row is None:
 			return None
 		if _cache_entry_expired(row[1], self._search_ttl):
@@ -1970,14 +2010,16 @@ class CacheStore:
 		self._conn.commit()
 
 	def get_saved_search(self, name: str) -> dict[str, Any] | None:
-		row = self._conn.execute(
-			# 同时匹配 BLOB 存储类：#2147 的读取兼容把 BLOB 名称解码后展示，
-			# 但按键查找只用 `name = ?` 时永远找不到那一行，watch / preset
-			# 会「看得到却运行不了」（Issue #2164）。
-			"SELECT name, params, created_at, updated_at FROM saved_searches "
-			"WHERE name = ? OR name = CAST(? AS BLOB)",
-			(name, name),
-		).fetchone()
+		# 单行非法 UTF-8 只作废该预设，不能升级成整库损坏（Issue #3367）。
+		with self._text_columns_as_bytes():
+			row = self._conn.execute(
+				# 同时匹配 BLOB 存储类：#2147 的读取兼容把 BLOB 名称解码后展示，
+				# 但按键查找只用 `name = ?` 时永远找不到那一行，watch / preset
+				# 会「看得到却运行不了」（Issue #2164）。
+				"SELECT name, params, created_at, updated_at FROM saved_searches "
+				"WHERE name = ? OR name = CAST(? AS BLOB)",
+				(name, name),
+			).fetchone()
 		if row is None:
 			return None
 		decoded_name = _decode_text_column("saved_search", name, "name", row[0])
@@ -1999,9 +2041,11 @@ class CacheStore:
 		列表命令不能因为一条坏数据整体失败，也不能让坏条目假装不存在：
 		调用方据此提示删除重建。
 		"""
-		rows = self._conn.execute(
-			"SELECT name, params, created_at, updated_at FROM saved_searches ORDER BY updated_at DESC"
-		).fetchall()
+		# 按字节取行，坏行才能单独计入 corrupt（Issue #3367）。
+		with self._text_columns_as_bytes():
+			rows = self._conn.execute(
+				"SELECT name, params, created_at, updated_at FROM saved_searches ORDER BY updated_at DESC"
+			).fetchall()
 		items: list[dict[str, Any]] = []
 		corrupt: list[str] = []
 		for row in rows:
@@ -2325,11 +2369,13 @@ class CacheStore:
 
 	def get_shortlist_item(self, security_id: str, job_id: str) -> dict[str, Any] | None:
 		"""按主键读取一条候选池记录，字段形状与 `list_shortlist` 一致。"""
-		row = self._conn.execute(
-			"SELECT security_id, job_id, title, company, city, salary, source, tags, note, created_at, lid "
-			"FROM shortlist_records WHERE security_id = ? AND job_id = ?",
-			(security_id, job_id),
-		).fetchone()
+		# 单行非法 UTF-8 只作废该记录，不能升级成整库损坏（Issue #3367）。
+		with self._text_columns_as_bytes():
+			row = self._conn.execute(
+				"SELECT security_id, job_id, title, company, city, salary, source, tags, note, created_at, lid "
+				"FROM shortlist_records WHERE security_id = ? AND job_id = ?",
+				(security_id, job_id),
+			).fetchone()
 		if row is None:
 			return None
 		return self._shortlist_row_to_dict(row)
@@ -2457,10 +2503,12 @@ class CacheStore:
 		``list_saved_searches_with_corrupt`` / ``list_workflow_runs_with_corrupt``
 		同口径）。
 		"""
-		rows = self._conn.execute(
-			"SELECT security_id, job_id, title, company, city, salary, source, tags, note, created_at, lid "
-			"FROM shortlist_records ORDER BY created_at DESC"
-		).fetchall()
+		# 按字节取行，坏行才能单独计入 corrupt（Issue #3367）。
+		with self._text_columns_as_bytes():
+			rows = self._conn.execute(
+				"SELECT security_id, job_id, title, company, city, salary, source, tags, note, created_at, lid "
+				"FROM shortlist_records ORDER BY created_at DESC"
+			).fetchall()
 		items: list[dict[str, Any]] = []
 		corrupt: list[str] = []
 		for row in rows:
@@ -2633,20 +2681,25 @@ class CacheStore:
 
 	def get_resume_applications(self, resume_name: str) -> list[dict[str, Any]]:
 		"""查看某份简历投递的所有职位"""
-		rows = self._conn.execute(
-			"SELECT resume_name, security_id, job_id, job_title, company, status, notes, linked_at, updated_at "
-			"FROM resume_job_links WHERE resume_name = ? ORDER BY updated_at DESC",
-			(_text_key(resume_name),),
-		).fetchall()
+		# 单行非法 UTF-8 按该记录的 CacheRecordInvalid 上报，不能升级成
+		# 「整库损坏、删库重建」把简历关联一起作废（Issue #3367）。
+		with self._text_columns_as_bytes():
+			rows = self._conn.execute(
+				"SELECT resume_name, security_id, job_id, job_title, company, status, notes, linked_at, updated_at "
+				"FROM resume_job_links WHERE resume_name = ? ORDER BY updated_at DESC",
+				(_text_key(resume_name),),
+			).fetchall()
 		return [self._resume_link_row_to_dict(row) for row in rows]
 
 	def get_job_resumes(self, security_id: str, job_id: str) -> list[dict[str, Any]]:
 		"""查看某职位关联的所有简历版本"""
-		rows = self._conn.execute(
-			"SELECT resume_name, security_id, job_id, job_title, company, status, notes, linked_at, updated_at "
-			"FROM resume_job_links WHERE security_id = ? AND job_id = ? ORDER BY updated_at DESC",
-			(security_id, job_id),
-		).fetchall()
+		# 与 get_resume_applications 同口径（Issue #3367）。
+		with self._text_columns_as_bytes():
+			rows = self._conn.execute(
+				"SELECT resume_name, security_id, job_id, job_title, company, status, notes, linked_at, updated_at "
+				"FROM resume_job_links WHERE security_id = ? AND job_id = ? ORDER BY updated_at DESC",
+				(security_id, job_id),
+			).fetchall()
 		return [self._resume_link_row_to_dict(row) for row in rows]
 
 	def remove_job_link(self, resume_name: str, security_id: str, job_id: str) -> bool:
