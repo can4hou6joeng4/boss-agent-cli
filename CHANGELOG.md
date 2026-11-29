@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.67] - 2026-11-29
+
 ### Fixed
 
 - `boss_hr_download_resume` 与 `boss_agent_stop` / `boss_agent_review_approve` / `boss_agent_review_reject` 的中断恢复文案改为核对本机输出文件 / 代理状态与复核队列，不再指向不存在的平台写入（Issue #3386）。
