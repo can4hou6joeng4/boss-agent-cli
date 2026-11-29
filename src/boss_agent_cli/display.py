@@ -728,8 +728,11 @@ def handle_error_output(
 		# 错误码同样按字面渲染（Issue #2246）：未注册的错误码可能是任意字符串，
 		# 且它会落在我们自己加的方括号里——markup 转义在标签内部不生效（`[X\\[bold]`
 		# 仍会被解析），所以整行改用 Text 组装，不经过 markup 解析。
+		# `Text` 出口也没有 `_SanitizingConsole` 之外的代理项清洗：平台错误消息
+		# 里的孤立代理项会在严格 UTF-8 终端抛 UnicodeEncodeError，让错误出口
+		# 本身崩掉（Issue #3349），所以按字面渲染前统一走 literal_text。
 		error_line = Text("error", style="red")
-		error_line.append(f" [{strip_control(str(code))}] {strip_control(safe_message)}")
+		error_line.append(f" [{literal_text(code)}] {literal_text(safe_message)}")
 		console.print(error_line)
 		if safe_recovery:
 			console.print(f"  [dim]recovery: {escape_markup(safe_recovery)}[/dim]", soft_wrap=True)

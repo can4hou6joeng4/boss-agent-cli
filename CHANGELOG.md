@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 错误面板的 `Text` 行改用字面清洗内核，平台错误消息里的孤立代理项不再让 TTY 错误出口自身抛 `UnicodeEncodeError`；控制字符剥离与凭据脱敏不变（Issue #3349）。
+
 ## [3.9.60] - 2026-11-29
 
 ### Fixed
