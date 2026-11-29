@@ -439,7 +439,9 @@ def test_only_complete_install_directories_count(
 	monkeypatch.setattr(browser_runtime, "patchright_browser_cache_dirs", lambda: [root])
 
 	assert browser_runtime.installed_browser_dirs() == [good]
-	assert set(browser_runtime.unreadable_browser_cache_dirs()) == {empty, plain_file, dangling}
+	# 名称匹配但缺少完成标记的条目是确定性缺失，不再伪装成「缓存根不可读」
+	# 而把 doctor 的 error 降级成 warn（Issue #3257）。
+	assert browser_runtime.unreadable_browser_cache_dirs() == []
 
 
 def test_symlink_to_complete_install_is_usable(

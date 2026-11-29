@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import shlex
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 #: Playwright / patchright 报告「浏览器内核缺失」的文案。两条来自不同位置：
 #: ``chromium.launch()`` 抛 ``Executable doesn't exist at <路径>``；
@@ -27,32 +29,106 @@ def is_browser_kernel_missing(message: str) -> bool:
 	return any(signature in text for signature in BROWSER_KERNEL_MISSING_SIGNATURES)
 
 
-def patchright_chromium_revision() -> str | None:
-	"""读取 patchright 自带 browsers.json 声明的 chromium 修订版。"""
+def _matching_revision_override(overrides: Any) -> str | None:
+	"""从驱动的 revisionOverrides 中挑出当前平台对应的修订版。
+
+	驱动按 ``revisionOverrides[hostPlatform]`` 覆盖基础修订版；只读基础 revision
+	会把 special 构建误报缺失（Issue #3257）。优先用单项按平台族筛选，避免
+	在 Python 里复刻完整的 Linux 发行版探测；存在多项时再用 macOS 的 Darwin
+	版本号换算出精确的 hostPlatform。无法唯一判定时返回 None，维持基础修订版。
+	"""
+	if not isinstance(overrides, dict):
+		return None
+	keys = [key.strip() for key in overrides if isinstance(key, str) and key.strip()]
+	if not keys:
+		return None
+	explicit = os.environ.get("PLAYWRIGHT_HOST_PLATFORM_OVERRIDE")
+	if isinstance(explicit, str) and explicit.strip() in keys:
+		return explicit.strip()
+	if sys.platform == "darwin":
+		keys = [key for key in keys if key.startswith("mac")]
+	elif sys.platform == "win32":
+		keys = [key for key in keys if key.startswith("win")]
+	else:
+		keys = [key for key in keys if not key.startswith(("mac", "win"))]
+	if not keys:
+		return None
+	arm = platform.machine().lower() in ("arm64", "aarch64")
+	with_arch = [key for key in keys if key.endswith(("-arm64", "-x64"))]
+	if with_arch:
+		suffix = "-arm64" if arm else "-x64"
+		matching = [key for key in with_arch if key.endswith(suffix)]
+		if matching:
+			keys = matching
+	if len(keys) == 1:
+		return keys[0]
+	if sys.platform == "darwin":
+		try:
+			major = int(platform.release().split(".", 1)[0])
+		except ValueError:
+			return None
+		if major < 18:
+			mac_version: float | int = 10.13
+		elif major == 18:
+			mac_version = 10.14
+		elif major == 19:
+			mac_version = 10.15
+		elif major < 25:
+			mac_version = 11 + (major - 20)
+		else:
+			mac_version = min(major + 1, 26)
+		exact = f"mac{mac_version:g}{'-arm64' if arm and mac_version >= 11 else ''}"
+		if exact in keys:
+			return exact
+	return None
+
+
+def _valid_revision(value: Any) -> str | None:
+	"""修订版是标量时返回归一化文本；bool / 容器 / 空白按缺失。"""
+	if isinstance(value, bool) or not isinstance(value, (str, int)):
+		return None
+	text = str(value).strip()
+	return text or None
+
+
+def patchright_chromium_revision_info() -> tuple[str | None, str | None]:
+	"""读取驱动 browsers.json 的 chromium 修订与平台覆盖键。
+
+	返回 ``(revision, override_host)``；``override_host`` 非空时驱动使用
+	``chromium_<host>_special-<revision>`` 目录名（Issue #3257）。
+	"""
 	try:
 		import patchright
 
 		browsers_json = Path(patchright.__file__).resolve().parent / "driver" / "package" / "browsers.json"
 		data = json.loads(browsers_json.read_text(encoding="utf-8"))
 	except Exception:
-		return None
+		return None, None
 	# 文件形状漂移（顶层是数组、browsers 不是数组、混入 null）时按「读不到」
 	# 处理，不能让 doctor 因本地 JSON 结构异常丢掉信封（Issue #1318）。
 	browsers = data.get("browsers") if isinstance(data, dict) else None
 	if not isinstance(browsers, list):
-		return None
+		return None, None
 	for browser in browsers:
 		if not isinstance(browser, dict):
 			continue
 		if browser.get("name") == "chromium":
-			revision = browser.get("revision")
-			# 形状漂移（bool / dict / list）时 str() 会生成 "True" / repr 作为
-			# 伪修订版，让 doctor 按不存在的版本比对（Issue #2318）。
-			if isinstance(revision, bool) or not isinstance(revision, (str, int)):
-				return None
-			text = str(revision).strip()
-			return text or None
-	return None
+			revision = _valid_revision(browser.get("revision"))
+			if revision is None:
+				return None, None
+			host = _matching_revision_override(browser.get("revisionOverrides"))
+			if host is not None:
+				override_revision = _valid_revision(browser["revisionOverrides"][host])
+				if override_revision is None:
+					return None, None
+				return override_revision, host
+			return revision, None
+	return None, None
+
+
+def patchright_chromium_revision() -> str | None:
+	"""读取 patchright 自带 browsers.json 声明的 chromium 修订版。"""
+	return patchright_chromium_revision_info()[0]
 
 
 def _default_browser_cache_dirs() -> list[Path]:
@@ -109,6 +185,12 @@ def patchright_browser_cache_dirs() -> list[Path]:
 		return [cache]
 	return _default_browser_cache_dirs()
 
+
+#: 驱动安装目录：标准 ``chromium-<rev>`` 与平台覆盖的
+#: ``chromium_<host>_special-<rev>``（Issue #3257）。
+_CHROMIUM_DIR_PATTERN = re.compile(
+	r"^chromium(?:_headless_shell)?(?:_[A-Za-z0-9._-]+_special)?-[A-Za-z0-9._-]+$"
+)
 
 #: 驱动安装完成后写入的标记文件；缺失说明目录只是残留或安装未完成。
 _INSTALLATION_MARKER = "INSTALLATION_COMPLETE"
@@ -191,16 +273,13 @@ def _scan_browser_cache() -> tuple[list[Path], list[Path]]:
 			# 目录存在但不可读（权限）：单独上报，不当作缺失。
 			unreadable.append(base)
 			continue
-		candidates = [
-			base / name for name in names if name.startswith(("chromium-", "chromium_headless_shell-"))
-		]
+		candidates = [base / name for name in names if _CHROMIUM_DIR_PATTERN.match(name)]
 		for entry in candidates:
 			if _is_usable_browser_entry(entry):
 				entries.append(entry)
-			else:
-				# 名称匹配但安装不完整（残留 / 悬空链接 / 同名文件）：单独上报，
-				# 不当作可用条目。
-				unreadable.append(entry)
+			# 名称匹配但安装不完整（残留 / 悬空链接 / 同名文件）是确定性缺失；
+			# 不并入 unreadable，否则 doctor 会把 error 降级成「无法确认」
+			# 并误导用户去排查权限（Issue #3257）。
 	return entries, unreadable
 
 
@@ -217,10 +296,11 @@ def installed_browser_dirs() -> list[Path]:
 
 
 def unreadable_browser_cache_dirs() -> list[Path]:
-	"""存在但无法读取的缓存根 / 名称匹配但安装不完整的条目。
+	"""存在但无法读取的缓存根。
 
-	doctor 据此提示「无法确认内核是否已安装」，而不是当成缺失去重装；
-	预检与登录路径行为不变（Issue #2103、#2318、#2317）。
+	doctor 据此提示「无法确认」，而不是当成缺失去重装（Issue #2103、#2318、
+	#2317）。名称匹配但缺少完成标记的条目是确定性缺失，不进这份名单
+	（Issue #3257）。
 	"""
 	return _scan_browser_cache()[1]
 
@@ -277,14 +357,27 @@ def patchright_headless_shell_command() -> str:
 	return f"{interpreter_invocation()} -m patchright install chromium-headless-shell"
 
 
-def evaluate_patchright_chromium(required_revision: str | None, installed: list[Path]) -> tuple[str, str]:
+def evaluate_patchright_chromium(
+	required_revision: str | None,
+	installed: list[Path],
+	*,
+	override_host: str | None = None,
+) -> tuple[str, str]:
 	"""Return (status, detail) for the patchright_chromium doctor check.
 
 	缺内核是确定性失败：重试原命令不会成功，detail 直接给出可执行安装命令。
+	``override_host`` 来自驱动的 revisionOverrides；目录前缀也要跟着换，否则
+	special 构建即使已安装也会被当成缺失（Issue #3257）。
 	"""
 	if required_revision:
-		expected = f"chromium-{required_revision}"
-		expected_headless = f"chromium_headless_shell-{required_revision}"
+		# 驱动把 hostPlatform 里的 '-' 也换成 '_' 才拼进目录名。
+		host_dir = override_host.replace("-", "_") if override_host else None
+		chromium_prefix = f"chromium_{host_dir}_special" if host_dir else "chromium"
+		headless_prefix = (
+			f"chromium_headless_shell_{host_dir}_special" if host_dir else "chromium_headless_shell"
+		)
+		expected = f"{chromium_prefix}-{required_revision}"
+		expected_headless = f"{headless_prefix}-{required_revision}"
 		has_chromium = any(p.name == expected for p in installed)
 		has_headless = any(p.name == expected_headless for p in installed)
 		if has_chromium and has_headless:
