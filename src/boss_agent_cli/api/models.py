@@ -206,8 +206,11 @@ class JobItem:
 			boss_name=field_text(raw, "bossName"),
 			boss_title=field_text(raw, "bossTitle"),
 			boss_active="在线" if is_boss_online(raw.get("bossOnline")) else "离线",
-			security_id=field_text(raw, "securityId"),
-			lid=field_text(raw, "lid"),
+			# securityId / lid 是后续 detail / apply / greet 的平台参数，与
+			# encryptJobId 和历史命令同口径：bool / 浮点 / 容器 / 空白串按缺失
+			# 处理，不能把 ``"True"`` 当成可用身份写进信封与缓存（Issue #3363）。
+			security_id=usable_job_id(raw.get("securityId")),
+			lid=usable_job_id(raw.get("lid")),
 			raw_job_type=raw_job_type,
 			employment_type=employment_type_from_raw(raw_job_type),
 			days_per_week=field_text(raw, "daysPerWeekDesc"),
@@ -287,7 +290,7 @@ class JobDetail:
 			boss_name=field_text(boss_info, "name"),
 			boss_title=field_text(boss_info, "title"),
 			boss_active=field_text(boss_info, "activeTimeDesc", "离线"),
-			security_id=field_text(job_info, "securityId"),
+			security_id=usable_job_id(job_info.get("securityId")),
 			raw_job_type=raw_job_type,
 			employment_type=employment_type_from_raw(raw_job_type),
 			days_per_week=field_text(job_info, "daysPerWeekDesc"),
