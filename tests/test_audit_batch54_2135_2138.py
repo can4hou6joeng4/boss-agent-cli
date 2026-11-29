@@ -1,7 +1,7 @@
 """审计批次五十四：shortlist 写失败、favorites 形状漂移与 doctor 指引、mark 身份回显。
 
-Issue #2135：`shortlist annotate` 忽略 UPDATE 返回值，BLOB 漂移 / 并发删除时
-未写入却报 `updated: true`。
+Issue #2135：`shortlist annotate` 忽略 UPDATE 返回值，并发删除时未写入却报
+`updated: true`（BLOB 旧行自 #3335 起先归一化再写入，不再属于失败路径）。
 Issue #2136：`favorites list` 在 cardList 元素全部漂移时静默返回空收藏。
 Issue #2137：favorites 的 recovery_action 写死裸 `boss doctor`，丢失 --data-dir。
 Issue #2138：`mark` 用 str() 回显类型漂移的 securityId。
@@ -45,15 +45,36 @@ def _seed_shortlist(tmp_path) -> None:
 # ── #2135：UPDATE 没写进去不能报 updated:true ────────────────────────
 
 
-def test_annotate_blob_security_id_without_write_reports_error(tmp_path) -> None:
+def test_annotate_blob_security_id_normalizes_and_updates(tmp_path) -> None:
 	_seed_shortlist(tmp_path)
-	# security_id 列被写成 UTF-8 BLOB：list 读得出文本，但 TEXT 参数匹配不到，
-	# UPDATE 的 rowcount 为 0。
+	# security_id 列被写成 UTF-8 BLOB：list 读得出文本。写入侧在 #3335 起先按
+	# 同展示身份归一化主键，因此这一旧形态可以正常标注；#2135 的 rowcount
+	# 守卫由下面「条目被并发删除」的用例保留。
 	with sqlite3.connect(tmp_path / "cache" / "boss_agent.db") as conn:
 		conn.execute(
 			"UPDATE shortlist_records SET security_id = ? WHERE security_id = ?",
 			(b"sec_001", "sec_001"),
 		)
+
+	with patch("boss_agent_cli.commands._platform.get_platform_instance"):
+		result = _invoke(tmp_path, "shortlist", "annotate", "sec_001", "job_001", "--add-tag", "重点")
+
+	assert result.exit_code == 0, result.output
+	parsed = json.loads(result.output)
+	assert parsed["ok"] is True
+	assert parsed["data"]["updated"] is True
+	assert parsed["data"]["item"]["tags"] == ["重点"]
+	with sqlite3.connect(tmp_path / "cache" / "boss_agent.db") as conn:
+		assert conn.execute(
+			"SELECT typeof(security_id), typeof(job_id) FROM shortlist_records"
+		).fetchall() == [("text", "text")]
+
+
+def test_annotate_deleted_entry_reports_error(tmp_path) -> None:
+	_seed_shortlist(tmp_path)
+	# SELECT 与会话之间条目被另一个进程删除：rowcount=0 仍必须报错（#2135）。
+	with sqlite3.connect(tmp_path / "cache" / "boss_agent.db") as conn:
+		conn.execute("DELETE FROM shortlist_records")
 
 	with patch("boss_agent_cli.commands._platform.get_platform_instance"):
 		result = _invoke(tmp_path, "shortlist", "annotate", "sec_001", "job_001", "--add-tag", "重点")

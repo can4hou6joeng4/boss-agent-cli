@@ -2515,6 +2515,10 @@ class CacheStore:
 		return lid if isinstance(lid, str) and is_utf8_encodable(lid) else ""
 
 	def set_shortlist_tags(self, security_id: str, job_id: str, tags: list[str]) -> bool:
+		# 旧版本可能把主键写成 BLOB：读取侧能解码展示，但 TEXT 参数的 UPDATE
+		# 匹配不到 BLOB 存储类，rowcount=0 会让命令报「条目不存在」（Issue #3335）。
+		# 与 add / remove / 批量刷新同口径，先按同展示身份归一为 TEXT。
+		self._normalize_shortlist_identity(security_id, job_id)
 		cursor = self._conn.execute(
 			"UPDATE shortlist_records SET tags = ? WHERE security_id = ? AND job_id = ?",
 			(self._serialize_shortlist_tags(tags), security_id, job_id),
@@ -2523,6 +2527,8 @@ class CacheStore:
 		return cursor.rowcount > 0
 
 	def set_shortlist_note(self, security_id: str, job_id: str, note: str) -> bool:
+		# 同 set_shortlist_tags：BLOB 旧行先归一化，否则备注写入静默落空（Issue #3335）。
+		self._normalize_shortlist_identity(security_id, job_id)
 		cursor = self._conn.execute(
 			"UPDATE shortlist_records SET note = ? WHERE security_id = ? AND job_id = ?",
 			(_shortlist_text(note), security_id, job_id),
