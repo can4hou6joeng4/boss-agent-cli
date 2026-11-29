@@ -106,7 +106,7 @@ def test_baseline_with_empty_uid_row_cannot_claim_added(tmp_path: Path) -> None:
 	assert result["complete"] is True
 
 
-def test_legacy_baseline_without_uid_key_still_complete(tmp_path: Path) -> None:
+def test_legacy_baseline_without_uid_key_is_incomplete_for_new_format_current(tmp_path: Path) -> None:
 	snapshot_dir = tmp_path / "snapshots"
 	_write_previous(snapshot_dir, [{"security_id": "legacy-token", "name": "历史用户"}])
 
@@ -120,9 +120,13 @@ def test_legacy_baseline_without_uid_key_still_complete(tmp_path: Path) -> None:
 		complete=True,
 	)
 
-	# 没有 uid 键的历史格式仍按 security_id 回退，是可用基线。
-	assert result["baseline_complete"] is True
-	assert [item["uid"] for item in result["added"]] == ["u2"]
+	# 旧基线只能靠轮换的 security_id 做身份，与新格式的 uid 没有可靠映射：
+	# 不能把同一个人同时报成新增与消失（Issue #3288）。两侧都是旧格式时
+	# 仍沿用 security_id 回退兼容。
+	assert result["baseline_complete"] is False
+	assert result["added"] == []
+	assert result["removed"] == []
+	assert result["complete"] is True
 
 
 def test_load_snapshot_detailed_keeps_empty_uid_row_but_reports_incomplete(tmp_path: Path) -> None:
