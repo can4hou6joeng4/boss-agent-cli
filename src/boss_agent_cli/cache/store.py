@@ -2481,9 +2481,14 @@ class CacheStore:
 		return cursor.rowcount > 0
 
 	def remove_shortlist(self, security_id: str, job_id: str) -> bool:
+		# TEXT 列不强制类型：旧版本把标识写成 BLOB 时读取侧会解码展示，
+		# 但 TEXT 参数与 BLOB 存储类永不相等。同时匹配两种形态，避免
+		# "看得到、删不掉" 的 ok:true/removed:false（Issue #3298）。
 		cursor = self._conn.execute(
-			"DELETE FROM shortlist_records WHERE security_id = ? AND job_id = ?",
-			(security_id, job_id),
+			"DELETE FROM shortlist_records "
+			"WHERE (security_id = ? OR security_id = CAST(? AS BLOB)) "
+			"AND (job_id = ? OR job_id = CAST(? AS BLOB))",
+			(security_id, security_id, job_id, job_id),
 		)
 		self._conn.commit()
 		return cursor.rowcount > 0
