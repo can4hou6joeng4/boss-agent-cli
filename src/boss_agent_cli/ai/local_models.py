@@ -127,15 +127,27 @@ def read_imported_models(data_dir: Path, *, strict: bool = False) -> list[Import
 		if strict:
 			raise _registry_corrupt_error(path, "顶层必须是数组")
 		return []
-	return [
-		ImportedLocalModel(
-			model=str(row.get("model", "")),
-			path=str(row.get("path", "")),
-			runtime=str(row.get("runtime", "custom")),
+	items: list[ImportedLocalModel] = []
+	for index, row in enumerate(rows, 1):
+		if not isinstance(row, dict):
+			# strict 写入方不能静默丢行：随后 write_json_atomic 会用残缺登记表覆盖
+			# 原文件，把还能人工修复的记录抹掉（Issue #3309）。
+			if strict:
+				raise _registry_corrupt_error(path, f"第 {index} 条记录不是对象")
+			continue
+		model = row.get("model", "")
+		model_path = row.get("path", "")
+		runtime = row.get("runtime", "custom")
+		if strict and not all(isinstance(value, str) for value in (model, model_path, runtime)):
+			raise _registry_corrupt_error(path, f"第 {index} 条记录的 model/path/runtime 不是字符串")
+		items.append(
+			ImportedLocalModel(
+				model=str(model),
+				path=str(model_path),
+				runtime=str(runtime),
+			)
 		)
-		for row in rows
-		if isinstance(row, dict)
-	]
+	return items
 
 
 def import_local_model(data_dir: Path, source: Path, model: str) -> ImportedLocalModel:

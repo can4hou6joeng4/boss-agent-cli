@@ -250,12 +250,20 @@ class AIService:
 		except (KeyError, IndexError, TypeError) as exc:
 			raise AIServiceError(f"响应格式异常: {exc}") from exc
 		finish_reason = choice.get("finish_reason") if isinstance(choice, dict) else None
-		if finish_reason == "length" and not content:
-			# 思考模型（vLLM --reasoning-parser、gpt-5 等）在思考阶段就耗尽上限时，正文为 null 或空串
+		if finish_reason == "length" and (not content or not isinstance(content, str)):
+			# 思考模型（vLLM --reasoning-parser、gpt-5 等）在思考阶段就耗尽上限时，
+			# 正文为 null / 空串 / 非文本容器；重试同一输入不会变长，要调大上限。
 			raise AIServiceError(
 				f"模型在输出正文前用完了 {token_param}={token_limit}（finish_reason=length）",
 				truncated=True,
 			)
 		if not isinstance(content, str):
-			raise AIServiceError(f"响应格式异常: 模型没有返回文本内容（finish_reason={finish_reason}）")
+			# 请求已成功返回，网关给出的是确定性的响应形态错误；原样重试不会成功，
+			# 不能再退化成「检查网络连接和密钥配置」（Issue #3308）。
+			raise AIServiceError(
+				f"响应格式异常: 模型没有返回文本内容（finish_reason={finish_reason}）",
+				code="AI_API_ERROR",
+				recoverable=False,
+				recovery_hint="服务端返回的正文不是文本，原样重试不会成功；请核对网关或模型的响应格式设置",
+			)
 		return content
