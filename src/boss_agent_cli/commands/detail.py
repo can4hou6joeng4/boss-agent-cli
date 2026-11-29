@@ -6,7 +6,7 @@ import click
 from boss_agent_cli.api._base_client import RequestTextEncodingError, parameter_status_code
 from boss_agent_cli.api.client import PlatformRateLimitError, RISK_ERROR_BY_CODE
 from boss_agent_cli.api.request_budget import is_request_stop
-from boss_agent_cli.api.models import employment_type_from_raw, field_dict, field_text
+from boss_agent_cli.api.models import employment_type_from_raw, field_dict, field_text, usable_job_id
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.cache.store import CacheBusyError, CacheDatabaseInvalid, CacheStore, CacheWriteRejected
 from boss_agent_cli.commands._platform import account_scope, get_platform_instance
@@ -78,6 +78,9 @@ def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str) -> N
 			hints={"next_actions": [_hint_command(ctx, "search <关键词>"), _hint_command(ctx, "show <编号>")]},
 		)
 		return
+	# 显式 job_id 与缓存 / 列表项 / 去重同口径归一：带空白的参数不应进入平台
+	# 请求或招呼查询，否则已招呼的职位会被误判成未招呼（Issue #3266）。
+	job_id = usable_job_id(job_id)
 	# 不可编码的标识在 httpx 构造请求时才会失败，而 detail 会把该失败当作
 	# 「快速通道不可用」降级到浏览器通道；入口先按参数错误拒绝（Issue #2533）。
 	if reject_unencodable_params(ctx, "detail", security_id=security_id, job_id=job_id, lid=lid):
@@ -94,7 +97,7 @@ def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str) -> N
 		if not job_id.strip():
 			with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
 				cached_job_id = cache.get_job_id(security_id)
-			job_id = cached_job_id if isinstance(cached_job_id, str) and cached_job_id.strip() else ""
+			job_id = usable_job_id(cached_job_id) if isinstance(cached_job_id, str) else ""
 			# 缓存里的 job_id 可能是坏的历史值（surrogatepass 还原出的孤立代理项）：
 			# 它来自本地而不是用户输入，按未命中处理并继续用 security_id 走卡片
 			# 通道；显式 --job-id 仍由入口按参数错误拒绝（Issue #2549）。
