@@ -124,15 +124,35 @@ def _tighten_created_directory(path: Path) -> None:
 		chmod_best_effort(path, DIRECTORY_MODE)
 
 
+def _normalized_private_path(path: Path) -> Path:
+	"""折叠词法 ``..``；跨越符号链接时拒绝，避免悄悄改变落点（Issue #3356）。
+
+	``home/gone/..`` 里的 ``gone`` 尚不存在时，词法折叠与真实解析一致；若路径
+	经过符号链接再 ``..``，两者落点不同，此时不能凭词法猜用户意图。
+	"""
+	if not any(part == ".." for part in path.parts):
+		return path
+	lexical = Path(os.path.abspath(os.path.normpath(str(path))))
+	try:
+		safe = lexical.resolve(strict=False) == path.resolve(strict=False)
+	except (OSError, ValueError, RuntimeError):
+		safe = False
+	if not safe:
+		raise OSError(errno.EINVAL, "私有路径中的 .. 跨越符号链接，无法安全写入", str(path))
+	return lexical
+
+
 def _mkdir_private_tree(path: Path) -> None:
 	"""创建目录（含父链）并把本次新建的每一级收紧为 0700。
 
 	``Path.mkdir(parents=True, mode=...)`` 的 mode 只作用于最末一级：``pathlib``
 	递归创建父目录时不传 mode，中间层按默认 0777 与 umask 落盘（Issue #3213）。
-	调用方负责把 ``mkdir`` 的异常转换成各自的错误口径。
+	调用方负责把 ``mkdir`` 的异常转换成各自的错误口径；词法 ``..`` 先由
+	``_normalized_private_path`` 折叠，不能让已存在的祖先被当成新建目录收紧。
 	"""
-	created = _missing_directories(path)
-	path.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+	normalized = _normalized_private_path(path)
+	created = _missing_directories(normalized)
+	normalized.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
 	for directory in reversed(created):
 		_tighten_created_directory(directory)
 
@@ -244,6 +264,7 @@ def load_or_create_private_salt(auth_dir: Path) -> bytes:
 	窗口）；空文件、半截写入、目录 / FIFO / 悬空链接都按状态损坏失败，不再
 	静默派生密钥（Issue #1688、#1699、#2200）。
 	"""
+	auth_dir = _normalized_private_path(auth_dir)
 	try:
 		_mkdir_private_tree(auth_dir)
 	except ValueError as exc:
@@ -278,6 +299,7 @@ def write_private_bytes(path: Path, data: bytes) -> None:
 	``mkstemp`` 默认 0600 且同目录 ``os.replace`` 原子替换，避免半截文件与默认
 	umask 的 0644 权限。写入器负责检查目标类型，避免替换已有的特殊文件。
 	"""
+	path = _normalized_private_path(path)
 	refuse_non_regular_target(path)
 	# 先记下本次真正新建的目录，创建完逐层收紧；只动新建的目录，不碰调用方
 	# 已有的目录（Issue #2892 / #3213）。
