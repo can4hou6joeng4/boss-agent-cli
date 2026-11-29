@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.66] - 2026-11-29
+
 ### Fixed
 
 - `boss ai config` 在写任何密钥 / 配置前按本次更新后的有效 `ai_provider` 与 `ai_base_url` 完整预检：既有 provider 类型漂移时不再出现「报失败但新 key 已生效」，显式 `--provider` / `--base-url` 仍可修复漂移值（Issue #3376）。
