@@ -673,7 +673,7 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 			)
 			ctx.exit(1)
 			return
-		updates["ai_model"] = model
+		updates["ai_model"] = model.strip()
 	if base_url is not None and clear_base_url:
 		handle_error_output(
 			ctx, "ai-config",
@@ -719,17 +719,27 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 		updates["ai_temperature"] = temperature
 	if max_tokens is not None:
 		updates["ai_max_tokens"] = max_tokens
-	# 既有 base_url 的类型 / 语法漂移也会让写后回显 _strict_resolved_base_url 抛错，
-	# 那时密钥或配置已经落盘，调用方却收到失败信封并可能重试写密钥（Issue #3307）。
-	# 本次写入若不是用来修复 / 清除该值，就在任何写盘前先校验；回显仍保留为最后防线。
-	if base_url is None and not clear_base_url:
-		try:
-			existing_base_url = ai_text_setting(store.load_config(), "ai_base_url")
-			if existing_base_url:
-				normalize_base_url(existing_base_url)
-		except AIConfigValueError as exc:
-			_ai_config_invalid(ctx, exc)
-			return
+	# 写后回显 _strict_resolved_base_url 会解析 provider 与 base_url；任一项漂移
+	# 都会在密钥 / 配置已落盘后报失败，调用方可能据此重试写密钥（Issue #3307、
+	# #3376）。按「本次更新后的有效值」在任何写盘前完整预检一次；显式传入的
+	# --provider / --base-url 本身就是要修复的值，不按旧值拦截。
+	try:
+		existing_config = store.load_config()
+		# 必须用成员判断取有效值：``dict.get(key, default)`` 会先求值 default，
+		# 旧 provider 类型漂移时连修复命令都会被拒（Issue #3376）。
+		if "ai_provider" in updates:
+			effective_provider = updates["ai_provider"]
+		else:
+			effective_provider = ai_text_setting(existing_config, "ai_provider")
+		if "ai_base_url" in updates:
+			effective_base_url = updates["ai_base_url"]
+		else:
+			effective_base_url = ai_text_setting(existing_config, "ai_base_url")
+		effective_base_url = normalize_base_url(effective_base_url) if effective_base_url else None
+		provider_endpoint(effective_provider, effective_base_url)
+	except AIConfigValueError as exc:
+		_ai_config_invalid(ctx, exc)
+		return
 	# 先写密钥再写配置：反过来的话密钥写失败会留下「配置已改、密钥没变」的半截
 	# 更新，调用方按新配置继续用旧密钥（Issue #1967）。
 	if api_key is not None:
