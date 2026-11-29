@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.55 (2026-11-29): Platform error details can no longer override an unconfirmed-write verdict, and write failures with unknown outcomes always carry non-retryable verification guidance (Issues #3319, #3320).
+
 v3.9.54 (2026-11-29): Preserve the pre-write marker across wizard auto-retries so `--resume` cannot resend an unconfirmed write after timeout or stop; explicit platform rejections remain replayable (Issue #3315).
 
 v3.9.53 (2026-11-29): Validate stored AI endpoints before config writes, treat non-text AI responses as deterministic failures, and refuse corrupt local model registries; stop doctor live probes on invalid proxy settings, migrate the legacy config key, and accept directory symlinks (Issues #3307–#3312).
