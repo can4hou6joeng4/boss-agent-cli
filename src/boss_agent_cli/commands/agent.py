@@ -28,6 +28,7 @@ from boss_agent_cli.automation.storage import (
 	AutomationControlBusyDispatched,
 	AutomationRunBusy,
 	AutomationStateError,
+	AutomationStateErrorDispatched,
 	AutomationStore,
 )
 from boss_agent_cli.ai.service import AIServiceError
@@ -877,6 +878,24 @@ def _emit_run_busy(ctx: click.Context, command: str, exc: AutomationRunBusy) -> 
 	ctx.exit(1)
 
 
+def _emit_state_write_failed_after_dispatch(
+	ctx: click.Context, command: str, exc: AutomationStateErrorDispatched
+) -> NoReturn:
+	"""动作已派发后的状态写失败：平台可能已生效，先核对、不自动重发（Issue #3361）。
+
+	队列行通常保持 executing，重跑不会重发；但这里不能沿用 AUTOMATION_STATE_INVALID
+	的「删除 state.json 后重试」，否则会丢掉其它会话的去重与在途标记。
+	"""
+	handle_error_output(
+		ctx,
+		command,
+		code="LOCAL_STATE_WRITE_FAILED",
+		message=f"招聘自动化执行中断：平台动作可能已发出，但自动化状态保存失败（{exc.detail}）",
+		hints={"next_actions": [_hint_command(ctx, "agent stats")]},
+	)
+	ctx.exit(1)
+
+
 def _emit_state_error(ctx: click.Context, command: str, exc: AutomationStateError) -> NoReturn:
 	"""状态文件损坏时输出信封：自动化不能带着未知状态继续发送。"""
 	handle_error_output(
@@ -976,6 +995,8 @@ def _run_agent(
 			recovery_action=recovery_action,
 		)
 		ctx.exit(1)
+	except AutomationStateErrorDispatched as exc:
+		_emit_state_write_failed_after_dispatch(ctx, command, exc)
 	except AutomationStateError as exc:
 		_emit_state_error(ctx, command, exc)
 	except KeyboardInterrupt:

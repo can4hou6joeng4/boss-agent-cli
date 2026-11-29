@@ -21,6 +21,8 @@ from boss_agent_cli.automation.safety import SafetyGuard
 from boss_agent_cli.automation.storage import (
 	AutomationControlBusy,
 	AutomationControlBusyDispatched,
+	AutomationStateError,
+	AutomationStateErrorDispatched,
 	AutomationStore,
 )
 
@@ -65,6 +67,12 @@ def run_automation_cycle(
 			# 动作可能已经发出，不能按「没有生效」让操作者直接重试（Issue #1267）。
 			# `--resume` 在锁内、try 之外：它撞锁时确实什么都没做，保持原语义。
 			raise AutomationControlBusyDispatched(str(exc)) from exc
+		except AutomationStateError as exc:
+			if not dry_run and dispatched[0]:
+				# 派发后的状态写失败与状态文件读不出来是两种契约：平台动作可能
+				# 已生效，不能提示「删除 state.json 后重试」（Issue #3361）。
+				raise AutomationStateErrorDispatched(exc.path, exc.detail) from exc
+			raise
 
 
 def _run_cycle_locked(
