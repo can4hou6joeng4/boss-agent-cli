@@ -101,6 +101,16 @@ def strip_control(value: str) -> str:
 	return _CONTROL_CHARS.sub("", value)
 
 
+def _literal_text(value: Any) -> str:
+	"""按字面写进 Rich ``Text`` 的外部文本：清理代理项并剥离控制字符。
+
+	``Text`` 不解析 markup，``str()`` 的超大整数 / 深嵌套容器也已在
+	``safe_text`` 收口；这里与 ``escape_markup`` 共用同一份清洗内核，只是
+	不做 markup 转义——转义反斜杠会原样显示在字面渲染里（Issue #3337）。
+	"""
+	return strip_control(sanitize_surrogates(safe_text(value)))
+
+
 def _keep_backslashes(segment: str) -> str:
 	"""标签之外的文本：给每处「反斜杠 + ``[``」多补一个反斜杠，抵消 Rich 的还原。"""
 	return _BACKSLASHED_BRACKET.sub(lambda match: f"{match.group(1)}\\[", segment)
@@ -1143,9 +1153,11 @@ def _render_simple_list_vertical(
 	"""窄终端降级：逐条纵向渲染字段，业务字段不会被压成空格（Issue #3046）。
 
 	值按字面写入 ``Text``（不经 markup 解析），与表格单元格同样只做
-	``cell_text`` 归一；超宽值交给终端折行，不做截断。
+	``cell_text`` 归一；超宽值交给终端折行，不做截断。``Text`` 不解析 markup
+	也不剥离控制字符，外部标题 / 字段必须先过 ``_literal_text``，否则窄终端会
+	绕过表格路径的 ``escape_markup`` 清洗直接输出 ESC / OSC（Issue #3337）。
 	"""
-	console.print(Text(f"{title} ({len(items)})", style="bold"), soft_wrap=True)
+	console.print(Text(f"{_literal_text(title)} ({len(items)})", style="bold"), soft_wrap=True)
 	for index, item in enumerate(items, 1):
 		block = Text()
 		for position, (header, key, style) in enumerate(columns):
@@ -1153,7 +1165,7 @@ def _render_simple_list_vertical(
 				block.append("\n")
 			block.append(f"{index}. " if position == 0 else "   ", style="dim")
 			block.append(f"{header}: ", style="bold")
-			block.append(cell_text(item.get(key)), style=style or None)
+			block.append(_literal_text(cell_text(item.get(key))), style=style or None)
 		console.print(block, soft_wrap=True)
 
 

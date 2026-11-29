@@ -9,6 +9,7 @@
 - 单条 `greet` 对带严格 `request_sent=false` 证据的失败响应改报可重试的 `NETWORK_ERROR`，与已释放的本地预约和 `apply` / `batch-greet` 同口径，不再误报「结果未确认、勿直接重试」（Issue #3331）。
 - `favorites sync` 在批量刷新前把同展示身份的 BLOB 旧行归一为 TEXT，轮换的 `security_id` / `lid` 不再被静默跳过（Issue #3333）。
 - `shortlist annotate` 在写标签 / 备注前把同展示身份的 BLOB 旧行归一为 TEXT，旧库条目不再「看得到、改不了」（Issue #3335）。
+- 窄终端列表降级与表格路径同口径清洗外部文本：标题与单元格剥离 ESC / OSC 控制字符、清理孤立代理项，不再绕过 `escape_markup`（Issue #3337）。
 
 ## [3.9.57] - 2026-11-29
 
