@@ -7,6 +7,7 @@
 ### Fixed
 
 - MCP 映射层在启动 CLI 前拒绝条件必填缺失：`boss_config action=set` 缺 `value`、输出路径缺配套 `format` 不再生成注定失败的 argv（Issue #3326）。
+- 候选池加入时把同展示身份的 BLOB 主键旧行原地归一为 TEXT，避免一次 `shortlist add` 产生重复行；损坏行提示改用解码后的标识，收藏状态拒绝浮点 / 布尔漂移（Issue #3328）。
 
 ## [3.9.56] - 2026-11-29
 

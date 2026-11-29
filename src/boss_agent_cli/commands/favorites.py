@@ -52,9 +52,13 @@ def _text(value: Any) -> str:
 def _normalize_job_status(card: dict[str, Any]) -> str:
 	"""将 BOSS jobValidStatus 归一化为稳定的 Agent 输出值。"""
 	raw_status = card.get("jobValidStatus")
-	if not isinstance(raw_status, bool) and raw_status in (1, "1"):
+	if type(raw_status) is int and raw_status == 1:
 		return JOB_STATUS_ACTIVE
-	if not isinstance(raw_status, bool) and raw_status in (2, "2"):
+	if type(raw_status) is int and raw_status == 2:
+		return JOB_STATUS_INACTIVE
+	if type(raw_status) is str and raw_status == "1":
+		return JOB_STATUS_ACTIVE
+	if type(raw_status) is str and raw_status == "2":
 		return JOB_STATUS_INACTIVE
 	return JOB_STATUS_UNKNOWN
 
