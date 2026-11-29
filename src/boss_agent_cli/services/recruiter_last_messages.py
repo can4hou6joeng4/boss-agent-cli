@@ -38,17 +38,27 @@ def as_friend_int(value: Any) -> int | None:
 
 
 def friend_id_for(item: dict[str, Any], known_ids: set[int] | None = None) -> int | None:
-	for key in ("friendId", "friend_id", "uid", "gid"):
-		value = as_friend_int(item.get(key))
+	"""取消息归属的 friendId；`known_ids` 命中优先于未验证的顶层 ID。
+
+	顶层 ``friendId`` / ``uid`` 漂移成另一个候选人时不能覆盖 ``from`` / ``to``
+	里真正属于本次请求的 ID（Issue #3255）。没有任何 ID 命中 `known_ids` 时
+	保留旧的宽松回退，避免把格式不同的合法响应整批丢掉。
+	"""
+	candidates = [as_friend_int(item.get(key)) for key in ("friendId", "friend_id", "uid", "gid")]
+	from_to: list[int | None] = []
+	# userLastMsg 可能直接返回消息对象（from/to 两端 uid），取其中属于本次请求的那个候选人。
+	for side in ("from", "to"):
+		party = item.get(side)
+		uid = as_friend_int(party.get("uid")) if isinstance(party, dict) else None
+		if uid is not None:
+			from_to.append(uid)
+	if known_ids:
+		for value in (*from_to, *candidates):
+			if value is not None and value in known_ids:
+				return value
+	for value in (*candidates, *from_to):
 		if value is not None:
 			return value
-	# userLastMsg 可能直接返回消息对象（from/to 两端 uid），取其中属于本次请求的那个候选人。
-	if known_ids:
-		for side in ("from", "to"):
-			party = item.get(side)
-			uid = as_friend_int(party.get("uid")) if isinstance(party, dict) else None
-			if uid is not None and uid in known_ids:
-				return uid
 	return None
 
 
@@ -74,7 +84,8 @@ def message_items(data: Any) -> list[dict[str, Any]]:
 		if friend_id is None:
 			continue
 		if isinstance(value, dict):
-			items.append({"friendId": friend_id, **value})
+			# 键就是会话 ID：值里 friendId=null 不能覆盖它（Issue #3255）。
+			items.append({**value, "friendId": friend_id})
 		elif isinstance(value, str):
 			items.append({"friendId": friend_id, "lastMsg": value})
 	return items

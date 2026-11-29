@@ -64,6 +64,11 @@ def _message_cursor_id(value: Any) -> int | None:
 	return None
 
 
+#: 平台称还有更多消息但本页没有可用 mid：不能安全构造下一页游标，必须把
+#: 边界当成未知递给真人（Issue #3256）。
+_NO_CURSOR_OPERATOR_ACTION = "平台称还有更多消息，但本页没有可用的消息 mid，无法安全构造下一页命令；请手动翻页核对后重试"
+
+
 def _chat_history_pagination(data: Any) -> dict[str, Any]:
 	"""聊天历史用游标分页：复用三态 ``hasMore``，下一页游标取本页最旧的 ``mid``。
 
@@ -266,6 +271,8 @@ def recruiter_chatmsg_cmd(ctx: click.Context, friend_id: int, count: int, max_ms
 			))
 		elif pagination["has_more"] is None:
 			hints["operator_actions"] = [UNKNOWN_HAS_MORE_OPERATOR_ACTION]
+		elif pagination["has_more"] is True and pagination["next_max_msg_id"] is None:
+			hints["operator_actions"] = [_NO_CURSOR_OPERATOR_ACTION]
 		handle_output(
 			ctx, "recruiter-chatmsg", data,
 			render=lambda d: render_message_history(d, title="hr chatmsg", next_steps=hints["next_actions"]),

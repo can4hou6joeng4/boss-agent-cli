@@ -17,6 +17,7 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 
+from boss_agent_cli.commands.recruiter.chat import _NO_CURSOR_OPERATOR_ACTION
 from boss_agent_cli.display import error_contract_for_code
 from boss_agent_cli.main import cli
 from boss_agent_cli.services.pagination import UNKNOWN_HAS_MORE_OPERATOR_ACTION
@@ -106,6 +107,8 @@ def test_hr_chatmsg_pagination_evidence(payload, expected):
 		assert next_cursors == []
 	if has_more is None:
 		assert parsed["hints"]["operator_actions"] == [UNKNOWN_HAS_MORE_OPERATOR_ACTION]
+	elif has_more is True and next_max_msg_id is None:
+		assert parsed["hints"]["operator_actions"] == [_NO_CURSOR_OPERATOR_ACTION]
 	else:
 		assert "operator_actions" not in parsed["hints"]
 	platform.chat_history.assert_called_once_with(12345, count=20, max_msg_id=None)
