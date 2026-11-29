@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.61 (2026-11-29): error panel sanitizes platform error text before literal rendering so lone surrogates cannot abort the TTY error path (Issue #3349).
+
 v3.9.60 (2026-11-29): wizard fallback menu sanitizes lone surrogates so platform text cannot abort strict-UTF-8 terminals (Issue #3346).
 
 v3.9.59 (2026-11-29): wizard AI-assist and crawl summaries strip control characters before literal rendering; base token-refresh check accepts string business codes (Issues #1426, #3340, #3342).
