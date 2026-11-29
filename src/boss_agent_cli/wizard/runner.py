@@ -643,10 +643,12 @@ class WorkflowRunner:
 							raise
 						# 认证失败可能发生在写请求已经发出之后；没有显式「未发出」
 						# 证据时不能清标记自动重试，否则同一写请求会被派发两次
-						# （Issue #2913）。限流等平台明确拒绝仍按既有契约重放。
+						# （Issue #2913）。控制信号（超时 / 停止）同样没有这种证据，
+						# 只有平台明确拒绝（platform_rejected）才允许清标记后重放
+						# （Issue #3315）；#3020 的拒绝场景仍走原契约。
 						write_marker = (
 							self._persisted_write_marker(run_id, step_name)
-							if exc.code in _AUTH_FAILURE_CODES
+							if exc.code in _AUTH_FAILURE_CODES or not exc.platform_rejected
 							else None
 						)
 						if write_marker is not None:
