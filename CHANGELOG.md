@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.55] - 2026-11-29
+
 ### Fixed
 
 - 平台响应 details 不再覆盖 `ACTION_UNCONFIRMED` 的 `replay_safe=false`，显式调用方的精确判定保持原契约（Issue #3319）。
