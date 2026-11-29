@@ -2481,6 +2481,9 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 			"WORKFLOW_TIMEOUT",
 			outcome.error or "workflow 超过设定时限",
 			recoverable=True,
+			# 采集超时是终态：保留原 run 的断点与恢复命令，runner 不能自动重放
+			# 整个步骤（crawl_start 会另建 run_id），也不是确定性失败（Issue #3276）。
+			auto_retry=False,
 			recovery_action=resume_command,
 			details=_crawl_partial_details(data),
 		)

@@ -272,9 +272,13 @@ def recovery_message(
 	recovery_action: str | None = None,
 	*,
 	command_for: Callable[[str], str] | None = None,
+	prefer_recovery_action: bool = False,
 ) -> str | None:
 	localized = RECOVERY_LABELS.get(code)
 	action_text = _safe_text(recovery_action)
+	if action_text and prefer_recovery_action:
+		# 在途写被停止时，动作层的核对指引比按错误码查到的静态文案更具体。
+		return action_text
 	if localized and code in _DYNAMIC_RECOVERY_CODES and action_text:
 		# actions 层已给出带数据目录的完整指引，直接采用；静态文案的命令家族
 		# 可能与实际失败对象不同（Issue #1090）。
@@ -395,10 +399,13 @@ def render_error(
 	message: str | None = None,
 	recovery_action: str | None = None,
 	command_for: Callable[[str], str] | None = None,
+	prefer_recovery_action: bool = False,
 ) -> None:
 	message_text = display.escape_markup(error_message(code, message))
 	display.console.print(Panel(message_text, title="操作未完成", border_style="red"))
-	recovery = recovery_message(code, recovery_action, command_for=command_for)
+	recovery = recovery_message(
+		code, recovery_action, command_for=command_for, prefer_recovery_action=prefer_recovery_action
+	)
 	if recovery:
 		display.console.print(f"[bold]下一步：[/bold]{display.escape_markup(recovery)}")
 
@@ -619,15 +626,24 @@ def render_run(
 	的恢复命令带上本次运行的数据目录（Issue #1090）。
 	"""
 	status = _safe_text(run.get("status"))
-	if status == "failed":
-		raw_error = run.get("error")
-		error = _as_mapping(raw_error) or {}
+	raw_error = run.get("error")
+	error = _as_mapping(raw_error) or {}
+	# 在途写被 stop 命中时 run 状态是 stopped，但 error.replay_safe=False 说明
+	# 平台结果未确认；真人通道必须显示错误面板与核对指引（Issue #3277）。
+	unknown_write = status == "stopped" and error.get("replay_safe") is False
+	if status == "failed" or unknown_write:
 		raw_text = "" if raw_error is None or isinstance(raw_error, Mapping) else _safe_text(raw_error)
+		code = _safe_text(error.get("code")) or raw_text or "NETWORK_ERROR"
+		# 停止运行本身的代码会走静态「任务已停止」文案，覆盖写后未确认的
+		# 具体核对指引；这类停止按 ACTION_UNCONFIRMED 渲染动态 recovery_action。
+		if unknown_write:
+			code = "ACTION_UNCONFIRMED"
 		render_error(
-			code=_safe_text(error.get("code")) or raw_text or "NETWORK_ERROR",
+			code=code,
 			message=_safe_text(error.get("message")) or raw_text,
 			recovery_action=_safe_text(error.get("recovery_action")) or None,
 			command_for=command_for,
+			prefer_recovery_action=unknown_write,
 		)
 		return
 
