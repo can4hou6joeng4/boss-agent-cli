@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.65 (2026-11-29): undecodable cache rows no longer escalate to delete-the-database guidance, reservation queues on the shared budget are preserved, wizard shortlist reports corrupt rows and active searches honor shared pacing, and login errors check local IO before risk text (Issue #3367 / #3368 / #3370 / #3371 / #3373).
+
 v3.9.64 (2026-11-29): post-dispatch automation state-write failures are reported as local bookkeeping failures, and search/recommend securityId/lid no longer turn type drift into pseudo identities (Issue #3361 / #3363).
 
 v3.9.63 (2026-11-29): job-card string labels and blank lid fallback are normalized, private directory creation folds lexical paths safely, and locked macOS output targets are rejected before platform requests (Issue #3355 / #3356 / #3357).

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.65] - 2026-11-29
+
 ### Fixed
 
 - 缓存库单行 TEXT 存了非法 UTF-8 时不再升级成「整库损坏、备份后删库」：`job_desc` 删除该行按未命中处理，候选池 / 预设 / workflow / 简历关联列表把坏行计入 `corrupt` 或按 `CACHE_RECORD_INVALID` 上报，其余记录保持可见（Issue #3367）。
