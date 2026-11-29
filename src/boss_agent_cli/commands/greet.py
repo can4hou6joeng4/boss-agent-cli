@@ -243,6 +243,18 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 
 			if not platform.is_success(resp):
 				error_code, _ = platform.parse_error(resp)
+				if response_provably_unsent(resp):
+					# 浏览器在写出前中断：run_candidate_action 已按 retryable 释放
+					# 预约，信封必须与本地状态同口径——报可重试的 NETWORK_ERROR，
+					# 不能再升级成「勿直接重试」（Issue #3331，对齐 apply / #3105）。
+					handle_platform_error_output(
+						ctx,
+						"greet",
+						platform,
+						resp,
+						fallback_message="打招呼失败",
+					)
+					return
 				if error_code in ("ACTION_UNCONFIRMED", "NETWORK_ERROR"):
 					# 求职者侧结果未知：登记表的恢复文案是给招聘者的
 					# `boss hr chatmsg`，这里换成核对自己的会话（Issue #990）。
