@@ -17,6 +17,7 @@ from boss_agent_cli.ai.config import (
 	ai_int_setting,
 	ai_text_setting,
 	normalize_base_url,
+	validate_ai_settings,
 )
 from boss_agent_cli.ai.local_models import (
 	RUNTIME_BASE_URLS,
@@ -118,6 +119,23 @@ def local_status_cmd(ctx: click.Context) -> None:
 	"""查看本地模型配置与推荐清单。"""
 	store = AIConfigStore(ctx.obj["data_dir"])
 	config = store.load_config()
+	# status 是诊断入口：类型漂移时报 CONFIG_INVALID，而不是 configured=true
+	# 让调用方以为可以直接使用（Issue #3390）。
+	try:
+		validate_ai_settings(config)
+	except AIConfigValueError as exc:
+		recovery_command = _hint_command(ctx, exc.recovery_hint or "ai config")
+		handle_error_output(
+			ctx,
+			"ai.local.status",
+			code="CONFIG_INVALID",
+			message=str(exc),
+			recoverable=True,
+			recovery_action=f"{recovery_command} 修正后重试",
+			hints={"next_actions": [recovery_command]},
+		)
+		ctx.exit(1)
+		return
 	handle_output(
 		ctx,
 		"ai.local.status",

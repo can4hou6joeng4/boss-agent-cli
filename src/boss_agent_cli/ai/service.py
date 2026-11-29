@@ -99,6 +99,15 @@ def _mask_api_key(text: str, api_key: str) -> str:
 	return text
 
 
+def mask_secret_like(text: str) -> str:
+	"""遮掉文本里 sk- / ak- / rk- 形态的密钥片段（Issue #3391）。
+
+	服务端错误回显与「未知 provider」这类回显都要走同一份规则：`output` 的
+	文本脱敏只认 ``key=value`` / Bearer / URL userinfo，不认裸密钥。
+	"""
+	return _SECRET_LIKE.sub(lambda m: f"{m.group(1)}***" if m.group(1) else "***", text)
+
+
 def _error_detail(response: httpx.Response, api_key: str = "") -> str:
 	"""取 OpenAI 风格错误体里的说明，压成一行、遮掉疑似密钥并截断；取不到时返回空串。"""
 	try:
@@ -119,7 +128,7 @@ def _error_detail(response: httpx.Response, api_key: str = "") -> str:
 	if not isinstance(detail, str):
 		return ""
 	text = _mask_api_key(" ".join(detail.split()), api_key)
-	text = _SECRET_LIKE.sub(lambda m: f"{m.group(1)}***" if m.group(1) else "***", text)
+	text = mask_secret_like(text)
 	return text[:_ERROR_DETAIL_LIMIT]
 
 

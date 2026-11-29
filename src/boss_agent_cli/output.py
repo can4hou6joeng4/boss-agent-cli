@@ -210,9 +210,27 @@ def _redact_url_userinfo(match: re.Match[str]) -> str:
 	return f"{match.group('prefix')}{_REDACTED}@{host}"
 
 
+#: 没有冒号的 userinfo（`scheme://token@host`）：凭据当用户名、没有口令段，
+#: 上面的正则要求 `user:` 形态因此漏掉（Issue #3389）。主机仍走宽松校验，
+#: 避免把路径里的 `@` 误当 userinfo。
+_URL_TOKEN_USERINFO = re.compile(
+	r"(?P<prefix>[A-Za-z][A-Za-z0-9+.\-]*://)(?P<userinfo>[^\s:/@]+@[^\s]+)"
+)
+
+
+def _redact_token_userinfo(match: re.Match[str]) -> str:
+	userinfo = match.group("userinfo")
+	at = userinfo.rfind("@")
+	host = userinfo[at + 1:]
+	if at <= 0 or _LOOSE_HOST_AFTER_USERINFO.match(host) is None:
+		return match.group(0)
+	return f"{match.group('prefix')}{_REDACTED}@{host}"
+
+
 def redact_sensitive_text(message: str) -> str:
 	"""Redact credential-like values embedded in free-form text."""
 	redacted = _URL_USERINFO.sub(_redact_url_userinfo, message)
+	redacted = _URL_TOKEN_USERINFO.sub(_redact_token_userinfo, redacted)
 	for pattern in _SENSITIVE_TEXT_PATTERNS:
 		redacted = pattern.sub(r"\g<key>\g<quote>\g<sep>[REDACTED]", redacted)
 	return redacted
