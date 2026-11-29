@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.59] - 2026-11-29
+
 ### Fixed
 
 - 向导 `ai_assist` 结果面板把 AI 服务返回文本与简历名按字面渲染前先剥离 ESC / OSC 控制字符与孤立代理项，与 #3337 的渲染口径一致；`display._literal_text` 提升为公开 `display.literal_text`（Issue #3340）。
