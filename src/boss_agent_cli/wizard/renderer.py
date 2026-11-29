@@ -1149,8 +1149,13 @@ def _render_management_result(
 			return False
 		body = Text()
 		if resume:
-			body.append(f"简历 {resume}\n\n", style="dim")
-		clipped = result if len(result) <= 1200 else result[:1200] + "…"
+			body.append(display.literal_text(f"简历 {resume}\n\n"), style="dim")
+		# AI 服务商返回的文本是外部输入：`Text` 不解析 markup 也不剥离控制
+		# 字符，ESC / CSI / OSC 会原样打到终端（Issue #3340）。先清洗再按
+		# 可见长度截断——先截断会落在转义序列中间，留下半截参数。
+		clipped = display.literal_text(result)
+		if len(clipped) > 1200:
+			clipped = clipped[:1200] + "…"
 		body.append(clipped)
 		display.console.print(Panel(body, title="AI 辅助结果", border_style="cyan"))
 		return True
