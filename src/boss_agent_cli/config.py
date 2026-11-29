@@ -1,13 +1,12 @@
 import json
 import math
-import os
 import stat
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from boss_agent_cli.automation.config import AutomationConfig
-from boss_agent_cli.services.json_files import read_bytes_if_regular
+from boss_agent_cli.services.json_files import path_mode, read_bytes_if_regular
 
 #: 请求间隔默认值。来源：实测评测显示 15 秒间隔连续 3 次 search 会在第 3 次命中
 #: code 37（「您的环境存在异常」），90 秒间隔 3/3 通过
@@ -150,12 +149,11 @@ def validate_request_config(cfg: dict[str, Any]) -> None:
 			raise ValueError("request_budget_dir 必须是非空绝对路径或 null")
 		path = expand_budget_directory(directory)
 		# 已存在的路径必须是目录：指向普通文件时之后每条命令都会在启动期
-		# 失败，连恢复都要求用户先手工修文件（Issue #1822）。
+		# 失败，连恢复都要求用户先手工修文件（Issue #1822）。path_mode 跟随
+		# 指向目录的符号链接，只拒绝解析后仍是普通文件 / 特殊文件的路径（Issue #3312）。
 		try:
-			mode = os.lstat(path).st_mode
-		except FileNotFoundError:
-			mode = None
-		except (OSError, ValueError) as exc:
+			mode = path_mode(path)
+		except OSError as exc:
 			raise ValueError(f"request_budget_dir 的路径状态无法读取（{exc}）：{path}") from exc
 		if mode is not None and not stat.S_ISDIR(mode):
 			raise ValueError(f"request_budget_dir 指向的路径已存在但不是目录：{path}；请换成目录路径，或用 null 清空该设置")

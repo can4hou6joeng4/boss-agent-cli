@@ -141,11 +141,22 @@ def _live_probe_proxy_error_check(name: str, exc: ProxyConfigurationError) -> di
 	}
 
 
-def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[dict[str, Any]]) -> str | None:
+def _live_probe_proxy_skipped_check(name: str) -> dict[str, Any]:
+	"""代理配置错误和风控一样是终止条件：另一身份也不能再发请求。"""
+	return {
+		"name": name,
+		"status": "warn",
+		"detail": "代理配置无效，未继续发起在线只读探测",
+	}
+
+
+def _add_live_probe_checks(
+	ctx: click.Context, auth: AuthManager, checks: list[dict[str, Any]]
+) -> tuple[str | None, bool]:
 	"""Run explicit, low-frequency read probes only when requested.
 
-	返回命中的风控错误码。风控是硬边界：任一次探测命中后立即返回，不再向另一个
-	身份发请求，由调用方据此抑制后续在线探测建议。
+	返回 (命中的风控错误码, 代理配置是否阻断)。风控与确定性代理错误都是硬边界：
+	任一次探测命中后立即返回，不再向另一个身份发请求，由调用方据此抑制后继建议。
 	"""
 	identity: dict[str, Any] | None = None
 	try:
@@ -166,7 +177,7 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 				if code in RISK_ERROR_CONTRACTS:
 					checks.append(_live_probe_risk_check("candidate_live_user_info", code, ctx=ctx))
 					checks.append(_live_probe_skipped_check("recruiter_live_read", code))
-					return code
+					return code, False
 				checks.append(
 					{
 						"name": "candidate_live_user_info",
@@ -180,9 +191,11 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 		# 而且探测会继续请求招聘者接口——等于命中风控后再发一次请求。
 		checks.append(_live_probe_risk_check("candidate_live_user_info", exc.code, ctx=ctx))
 		checks.append(_live_probe_skipped_check("recruiter_live_read", exc.code))
-		return exc.code
+		return exc.code, False
 	except ProxyConfigurationError as exc:
 		checks.append(_live_probe_proxy_error_check("candidate_live_user_info", exc))
+		checks.append(_live_probe_proxy_skipped_check("recruiter_live_read"))
+		return None, True
 	except Exception as exc:
 		checks.append(
 			{
@@ -206,7 +219,7 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 				),
 			}
 		)
-		return None
+		return None, False
 
 	try:
 		with get_recruiter_platform_instance(ctx, auth) as recruiter:
@@ -223,7 +236,7 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 				code, message = recruiter.parse_error(result)
 				if code in RISK_ERROR_CONTRACTS:
 					checks.append(_live_probe_risk_check("recruiter_live_read", code, ctx=ctx))
-					return code
+					return code, False
 				checks.append(
 					{
 						"name": "recruiter_live_read",
@@ -234,9 +247,10 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 				)
 	except PlatformRiskError as exc:
 		checks.append(_live_probe_risk_check("recruiter_live_read", exc.code, ctx=ctx))
-		return exc.code
+		return exc.code, False
 	except ProxyConfigurationError as exc:
 		checks.append(_live_probe_proxy_error_check("recruiter_live_read", exc))
+		return None, True
 	except Exception as exc:
 		checks.append(
 			{
@@ -246,7 +260,7 @@ def _add_live_probe_checks(ctx: click.Context, auth: AuthManager, checks: list[d
 				"recovery_action": "确认当前账号具备招聘者身份；命中风控时停止自动化访问",
 			}
 		)
-	return None
+	return None, False
 
 
 def _user_info_payload(platform: Any, info: Any) -> dict[str, Any]:

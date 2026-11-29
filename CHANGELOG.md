@@ -9,6 +9,9 @@
 - `ai config` 对不涉及端点的写操作先校验既有 `ai_base_url`，类型 / 语法漂移时不再留下已落盘的密钥或配置却返回失败信封；`--clear-base-url` 修复路径不受影响（Issue #3307）。
 - AI 调用遇到非字符串正文时按确定性响应错误上报，不再建议检查网络或密钥；`finish_reason=length` 即使正文是数组也保留截断提示（Issue #3308）。
 - `ai local import` 的 strict 登记表读取拒绝非对象行和非字符串字段，不再静默丢行或把 `null` 强转成路径后覆盖原登记（Issue #3309）。
+- `doctor --live-probe` 命中确定性代理配置错误后立即停止：不再建议必然失败的 `status --live`，也不再向第二个身份发探测，真人指引改为先修代理（Issue #3310）。
+- `config set low_risk_mode` 给出 `operating_mode` 的迁移命令，不再只报通用「修正参数」（Issue #3311）。
+- `config set request_budget_dir` 跟随指向目录的符号链接，仍拒绝指向普通文件的路径（Issue #3312）。
 
 ## [3.9.52] - 2026-11-29
 
