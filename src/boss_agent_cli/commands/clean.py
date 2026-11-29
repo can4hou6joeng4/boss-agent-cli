@@ -146,20 +146,21 @@ def clean_cmd(
 			("导出文件", data_dir / "chat-export"),
 			("crawl 任务与导出", data_dir / "crawl"),
 		]
-		if not dry_run:
-			problems = _privacy_preflight(data_dir, privacy_targets)
-			if problems:
-				failed_targets = {item["target"] for item in problems}
-				_emit_privacy_failure(
-					ctx,
-					dry_run=dry_run,
-					results=[],
-					completed=[],
-					failed=problems,
-					remaining=[target for target, _ in privacy_targets if target not in failed_targets],
-					message=f"隐私清理预检失败：{problems[0]['target']}（{problems[0]['reason']}）",
-				)
-				return
+		# 预检是只读的，预览也必须执行：否则 dry-run 会把真实执行必然失败的
+		# 阻塞条件描述成可清理，Agent 照 next_actions 执行时才发现失败（Issue #3283）。
+		problems = _privacy_preflight(data_dir, privacy_targets)
+		if problems:
+			failed_targets = {item["target"] for item in problems}
+			_emit_privacy_failure(
+				ctx,
+				dry_run=dry_run,
+				results=[],
+				completed=[],
+				failed=problems,
+				remaining=[target for target, _ in privacy_targets if target not in failed_targets],
+				message=f"隐私清理预检失败：{problems[0]['target']}（{problems[0]['reason']}）",
+			)
+			return
 
 	try:
 		# 0) 本地风险锁：显式 opt-in，文件名及 target 标签沿用历史协议，不连浏览器。
@@ -894,8 +895,11 @@ def _clean_path(path: Path, *, dry_run: bool, root: Path | None = None) -> tuple
 			if not dry_run:
 				path.unlink()
 			return 0, 1, 0
-		# 悬空链接维持既有语义：没有可清理内容，保持原样。
-		return 0, 0, 0
+		# 悬空链接本身就是阻断来源（例如 status 会因它不是普通文件而失败）：
+		# 与 _clean_lock_path 同口径只删链接，不跟随也不触碰目标（Issue #3284）。
+		if not dry_run:
+			path.unlink()
+		return 0, 1, 0
 	size, count = _path_stats(path)
 	if not dry_run:
 		if stat.S_ISDIR(mode):

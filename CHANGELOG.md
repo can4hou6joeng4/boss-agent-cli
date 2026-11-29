@@ -15,6 +15,8 @@
 - `hr location` 在平台响应没有明确失败码（`null` / 布尔 / 空白串）时保留 pending 并按 `LOCATION_RESULT_UNKNOWN` 收尾，不再一边提示核对送达结果一边删掉防重发预约；明确业务失败码的释放口径不变（Issue #3279）。
 - `shortlist list` 在候选池只剩损坏行时，`next_actions` 改为先删除坏行，不再与真人指引里的「先删后加」互相矛盾（Issue #3280）。
 - `shortlist compare` 改用带损坏名单的读取入口：不可读行不再静默报空并建议 add，JSON 信封同样暴露 `corrupt` 与真人核对指引（Issue #3281）。
+- `clean --privacy --dry-run` 也执行只读预检：不可写目录等阻塞条件在预览阶段即暴露，不再让 Agent 拿着必然失败的真实清理命令执行（Issue #3283）。
+- `clean --privacy` 删除悬空登录态符号链接本身（dry-run 报告 1 项），不再留下让 `status` 持续报 `LOCAL_IO_ERROR` 的残留；链接目标不被跟随（Issue #3284）。
 
 ## [3.9.48] - 2026-11-29
 
