@@ -39,6 +39,7 @@ from boss_agent_cli.api.request_budget import (
 	retry_after_seconds,
 )
 from boss_agent_cli.api.zhipin_errors import (
+	classify_code_37,
 	normalize_risk_code,
 	platform_risk_page_response,
 	raise_platform_risk_response,
@@ -470,8 +471,16 @@ class _BaseHttpClient:
 		merge_response_cookies(self._get_client(), resp)
 
 	def _should_refresh_token_response(self, data: dict[str, Any]) -> bool:
-		"""决定该响应是否应触发 token 刷新重试；子类按平台语义覆写。"""
-		return data.get("code") == self._CODE_STOKEN_EXPIRED
+		"""决定该响应是否应触发 token 刷新重试；子类按平台语义覆写。
+
+		与两个子类同口径：业务码在响应里可能是字符串 ``"37"``，只比较整数
+		会漏刷新；``37`` 也可能是风控而非过期，按 ``classify_code_37``
+		只认 token 过期（Issue #1426 / #2218）。
+		"""
+		return (
+			normalize_risk_code(data.get("code")) == self._CODE_STOKEN_EXPIRED
+			and classify_code_37(data) == "token_expired"
+		)
 
 	@contextmanager
 	def _request_window(self, kind: str = "api") -> Iterator[None]:
