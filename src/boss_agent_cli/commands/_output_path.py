@@ -24,6 +24,7 @@ _PROBLEM_CONTRACTS: dict[OutputPathProblem, tuple[str, str]] = {
 	OutputPathProblem.NOT_REGULAR: ("INVALID_PARAM", "换一个普通文件路径后重试"),
 	OutputPathProblem.PARENT_NOT_DIR: ("LOCAL_IO_ERROR", "换一个父目录存在且可写的路径后重试"),
 	OutputPathProblem.NOT_WRITABLE: ("LOCAL_IO_ERROR", "换一个父目录可写的路径后重试"),
+	OutputPathProblem.TARGET_IMMUTABLE: ("LOCAL_IO_ERROR", "先解除目标文件的锁定（macOS 的不可变旗标）或换一个可写的文件名后重试"),
 	OutputPathProblem.UNEXPANDABLE_USER: ("INVALID_PARAM", "改用绝对路径或 ~/ 开头的当前用户路径"),
 	OutputPathProblem.FILENAME_NOT_UTF8: ("INVALID_PARAM", "改用合法 UTF-8 的文件名后重试"),
 	OutputPathProblem.TRAILING_SEPARATOR: ("INVALID_PARAM", "在 --output 里给出完整文件名（去掉结尾的目录分隔符）"),
@@ -59,6 +60,8 @@ def validate_output_path_or_emit(ctx: Any, command: str, raw: str | os.PathLike[
 		message = f"{command} 的 -o / --output 的文件名或路径超出文件系统上限，无法创建: {str(target)!r}"
 	elif problem is OutputPathProblem.NOT_WRITABLE:
 		message = f"{command} 的 -o / --output 的父目录不可写，无法创建输出文件: {str(target)!r}"
+	elif problem is OutputPathProblem.TARGET_IMMUTABLE:
+		message = f"{command} 的 -o / --output 的目标文件被锁定（不可变旗标），无法替换: {str(target)!r}"
 	else:
 		message = f"{command} 的 -o / --output 无法创建父目录，某级父路径不是目录: {str(target)!r}"
 

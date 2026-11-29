@@ -22,6 +22,7 @@ class OutputPathProblem(Enum):
 	NOT_REGULAR = "not_regular"
 	PARENT_NOT_DIR = "parent_not_dir"
 	NOT_WRITABLE = "not_writable"
+	TARGET_IMMUTABLE = "target_immutable"
 	UNEXPANDABLE_USER = "unexpandable_user"
 	FILENAME_NOT_UTF8 = "filename_not_utf8"
 	TRAILING_SEPARATOR = "trailing_separator"
@@ -32,6 +33,28 @@ class OutputPathProblem(Enum):
 #: Linux 允许任意字节，所以只在 darwin 上做这项预检（Issue #2458）。模块级
 #: 常量让测试可以 monkeypatch 两个分支。
 _FS_REQUIRES_UTF8_NAMES = sys.platform == "darwin"
+
+#: macOS 的 UF_IMMUTABLE（0x2，Finder「已锁定」）/ UF_APPEND（0x4）：文件仍是
+#: 普通文件且父目录可写，但 ``os.replace`` 会抛 EPERM。非 darwin 平台不检查
+#: （Issue #3357）。常量放在模块级，测试可 monkeypatch 以模拟旗标；这里写数值
+#: 而不是 ``getattr(stat, ...)`` 的字符串名，避免被错误码字面量扫描误判。
+_IMMUTABLE_TARGET_FLAGS = (0x2 | 0x4) if sys.platform == "darwin" else 0
+
+
+def _lstat_flags(path: Path) -> int:
+	"""读取目标自身的 macOS 文件旗标；缺失或不支持时按 0（无旗标）处理。"""
+	if not _IMMUTABLE_TARGET_FLAGS:
+		return 0
+	try:
+		return getattr(path.lstat(), "st_flags", 0) & _IMMUTABLE_TARGET_FLAGS
+	except (FileNotFoundError, NotADirectoryError):
+		return 0
+	except ValueError as exc:
+		raise OSError(errno.EINVAL, f"无法读取文件旗标：{exc}", str(path)) from exc
+	except OSError as exc:
+		if exc.filename is None:
+			exc.filename = str(path)
+		raise
 
 
 def _utf8_representable(path: Path) -> bool:
@@ -177,7 +200,8 @@ def inspect_output_path(path: str | os.PathLike[str]) -> tuple[Path, OutputPathP
 	发现问题；仍需交给 ``prepare_output_path`` 建父目录。最近的已存在祖先目录
 	不可写时同样算问题：不这样检查，合法的只读路径会先消耗一次平台请求、更新
 	当日快照，才在真正写文件时抛 ``PermissionError``（Issue #2197）。macOS 上
-	文件名必须是合法 UTF-8，预检同样提前拒绝（Issue #2458）。
+	文件名必须是合法 UTF-8，预检同样提前拒绝（Issue #2458）；被锁定的目标文件
+	虽然父目录可写，``os.replace`` 仍会失败，也在这一步拒绝（Issue #3357）。
 
 	保持纯函数（不依赖 click / display），出信封由命令层负责。
 	"""
@@ -224,6 +248,10 @@ def inspect_output_path(path: str | os.PathLike[str]) -> tuple[Path, OutputPathP
 		return target, OutputPathProblem.IS_DIRECTORY
 	if target_mode is not None and not stat.S_ISREG(target_mode):
 		return target, OutputPathProblem.NOT_REGULAR
+	# 只读权限位不影响 os.replace，但 macOS 的不可变 / 追加旗标会让替换直接
+	# 失败；必须在命令发平台请求、写快照之前暴露（Issue #3357）。
+	if _lstat_flags(target):
+		return target, OutputPathProblem.TARGET_IMMUTABLE
 	# 缺失的父目录可以创建，但创建链上任意一级被文件或悬空符号链接占用都不行。
 	ancestor: Path | None = None
 	for parent in target.parents:
