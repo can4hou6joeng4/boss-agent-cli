@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.56] - 2026-11-29
+
 ### Fixed
 
 - `detail` / `show` 的浏览器卡片兜底改用卡片稳定 `job_id` 查询招呼态，不再用会轮换的 `security_id` 把已招呼职位显示为未招呼（Issue #3323）。
