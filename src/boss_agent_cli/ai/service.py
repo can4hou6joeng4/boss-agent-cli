@@ -60,6 +60,10 @@ def recovery_action_for(exc: AIServiceError, default: str, *, config_command: st
 		return f"检查 API Key 是否有效、是否有该模型的权限：{config_command} --api-key <key>"
 	if status in (400, 404, 422):
 		return f"按错误信息核对模型名与请求参数：{config_command} --model <model>"
+	if status == 402:
+		# 欠费是确定性的账户状态，不是网络抖动：给充值 / 换 provider 指引，
+		# 且调用方按 recoverable=False 处理，不提示原样重试（Issue #3378）。
+		return "AI 账户额度不足：充值或切换 provider 后重试"
 	if status == 429:
 		return "已被限流或额度不足，稍后重试或检查账户额度"
 	if status is not None and status >= 500:
@@ -73,6 +77,7 @@ _PROXY_ENV_HINT = "HTTPS_PROXY / HTTP_PROXY / ALL_PROXY"
 
 def _request_params(model: str) -> tuple[str, bool]:
 	"""按模型名决定输出上限用哪个参数名，以及是否发送 temperature。"""
+	model = model.strip()
 	bare = model.rsplit("/", 1)[-1]
 	reasoning = bool(_OPENAI_REASONING_MODEL.match(bare))
 	token_param = "max_completion_tokens" if reasoning and "/" not in model else "max_tokens"
@@ -125,7 +130,16 @@ def _embedded_status(body: Any) -> int | None:
 		return None
 	for key in ("code", "status"):
 		value = error.get(key)
-		if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
+		if isinstance(value, bool):
+			continue
+		if isinstance(value, str):
+			# 部分 OpenAI 兼容服务把状态码写成字符串（"402" / " 429 "）；
+			# 只接受三位数字，超长字符串不转 int（Issue #3378）。
+			text = value.strip()
+			if not text.isdigit() or len(text) > 3:
+				continue
+			value = int(text)
+		if isinstance(value, int) and 400 <= value <= 599:
 			return value
 	return None
 
@@ -144,7 +158,9 @@ class AIService:
 		# Normalize base_url: strip trailing slash
 		self.base_url = base_url.rstrip("/")
 		self.api_key = api_key
-		self.model = model
+		# 模型名首尾空白不是合法模型名：原样发送会被服务商拒绝，且会让
+		# _request_params 走错参数分支（Issue #3379）。
+		self.model = model.strip()
 		self.temperature = temperature
 		self.max_tokens = max_tokens
 
@@ -189,6 +205,9 @@ class AIService:
 			raise AIServiceError(
 				f"API 请求失败: HTTP {status}" + (f"（{detail}）" if detail else ""),
 				status_code=status,
+				# 402 欠费是确定性失败：原样重试不会成功，不能给可重试信号
+				# （Issue #3378）。
+				recoverable=status != 402,
 			) from exc
 		except httpx.RequestError as exc:
 			# 与状态错误分支同口径脱敏：异常文本里出现密钥时不原样带进信封（Issue #2254）。

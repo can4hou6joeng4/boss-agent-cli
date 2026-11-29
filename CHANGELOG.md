@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `boss ai config` 在写任何密钥 / 配置前按本次更新后的有效 `ai_provider` 与 `ai_base_url` 完整预检：既有 provider 类型漂移时不再出现「报失败但新 key 已生效」，显式 `--provider` / `--base-url` 仍可修复漂移值（Issue #3376）。
+- 缺少 `scheme://` 的 base_url 错误回显同样剥离 `user:token@host`，凭据不再进入错误信封与终端（Issue #3377）。
+- AI 服务 HTTP 402（额度不足）按不可恢复的确定性失败上报，恢复指引指向充值或切换 provider；HTTP 200 错误体里的字符串状态码也参与归因（Issue #3378）。
+- `ai config --model` 与 `AIService` 统一 strip 模型名首尾空白，推理 / Kimi 模型不再因为空白走错参数分支（Issue #3379）。
+
 ## [3.9.65] - 2026-11-29
 
 ### Fixed
