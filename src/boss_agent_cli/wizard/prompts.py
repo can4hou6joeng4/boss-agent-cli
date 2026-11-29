@@ -124,15 +124,16 @@ def _format_menu_description(description: str, *, limit: int = 40) -> str:
 
 
 def _menu_text(value: Any) -> str:
-	"""菜单里的单行文本：剥离终端控制字符并把换行 / 制表符折成空格（Issue #2252）。
+	"""菜单里的单行文本：按外部值清洗并把换行 / 制表符折成空格（Issue #2252 / #3346）。
 
 	选项标题来自平台（职位名、公司名、最近一条消息）。编号回退菜单用
-	``click.echo`` 直接写 stderr，不经 Rich：ESC 序列会原样到达终端，换行还能
-	伪造出额外的菜单行。两种菜单驱动都从 ``_augment_menu_options`` 取选项，
+	``click.echo`` 直接写 stderr，不经 Rich，也没有 ``_SanitizingConsole``
+	兜底：控制字符与孤立代理项都会原样到达终端，后者在严格 UTF-8 下抛
+	``UnicodeEncodeError``。两种菜单驱动都从 ``_augment_menu_options`` 取选项，
 	在那里统一清洗。
 	"""
 	# 只替换换行 / 制表符：标签里的连续空格是对齐用的，不能折叠。
-	return display.strip_control(str(value)).replace("\n", " ").replace("\t", " ")
+	return display.literal_text(value).replace("\n", " ").replace("\t", " ")
 
 
 def _sanitized_option(item: MenuOption) -> MenuOption:
