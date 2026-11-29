@@ -48,12 +48,16 @@ def _browser_kernel_status() -> tuple[str, str]:
 		evaluate_patchright_chromium,
 		installed_browser_dirs,
 		patchright_chromium_revision,
+		patchright_chromium_revision_info,
 	)
 
 	try:
+		revision = patchright_chromium_revision()
+		override_host = patchright_chromium_revision_info()[1]
 		return evaluate_patchright_chromium(
-			patchright_chromium_revision(),
+			revision,
 			installed_browser_dirs(),
+			override_host=override_host,
 		)
 	except Exception as exc:  # 预检本身不该阻断登录，退化成 warn
 		return "warn", f"无法确认浏览器内核状态：{exc}"

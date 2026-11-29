@@ -11,6 +11,7 @@ import click
 import httpx
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
+from boss_agent_cli.api.browser_source import CHANNEL_CDP, resolve_policy
 from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL
 from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions
 from boss_agent_cli.api.request_budget import risk_lock_status as lock_status
@@ -32,6 +33,7 @@ from boss_agent_cli.services.browser_runtime import (
 	evaluate_patchright_chromium,
 	installed_browser_dirs,
 	patchright_chromium_revision,
+	patchright_chromium_revision_info,
 	patchright_importable,
 	patchright_install_command,
 	unreadable_browser_cache_dirs,
@@ -73,6 +75,10 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 	data_dir = ctx.obj["data_dir"]
 	platform_name = ctx.obj.get("platform", "zhipin")
 	config = auth_config_for_platform(platform_name)
+	# 自检必须按当前来源策略报告能力：httpx-only 不启用任何浏览器通道，
+	# 不能因为 localhost 恰好有 CDP 就提示用户去登录（Issue #3258）。
+	source_policy = resolve_policy(ctx.obj.get("browser_source"))
+	cdp_enabled = source_policy.allows(CHANNEL_CDP)
 	auth = AuthManager(data_dir, platform=platform_name)
 	cdp_url = ctx.obj.get("cdp_url")
 
@@ -131,8 +137,12 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 
 	chromium_candidates = installed_browser_dirs()
 	unreadable_caches = unreadable_browser_cache_dirs()
+	# 保留 patchright_chromium_revision 作为既有测试 / 调用方的补丁点；覆盖键
+	# 单独读取，避免 special 构建被误判为缺失（Issue #3257）。
+	chromium_revision = patchright_chromium_revision()
+	chromium_override_host = patchright_chromium_revision_info()[1]
 	chromium_status, chromium_detail = evaluate_patchright_chromium(
-		patchright_chromium_revision(), chromium_candidates
+		chromium_revision, chromium_candidates, override_host=chromium_override_host
 	)
 	if unreadable_caches and chromium_status != "ok":
 		# 缓存根存在但读不出来（权限等）：不是「未安装」，重装解决不了问题，
@@ -272,30 +282,38 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 			)
 
 	# 4) CDP availability
-	try:
-		ws_url = probe_cdp(cdp_url)
-		# 诊断不能把真值但不可用的探测结果标成 ok；类型漂移一律按不可用处理
-		# （Issue #2869）。probe_cdp 自身已校验 ws(s) 地址，这里兜住外部打桩。
-		if ws_url is not None and (not isinstance(ws_url, str) or not ws_url.strip()):
-			ws_url = None
-		cdp_detail = ws_url or f"CDP 不可用（目标: {cdp_url or DEFAULT_CDP_URL}）"
-		if ws_url:
-			try:
-				resp = httpx.get(f"{cdp_url or DEFAULT_CDP_URL}/json/version", timeout=3)
-				meta = resp.json()
-				browser_name = meta.get("Browser") or "unknown-browser"
-				user_agent = meta.get("User-Agent") or "unknown-ua"
-				cdp_detail = f"{browser_name} | {user_agent} | {ws_url}"
-			except Exception:
-				pass
+	if not cdp_enabled:
 		add_check(
 			"cdp",
-			"ok" if ws_url else "warn",
-			cdp_detail,
-			"如需复用用户 Chrome，请以远程调试模式启动浏览器",
+			"ok",
+			f"browser-source={source_policy.name} 不启用 CDP 通道，未执行探测；httpx 只读能力不受影响",
+			"如需浏览器通道，改用 --browser-source auto 后重新诊断",
 		)
-	except Exception as e:
-		add_check("cdp", "error", f"CDP 探测失败: {e}", "检查浏览器和调试端口配置")
+	else:
+		try:
+			ws_url = probe_cdp(cdp_url)
+			# 诊断不能把真值但不可用的探测结果标成 ok；类型漂移一律按不可用处理
+			# （Issue #2869）。probe_cdp 自身已校验 ws(s) 地址，这里兜住外部打桩。
+			if ws_url is not None and (not isinstance(ws_url, str) or not ws_url.strip()):
+				ws_url = None
+			cdp_detail = ws_url or f"CDP 不可用（目标: {cdp_url or DEFAULT_CDP_URL}）"
+			if ws_url:
+				try:
+					resp = httpx.get(f"{cdp_url or DEFAULT_CDP_URL}/json/version", timeout=3)
+					meta = resp.json()
+					browser_name = meta.get("Browser") or "unknown-browser"
+					user_agent = meta.get("User-Agent") or "unknown-ua"
+					cdp_detail = f"{browser_name} | {user_agent} | {ws_url}"
+				except Exception:
+					pass
+			add_check(
+				"cdp",
+				"ok" if ws_url else "warn",
+				cdp_detail,
+				"如需复用用户 Chrome，请以远程调试模式启动浏览器",
+			)
+		except Exception as e:
+			add_check("cdp", "error", f"CDP 探测失败: {e}", "检查浏览器和调试端口配置")
 
 	# 4.5) BOSS 本地风险锁（沿用历史字段，只读本地文件）
 	risk_lock = lock_status(Path(data_dir)) if platform_name == "zhipin" else {"locked": False}
@@ -318,8 +336,14 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 			add_check("network", "warn", f"访问 {config.site_host} 失败: {e}", "检查网络、代理或风控拦截")
 
 	# 5.5) Browser channel risk assessment
-	cdp_ok = any(item["name"] == "cdp" and item["status"] == "ok" for item in checks)
-	if cdp_ok:
+	cdp_ok = cdp_enabled and any(item["name"] == "cdp" and item["status"] == "ok" for item in checks)
+	if not cdp_enabled:
+		add_check(
+			"browser_channel",
+			"ok",
+			f"当前来源 {source_policy.name} 不启用浏览器通道；doctor 不把 CDP 报告为可用能力",
+		)
+	elif cdp_ok:
 		add_check(
 			"browser_channel",
 			"ok",
@@ -402,24 +426,33 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 	next_actions = []
 	operator_actions = []
 	login_command = _doctor_command(ctx, "login")
+	can_login = bool(source_policy.channels) or source_policy.use_stored_credentials
 	if not has_token:
-		if not risk_locked:
-			next_actions.append(login_command)
-		operator_actions.append(f"尚未建立登录态；执行 {login_command}，按提示在官方页面完成登录")
+		if can_login:
+			if not risk_locked:
+				next_actions.append(login_command)
+			operator_actions.append(f"尚未建立登录态；执行 {login_command}，按提示在官方页面完成登录")
+		else:
+			operator_actions.append(
+				f"当前来源 {source_policy.name} 不启用浏览器登录；如需扫码登录改用 --browser-source auto"
+			)
 	else:
 		auth_quality = next((item for item in checks if item["name"] == "auth_token_quality"), None)
 		if auth_quality and auth_quality["status"] == "error":
-			operator_actions.append(
-				f"本地登录态损坏；确认需要重建后，先执行 {_doctor_command(ctx, 'logout')}，再执行 {login_command}"
+			rebuild_hint = (
+				f"先执行 {_doctor_command(ctx, 'logout')}，改用 --browser-source auto 后再执行 {login_command} 重建登录态"
+				if not can_login
+				else f"先执行 {_doctor_command(ctx, 'logout')}，再执行 {login_command}"
 			)
+			operator_actions.append(f"本地登录态损坏；确认需要重建后，{rebuild_hint}")
 		elif live_probe_risk is None and not risk_locked:
 			next_actions.append(_doctor_command(ctx, "status", "--live"))
 			operator_actions.append("可选择执行一次 status --live，只读验证当前登录态；不是诊断时自动发起的请求")
-			if auth_quality and auth_quality["status"] == "warn":
+			if auth_quality and auth_quality["status"] == "warn" and can_login:
 				operator_actions.append(
 					f"缺少 {config.secondary_token_label}；若状态异常，先在官方页面确认，再决定是否执行 {login_command} 重建登录态"
 				)
-	if not cdp_ok and live_probe_risk is None and not risk_locked:
+	if cdp_enabled and not cdp_ok and live_probe_risk is None and not risk_locked:
 		next_actions.append(_doctor_command(ctx, "doctor", cdp_url=cdp_url or DEFAULT_CDP_URL))
 		operator_actions.append("如需 CDP，请先确认目标浏览器及调试端口已就绪，再重新诊断；不要反复重试")
 	if live_probe_risk is not None:
