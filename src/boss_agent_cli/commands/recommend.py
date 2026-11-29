@@ -96,19 +96,24 @@ def recommend_cmd(ctx: click.Context, page: int, with_score: bool) -> None:
 				_hint_command(ctx, "greet <security_id> <job_id>"),
 			],
 		}
+		tty_hint_next = ""
 		if has_more is True and page_can_advance(pagination):
 			# 翻页命令必须保留本次的 --with-score：只写 --page 时下一页的
 			# match_score 全部消失，Agent 会以为排序依据变了。
 			next_page = f"recommend --page {current_page + 1}"
 			if with_score:
 				next_page += " --with-score"
-			hints["next_actions"].append(_hint_command(ctx, next_page))
+			next_command = _hint_command(ctx, next_page)
+			hints["next_actions"].append(next_command)
+			# TTY 与信封必须是同一条翻页命令（Issue #3267）。
+			tty_hint_next = f"more: {next_command}"
 		elif has_more is None:
 			hints["operator_actions"] = ["平台未提供可靠的下一页标记，不能仅凭本页数量判断是否还有结果"]
 		handle_output(
 			ctx, "recommend", items,
 			render=lambda data: render_job_table(
-				data, "recommend", page=current_page, show_command=show_command_for_ctx(ctx, index_saved=saved),
+				data, "recommend", page=current_page, hint_next=tty_hint_next,
+				show_command=show_command_for_ctx(ctx, index_saved=saved),
 			),
 			pagination=pagination, hints=hints,
 		)
