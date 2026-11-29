@@ -322,12 +322,12 @@ def test_plain_stopped_with_stop_wording_never_offers_resume(message):
 	assert "resume" not in exc_info.value.recovery_action
 
 
-def test_plain_stopped_with_unrelated_error_keeps_resume():
-	"""非 stop 的普通中断仍是可重试的 NETWORK_ERROR，恢复命令保持 resume。"""
+def test_plain_stopped_with_unrelated_error_is_still_terminal():
+	"""错误文案不含 stop token 也不改变 stopped 的终态语义（Issue #3303）。"""
 	with pytest.raises(WorkflowActionError) as exc_info:
 		_crawl_outcome_result(_outcome("stopped", "listener timeout"))
 
 	error = exc_info.value
-	assert error.code == "NETWORK_ERROR"
-	assert error.recoverable is True
-	assert shlex.split(error.recovery_action) == ["boss", "crawl", "resume", "run-1"]
+	assert error.code == "WORKFLOW_STOPPED"
+	assert error.recoverable is False
+	assert shlex.split(error.recovery_action) == ["boss", "crawl", "status", "run-1"]

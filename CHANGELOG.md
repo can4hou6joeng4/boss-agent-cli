@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 采集 outcome 的 `status="stopped"` 不再依赖错误文案判定，runner 不会自动重试并撤销用户的 stop；恢复指引改为只读 `crawl status`（Issue #3303）。
+- 向导 TTY 与恢复层共用结果未知判定：步骤错误 `ACTION_UNCONFIRMED` 即使缺 `replay_safe` 也渲染核对面板，不再显示成功结果（Issue #3304）。
+
 ## [3.9.51] - 2026-11-29
 
 ### Fixed
