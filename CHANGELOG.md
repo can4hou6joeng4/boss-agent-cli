@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.51] - 2026-11-29
+
 ### Fixed
 
 - `hr reply` 对写后结果未知的异常按 `ACTION_UNCONFIRMED` 收尾，不再报可重试的 `NETWORK_ERROR`；确定未发出的异常仍走既有契约（Issue #3292）。

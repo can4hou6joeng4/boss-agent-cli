@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.51 (2026-11-29): Clear the local risk lock before privacy preflight and preserve partial-clean progress, delete shortlist rows with BLOB identifiers, point `preset list` at removal when only corrupt rows remain, and warn about login-state removal in privacy dry runs (Issues #3297, #3298, #3299, #3300).
+
 v3.9.50 (2026-11-29): Normalize chat-summary contact and message uids with one helper, stop ghost added/removed rows when legacy snapshots mix with uid records, keep undelivered-but-possible recruiter resume exchanges out of the retry path, and release `hr greet` claims on explicit platform rejection (Issues #3287, #3288, #3289, #3290).
 
 v3.9.49 (2026-11-29): Post-release narrow audits are closed out: batch greeting no longer retries or releases a claim on `INTERNAL_ERROR`; AI results reject boolean scores, config recovery keeps `--data-dir`, and `--clear-base-url` is no longer blocked by a bad stored value; wizard crawl timeouts keep their checkpoint and in-flight writes stopped for operator verification render guidance in the TTY; `hr location` keeps its claim when the platform gives no explicit failure code; shortlist hints stay consistent when the pool contains corrupt rows; `clean --dry-run` runs the read-only preflight and dangling login-state symlinks are removed (Issues #3272, #3273, #3274, #3275, #3276, #3277, #3279, #3280, #3281, #3283, #3284).
