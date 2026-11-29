@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.52 (2026-11-29): Treat crawler `stopped` outcomes as terminal so the runner cannot clear a user's stop, and render verification guidance in the wizard TTY even when an `ACTION_UNCONFIRMED` step lacks `replay_safe` (Issues #3303, #3304).
+
 v3.9.51 (2026-11-29): Clear the local risk lock before privacy preflight and preserve partial-clean progress, delete shortlist rows with BLOB identifiers, point `preset list` at removal when only corrupt rows remain, and warn about login-state removal in privacy dry runs (Issues #3297, #3298, #3299, #3300).
 
 v3.9.50 (2026-11-29): Normalize chat-summary contact and message uids with one helper, stop ghost added/removed rows when legacy snapshots mix with uid records, keep undelivered-but-possible recruiter resume exchanges out of the retry path, and release `hr greet` claims on explicit platform rejection (Issues #3287, #3288, #3289, #3290).
