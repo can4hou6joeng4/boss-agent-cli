@@ -95,14 +95,17 @@ def _hint_command(ctx: click.Context, command: str) -> str:
 
 def _ai_config_invalid(ctx: click.Context, exc: AIConfigValueError) -> None:
 	"""配置项类型漂移统一按 CONFIG_INVALID 上报并给修复命令。"""
+	recovery_hint = exc.recovery_hint or "ai config"
+	recovery_command = _hint_command(ctx, recovery_hint)
 	handle_error_output(
 		ctx,
 		"ai-config",
 		code="CONFIG_INVALID",
 		message=str(exc),
 		recoverable=True,
-		recovery_action=f"{exc.recovery_hint or 'ai config'} 修正后重试",
-		hints={"next_actions": [_hint_command(ctx, exc.recovery_hint or "ai config")]},
+		# recovery_action 与 next_actions 必须指向同一个数据目录（Issue #3274）。
+		recovery_action=f"{recovery_command} 修正后重试",
+		hints={"next_actions": [recovery_command]},
 	)
 	ctx.exit(1)
 
@@ -421,13 +424,20 @@ def _call_ai(ctx: click.Context, svc: AIService, prompt: str, expected_types: di
 	return cast("dict[str, Any]", parsed)
 
 
+def _ai_value_matches_type(value: Any, want: type) -> bool:
+	"""AI 结果的严格类型判定：`bool` 不是 `int` 分数（Issue #3273）。"""
+	if want is int and isinstance(value, bool):
+		return False
+	return isinstance(value, want)
+
+
 def _validate_present_ai_result(ctx: click.Context, result: dict[str, Any], expected: dict[str, type]) -> bool:
 	"""校验模型已给出的字段类型，缺失字段留给各命令自行补缺省（Issue #2865）。"""
 	for key, want in expected.items():
 		if key not in result:
 			continue
 		value = result[key]
-		if isinstance(value, want):
+		if _ai_value_matches_type(value, want):
 			continue
 		handle_error_output(
 			ctx, "ai",
@@ -452,7 +462,7 @@ def _fill_and_validate_ai_result(ctx: click.Context, result: dict[str, Any], def
 	for key, default in defaults.items():
 		result.setdefault(key, default)
 		value = result[key]
-		if isinstance(value, type(default)):
+		if _ai_value_matches_type(value, type(default)):
 			continue
 		handle_error_output(
 			ctx, "ai",
@@ -619,14 +629,15 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 	# None：写进配置后每条 AI 命令都只会回「AI 服务未配置」，用户看不出是 provider
 	# 名的问题，而配置和 api_key 已经落盘。写入前先拒绝，并列出登记表里的取值。
 	if provider is not None:
-		try:
-			stored_base_url = ai_text_setting(store.load_config(), "ai_base_url")
-		except AIConfigValueError as exc:
-			_ai_config_invalid(ctx, exc)
-			return
-		# --clear-base-url 与 --provider 同时给出时，按清除后的状态判断端点能否解析：
-		# 否则 `--provider custom --clear-base-url` 会拿即将被清掉的旧地址通过检查。
-		effective_base_url = base_url if base_url is not None else (None if clear_base_url else stored_base_url)
+		# --clear-base-url 表示旧端点即将被丢弃：坏类型的旧值不能再阻塞修复
+		# 命令（Issue #3275）。只在没有显式新地址、也没有清除动作时才读取它。
+		effective_base_url = base_url
+		if effective_base_url is None and not clear_base_url:
+			try:
+				effective_base_url = ai_text_setting(store.load_config(), "ai_base_url")
+			except AIConfigValueError as exc:
+				_ai_config_invalid(ctx, exc)
+				return
 		if provider_endpoint(provider, effective_base_url) is None:
 			if provider == "custom":
 				message = "provider 'custom' 需要同时传 --base-url（自建 OpenAI 兼容端点）"

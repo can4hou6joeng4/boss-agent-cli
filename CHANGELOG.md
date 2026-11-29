@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `batch-greet` 改用与单次 `greet` 相同的响应分类：`INTERNAL_ERROR` 与 `UNKNOWN` / `NETWORK_ERROR` / `ACTION_UNCONFIRMED` 同口径按结果未知停批，不再重试同一写请求或释放预约（Issue #3272）。
+- AI 结果类型校验拒绝把布尔值当整数分数：`match_score` / `match_score_before` / `match_score_after` 为 `true` / `false` 时按 `AI_PARSE_ERROR` 回报，不再以 `ok:true` 回显布尔分数（Issue #3273）。
+- AI 配置错误的 `recovery_action` 与 `hints.next_actions` 同源：自定义 `--data-dir` 下的修复命令不再丢掉数据目录参数（Issue #3274）。
+- `ai config --provider <name> --clear-base-url` 不再读取待清除的坏类型旧端点，清除路径可正常落盘（Issue #3275）。
+- 向导采集超时是终态：`crawl_start` / `crawl_resume` 的 `WORKFLOW_TIMEOUT` 不再被 runner 自动重试并另建 run_id，保留原断点与恢复命令；runner 等待重试期间自身的超时语义不变（Issue #3276）。
+- 向导在途写被 stop 命中后，TTY 改为渲染错误面板和「先核对平台记录、不要重试」指引，不再把 `replay_safe=false` 的停止运行显示成「操作成功 / 已完成」（Issue #3277）。
+
 ## [3.9.48] - 2026-11-29
 
 ### Fixed

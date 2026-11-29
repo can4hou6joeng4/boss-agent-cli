@@ -561,51 +561,25 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 									# 这是明确失败而不是结果未知（Issue #3105）。按普通失败
 									# 重试一次，最终进 failed，不停批。
 									error_msg = error_code
-								elif error_code == "ACTION_UNCONFIRMED":
-									# 请求已发出、结果未知（`__cli_error_details__.replay_safe=false`）：
-									# 重试等于在不知道是否已送达时再发一次招呼。立即停批，
-									# 把阻止重放的详情原样带回（Issue #984）。
+								elif classify_platform_response(platform, resp) == "unknown":
+									# 请求已发出/结果未知：INTERNAL_ERROR、UNKNOWN、
+									# NETWORK_ERROR 与 ACTION_UNCONFIRMED 都不能重试。
+									# 以前只有后三者停批，INTERNAL_ERROR 会重试同一写请求
+									# 并释放预约，可能在平台侧重复打招呼（Issue #3272）。
 									unconfirmed = {
 										**item.to_dict(),
 										"status": "unconfirmed",
 										"error": error_code,
-										"details": cli_error_details(resp),
+										"details": {
+											"outcome_unknown": True,
+											"replay_safe": False,
+											**cli_error_details(resp),
+										},
 									}
 									results.append(unconfirmed)
 									stopped_reason = error_code
 									logger.warning(
 										f"招呼结果未确认，停止批量打招呼: {item.title} @ {item.company}"
-									)
-									break
-								elif error_code == "NETWORK_ERROR":
-									# HTTP 5xx / 超时文案无法证明招呼没发出去：sleep 后
-									# 重发就是在不确定时重复写操作，保留预约并停批
-									# （Issue #2316，与 UNKNOWN 分支同口径）。
-									unconfirmed = {
-										**item.to_dict(),
-										"status": "unconfirmed",
-										"error": error_code,
-										"details": {"outcome_unknown": True, "replay_safe": False, **cli_error_details(resp)},
-									}
-									results.append(unconfirmed)
-									stopped_reason = error_code
-									logger.warning(
-										f"招呼结果未确认（网络错误响应），停止批量打招呼: {item.title} @ {item.company}"
-									)
-									break
-								elif error_code == "UNKNOWN":
-									# 未识别的响应同样无法证明招呼没发出去：sleep 后重发就是
-									# 在不确定的情况下重复写操作（Issue #990）。
-									unconfirmed = {
-										**item.to_dict(),
-										"status": "unconfirmed",
-										"error": error_code,
-										"details": {"outcome_unknown": True, "replay_safe": False, **cli_error_details(resp)},
-									}
-									results.append(unconfirmed)
-									stopped_reason = "UNKNOWN"
-									logger.warning(
-										f"招呼结果未确认（平台响应未识别），停止批量打招呼: {item.title} @ {item.company}"
 									)
 									break
 								elif error_code in {"RATE_LIMITED", "GREET_LIMIT"}:
