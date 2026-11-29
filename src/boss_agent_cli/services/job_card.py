@@ -41,6 +41,18 @@ def text_items(data: Any, key: str) -> list[str]:
 	return [text for item in field_list(data, key) if (text := _text_item(item))]
 
 
+def stable_job_id(card: Any, fallback: str = "") -> str:
+	"""返回与 job 卡片输出一致的稳定职位 ID，供招呼记录查询复用。
+
+	``security_id`` 每次请求都会轮换；详情 / 展示通道拿到卡片后，必须用
+	``encryptJobId`` 查询招呼态，才能与输出里的 ``job_id`` 保持同一身份
+	（Issue #3323）。卡片缺少可用 ID 时才回退到调用方已有的 ID。
+	"""
+	if not isinstance(card, dict):
+		return usable_job_id(fallback)
+	return usable_job_id(card.get("encryptJobId")) or usable_job_id(fallback)
+
+
 def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool, lid: str = "") -> dict[str, Any]:
 	"""把 job_card 响应映射为统一职位字段 dict（show / detail 浏览器兜底通道共用）。"""
 	if not isinstance(card, dict):
@@ -50,7 +62,7 @@ def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool
 		card = {}
 	raw_job_type = card.get("jobType")
 	return {
-		"job_id": usable_job_id(card.get("encryptJobId")),
+		"job_id": stable_job_id(card),
 		"title": field_text(card, "jobName"),
 		"company": field_text(card, "brandName"),
 		"salary": field_text(card, "salaryDesc"),

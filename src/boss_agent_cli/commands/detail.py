@@ -22,7 +22,7 @@ from boss_agent_cli.display import (
 	render_job_detail,
 )
 from boss_agent_cli.platforms import Platform
-from boss_agent_cli.services.job_card import build_job_from_card, scalar_or_none, text_items
+from boss_agent_cli.services.job_card import build_job_from_card, scalar_or_none, stable_job_id, text_items
 from boss_agent_cli.services.text_files import is_utf8_encodable
 
 DetailError = tuple[str, str, dict[str, Any] | None]
@@ -252,7 +252,9 @@ def _detail_via_browser(
 	if not card:
 		return None, None
 
+	# 卡片里的 encryptJobId 才是结果里的稳定身份；security_id 会轮换，无 job_id
+	# 时按它查招呼态会把已招呼职位误报成未招呼（Issue #3323）。
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
-		greeted = cache.is_greeted(security_id, job_id=job_id, account=account)
+		greeted = cache.is_greeted(security_id, job_id=stable_job_id(card, job_id), account=account)
 
 	return build_job_from_card(card, security_id=security_id, greeted=greeted, lid=lid), None
