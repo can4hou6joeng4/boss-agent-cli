@@ -288,8 +288,15 @@ def test_uncertain_or_rejected_send_cannot_be_automatically_retried(greeting_arg
 	assert body["error"]["details"]["sent"] is None
 	assert "不要自动重发" in body["error"]["recovery_action"]
 	second = CliRunner().invoke(cli, greeting_args + ["--yes"])
-	assert json.loads(second.output)["error"]["code"] == "GREET_RESULT_UNKNOWN"
-	greeting_platform.start_chat.assert_called_once()
+	second_code = json.loads(second.output)["error"]["code"]
+	if failure == {"code": 9}:
+		# 平台明确限流证明本次没有发出：预约可释放，下一次显式调用能重新派发。
+		assert second_code == "RATE_LIMITED"
+		assert greeting_platform.start_chat.call_count == 2
+	else:
+		# 读超时 / 风控响应仍保留 pending，下一次调用被结果未知守卫拦住。
+		assert second_code == "GREET_RESULT_UNKNOWN"
+		assert greeting_platform.start_chat.call_count == 1
 	greeting_platform.friend_list.assert_not_called()
 
 

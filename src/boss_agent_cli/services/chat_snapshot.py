@@ -152,6 +152,15 @@ def save_snapshot_and_diff(
 			"new_unread": [],
 		}
 	prev_friends, baseline_complete = previous
+	# 旧基线没有 uid、只能用轮换的 security_id 做身份，而当前记录已经有 uid 时，
+	# 两侧没有可靠映射：不能把同一个人同时报成新增与消失（Issue #3288）。
+	# 两侧都是旧格式时仍沿用 security_id 回退兼容，不破坏历史数据。
+	if (
+		baseline_complete
+		and any("uid" not in item for item in prev_friends)
+		and any("uid" in item for item in merged)
+	):
+		baseline_complete = False
 
 	# 用稳定标识（uid 优先）做 key 对比；当前和基线记录显式写了 uid 却为空时
 	# 都不回退轮换令牌，否则同一联系人在基线里会多出一个无法被当前记录匹配的
@@ -164,8 +173,8 @@ def save_snapshot_and_diff(
 	# 变化，同一份数据在不同进程会得到不同的 added / removed / new_unread
 	# 行序，JSON 信封与 Markdown「已消失」表跟着抖动（Issue #3200）。
 	added = [curr_map[key] for key in curr_map if key not in prev_map] if baseline_complete else []
-	# 不完整的采集只能证明“看到了谁”，不能证明“谁消失了”。
-	removed = [prev_map[key] for key in prev_map if key not in curr_map] if current_complete else []
+	# 不完整的采集只能证明“看到了谁”，不能证明“谁消失了”；基线身份不可靠时同理。
+	removed = [prev_map[key] for key in prev_map if key not in curr_map] if current_complete and baseline_complete else []
 
 	# 新增未读：检测任何未读增量（curr_map 顺序 = 快照 / 页内顺序）
 	new_unread = [

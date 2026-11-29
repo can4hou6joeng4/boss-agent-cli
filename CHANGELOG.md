@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `chat-summary` 的联系人 gid 与消息 `from.uid` 都按 `stable_uid` 归一：仅首尾空白不同的 uid 不再把对方最新消息误判成我方发言，`stage` / `pending_action` / `risk_flags` 与无空白形态一致（Issue #3287）。
+- 缺少 `uid` 键、只能回退轮换 `security_id` 的旧快照不再被当作完整基线：同一联系人不会被同时报成新增与消失（Issue #3288）。
+- `hr resume --exchange` 对读超时等无法证明未发出的写异常按 `ACTION_UNCONFIRMED` 收尾，不再报 `NETWORK_ERROR` 并提示自动重试；确定未发出的异常仍走既有可重试契约（Issue #3289）。
+- `hr greet` 收到平台明确拒绝时释放 pending；释放失败则给出精确的 `clean --pending-recruiter-greet` 指引，不再把确定失败锁成永久「结果未知」。风险与未知结果响应保持原硬边界（Issue #3290）。
+
 ## [3.9.49] - 2026-11-29
 
 ### Fixed
