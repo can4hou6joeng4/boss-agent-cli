@@ -1464,6 +1464,18 @@ def _stable_job_id(value: Any) -> str:
 	return ""
 
 
+def _join_field_texts(value: Any) -> str:
+	"""把标签 / 福利列表拼成展示文本。
+
+	列表元素与其余展示字段同走 ``safe_text``：超过十进制转换上限的整数按缺失
+	跳过，不能让一个坏元素把整个采集页打成永久可恢复的 ``stopped``（Issue
+	#3262）。非列表沿用原有标量 / 容器文本口径。
+	"""
+	if isinstance(value, list):
+		return "、".join(text for text in (safe_text(item) for item in value) if text)
+	return safe_text(value or "")
+
+
 def _normalize_job(raw: dict[str, Any], query: str, page_no: int, rank: int) -> tuple[str, dict[str, Any]]:
 	# 不能把对象等异常值变成稳定身份，否则不同职位可能共用去重键（Issue #2574）。
 	job_id = _stable_job_id(raw.get("encryptJobId"))
@@ -1495,8 +1507,8 @@ def _normalize_job(raw: dict[str, Any], query: str, page_no: int, rank: int) -> 
 		"industry": field_text(raw, "brandIndustry"),
 		"education": field_text(raw, "jobDegree"),
 		"experience": field_text(raw, "jobExperience"),
-		"labels": "、".join(str(item) for item in labels) if isinstance(labels, list) else str(labels or ""),
-		"benefits": "、".join(str(item) for item in benefits) if isinstance(benefits, list) else str(benefits or ""),
+		"labels": _join_field_texts(labels),
+		"benefits": _join_field_texts(benefits),
 		"post_description": "",
 		"address": "",
 		"boss_name": field_text(raw, "bossName"),
