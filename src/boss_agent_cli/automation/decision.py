@@ -341,9 +341,10 @@ def _extract_years(text: str) -> float | None:
 _INTERVIEW_DAY = r"(?:今天|明天|后天|周[一二三四五六日]|星期[一二三四五六日天])"
 _INTERVIEW_PERIOD = r"(?:上午|下午|晚上|中午)?"
 # H:MM / H：MM / H点MM / H点M / H点半 / H点一刻 / H点三刻
+# 「点分」同样要求完整数字边界：3点100 不能截成 3:10（Issue #3261）。
 _INTERVIEW_MINUTES = (
 	r"(?:(?P<colon>[：:])(?P<colon_minutes>\d{2})(?!\d)"
-	r"|点(?:(?P<ban>半)|(?P<quarter>[一三])刻|(?P<point_minutes>\d{1,2})分?)?)"
+	r"|点(?:(?P<ban>半)|(?P<quarter>[一三])刻|(?P<point_minutes>\d{1,2})(?!\d)分?|(?=$|\D)))"
 )
 _INTERVIEW_TIME = re.compile(
 	r"(?P<prefix>" + _INTERVIEW_DAY + r"\s*" + _INTERVIEW_PERIOD + r"\s*\d{1,2})" + _INTERVIEW_MINUTES
