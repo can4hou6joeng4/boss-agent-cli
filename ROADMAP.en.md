@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.59 (2026-11-29): wizard AI-assist and crawl summaries strip control characters before literal rendering; base token-refresh check accepts string business codes (Issues #1426, #3340, #3342).
+
 v3.9.58 (2026-11-29): single greet reports a retryable network error for provably-unsent responses; favorites sync and shortlist annotate normalize legacy BLOB keys; narrow-terminal list fallback strips external control characters (Issues #3331, #3333, #3335, #3337).
 
 v3.9.57 (2026-11-29): MCP conditionally-required arguments are rejected before spawning the CLI; legacy BLOB shortlist keys are normalized to TEXT, corrupt-row hints are directly actionable, and favorite status rejects float and boolean drift (Issues #3326, #3328).
