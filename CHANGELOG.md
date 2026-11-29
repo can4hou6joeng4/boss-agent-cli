@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 招聘自动化在动作派发后的本地状态写失败现在按 `LOCAL_STATE_WRITE_FAILED` 上报：提示先核对官方页面、不要自动重发，不再误报成可删除 `state.json` 重试的状态损坏（Issue #3361）。
+
 ## [3.9.63] - 2026-11-29
 
 ### Fixed

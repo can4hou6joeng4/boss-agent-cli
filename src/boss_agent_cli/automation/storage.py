@@ -32,6 +32,14 @@ class AutomationStateError(ValueError):
 		self.detail = detail
 
 
+class AutomationStateErrorDispatched(AutomationStateError):
+	"""动作已派发后状态写失败：平台结果可能已生效，不能按状态损坏处理（Issue #3361）。
+
+	队列行通常仍是 ``executing``，重新运行不会重发；但恢复指引必须先让操作者
+	核对官方页面，而不是删除 state.json 后直接重试。
+	"""
+
+
 class AutomationControlBusy(RuntimeError):
 	"""automation 控制锁被其他进程占用：本次控制更新没有生效，可稍后重试。"""
 
