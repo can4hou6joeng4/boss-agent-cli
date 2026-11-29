@@ -2385,6 +2385,12 @@ class CacheStore:
 					continue
 				if job_id in existing_by_job_id:
 					old_security_id, old_source = existing_by_job_id[job_id]
+					if old_source == source:
+						# 去重表按解码后的值认出了旧版本写入的 BLOB 主键，但下面
+						# TEXT 参数的 UPDATE 匹配不到 BLOB 存储值：刷新会被静默
+						# 跳过，轮换后的 security_id / lid 永远停在旧值（Issue #3333）。
+						# 先按同展示身份归一为 TEXT，保留标签 / 备注 / created_at。
+						self._normalize_shortlist_identity(old_security_id, job_id)
 					if old_source == source and old_security_id != security_id:
 						cursor = self._conn.execute(
 							# 原兼容刷新保留；动态上下文必须来自同一条输入，缺 lid 时不能拼上旧 lid。

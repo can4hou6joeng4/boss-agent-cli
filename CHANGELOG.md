@@ -7,6 +7,7 @@
 ### Fixed
 
 - 单条 `greet` 对带严格 `request_sent=false` 证据的失败响应改报可重试的 `NETWORK_ERROR`，与已释放的本地预约和 `apply` / `batch-greet` 同口径，不再误报「结果未确认、勿直接重试」（Issue #3331）。
+- `favorites sync` 在批量刷新前把同展示身份的 BLOB 旧行归一为 TEXT，轮换的 `security_id` / `lid` 不再被静默跳过（Issue #3333）。
 
 ## [3.9.57] - 2026-11-29
 
