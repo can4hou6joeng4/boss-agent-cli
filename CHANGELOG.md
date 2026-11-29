@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.58] - 2026-11-29
+
 ### Fixed
 
 - 单条 `greet` 对带严格 `request_sent=false` 证据的失败响应改报可重试的 `NETWORK_ERROR`，与已释放的本地预约和 `apply` / `batch-greet` 同口径，不再误报「结果未确认、勿直接重试」（Issue #3331）。
