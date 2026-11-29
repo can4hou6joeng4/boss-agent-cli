@@ -342,6 +342,14 @@ _LOCAL_WATCH_INTERRUPT_RECOVERY = (
 _LOCAL_CRAWL_IMPORT_INTERRUPT_RECOVERY = (
 	"候选池导入已中断；本机条目可能已部分写入。先运行 boss_shortlist_list 核对，再决定是否重试；不产生平台写入"
 )
+#: agent stop 只写本地 stop 闩锁，review approve/reject 只改本机复核队列与
+#: pending-actions；同样没有平台现场可核对（Issue #3386）。
+_LOCAL_AGENT_STOP_INTERRUPT_RECOVERY = (
+	"停止请求已写入本机闩锁；不产生平台写入。先运行 boss_agent_stats 核对停止状态，再决定是否重试"
+)
+_LOCAL_AGENT_REVIEW_INTERRUPT_RECOVERY = (
+	"复核状态已中断；本机复核队列可能已更新。先运行 boss_agent_review 或 boss_agent_pending 核对，再决定是否重试；不产生平台写入"
+)
 #: chat / export / digest / stats 带本地输出参数时只写本机文件：通用写文案里的
 #: 平台现场同样不存在，chat 还可能已经更新了快照，重试会让 diff 相对新快照计算
 #: （Issue #3381）。
@@ -361,6 +369,13 @@ def _write_interrupt_recovery(args: tuple[str, ...]) -> str:
 		return _LOCAL_WATCH_INTERRUPT_RECOVERY
 	if args[:2] == ("crawl", "shortlist"):
 		return _LOCAL_CRAWL_IMPORT_INTERRUPT_RECOVERY
+	if args[:2] == ("hr", "download-resume"):
+		# 只做平台读取 + 本地落盘，与 resume export 同形。
+		return _LOCAL_RESUME_EXPORT_INTERRUPT_RECOVERY
+	if args[:2] == ("agent", "stop"):
+		return _LOCAL_AGENT_STOP_INTERRUPT_RECOVERY
+	if args[:3] in {("agent", "review", "approve"), ("agent", "review", "reject")}:
+		return _LOCAL_AGENT_REVIEW_INTERRUPT_RECOVERY
 	if args and args[0] in {"chat", "export", "digest", "stats"}:
 		# chat 的 --export 不带 -o 时也会写默认导出目录（见 _tool_may_write）。
 		has_local_target = (

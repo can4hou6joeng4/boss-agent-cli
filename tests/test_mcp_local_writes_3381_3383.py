@@ -1,4 +1,4 @@
-"""Issue #3381 / #3382：本地输出与本地写工具的中断语义、恢复文案。"""
+"""Issue #3381 / #3382 / #3386：本地输出与本地写工具的中断语义、恢复文案。"""
 
 from __future__ import annotations
 
@@ -70,6 +70,10 @@ def test_interrupted_chat_export_without_output_path_uses_local_text():
 		(("watch", "add", "w", "q"), "boss_watch_list"),
 		(("watch", "remove", "w"), "boss_watch_list"),
 		(("crawl", "shortlist", "run-1", "--all"), "boss_shortlist_list"),
+		(("hr", "download-resume", "f1", "--message-id", "m1", "--output", "resume.pdf"), "输出目录"),
+		(("agent", "stop", "--reason", "manual-stop"), "boss_agent_stats"),
+		(("agent", "review", "approve", "rid"), "boss_agent_review"),
+		(("agent", "review", "reject", "rid", "--reason", "human-rejected"), "boss_agent_review"),
 	],
 )
 def test_local_write_tools_use_local_recovery_text(args, expected_hint):
