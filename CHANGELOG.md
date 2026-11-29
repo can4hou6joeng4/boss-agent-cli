@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.49] - 2026-11-29
+
 ### Fixed
 
 - `batch-greet` 改用与单次 `greet` 相同的响应分类：`INTERNAL_ERROR` 与 `UNKNOWN` / `NETWORK_ERROR` / `ACTION_UNCONFIRMED` 同口径按结果未知停批，不再重试同一写请求或释放预约（Issue #3272）。
