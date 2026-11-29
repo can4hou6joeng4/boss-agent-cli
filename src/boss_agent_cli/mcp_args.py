@@ -236,6 +236,10 @@ def _literal_positionals(args: list[str], *, start: int = 1, count: int = 1) -> 
 
 def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 	"""根据 tool name 和参数构建 CLI 参数列表。"""
+	# 显式 null 与缺键等价（Issue #1108）：``call_tool`` 在映射前统一剥离，
+	# 兼容导出的直接调用方没有这层保证，``str(None)`` 会拼出字面量 "None"
+	# （Issue #3383）。在这里归一，所有分支共享同一口径。
+	arguments = {key: value for key, value in arguments.items() if value is not None}
 	name = tool_name.replace("boss_", "")
 
 	if name == "schema":

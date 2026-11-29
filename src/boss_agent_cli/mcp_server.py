@@ -38,7 +38,12 @@ from boss_agent_cli.display import RISK_ERROR_CONTRACTS
 from boss_agent_cli.mcp_args import _build_args
 from boss_agent_cli.mcp_tools import TOOLS
 from boss_agent_cli.output import envelope_error, json_safe_value, serialization_failure_envelope
-from boss_agent_cli.schema.tool_policy import READ_ONLY_TOOL_NAMES as _READ_ONLY_TOOL_NAMES
+from boss_agent_cli.schema.tool_policy import (
+	READ_ONLY_TOOL_NAMES as _READ_ONLY_TOOL_NAMES,
+)
+from boss_agent_cli.schema.tool_policy import (
+	LOCAL_OUTPUT_ARGUMENT_KEYS as _LOCAL_OUTPUT_ARGUMENT_KEYS,
+)
 from boss_agent_cli.schema.tool_policy import static_read_only
 from boss_agent_cli.services.contact_lookup import MAX_FRIEND_LOOKUP_PAGES
 from boss_agent_cli.services.friend_list_pages import MAX_FRIEND_LIST_PAGES
@@ -322,11 +327,49 @@ _LOCAL_RESUME_EDIT_INTERRUPT_RECOVERY = (
 _LOCAL_CONFIG_INTERRUPT_RECOVERY = (
 	"配置写入已中断；本地配置可能已部分更新。先运行 boss_config list 核对当前值，再决定是否重试；不产生平台写入"
 )
+#: 候选池 / 预设 / watch / crawl 导入只写本地 SQLite，没有平台写入也没有
+#: checkpoint：按通用写文案把 Agent 引向「平台实际结果」等于让它核对不存在的
+#: 现场（Issue #3382，与 #2975 同族）。
+_LOCAL_SHORTLIST_INTERRUPT_RECOVERY = (
+	"候选池写入已中断；本机条目可能已写入。先运行 boss_shortlist_list 核对，再决定是否重试；不产生平台写入"
+)
+_LOCAL_PRESET_INTERRUPT_RECOVERY = (
+	"预设写入已中断；本机预设可能已写入。先运行 boss_preset_list 核对，再决定是否重试；不产生平台写入"
+)
+_LOCAL_WATCH_INTERRUPT_RECOVERY = (
+	"watch 写入已中断；本机 watch 可能已写入。先运行 boss_watch_list 核对，再决定是否重试；不产生平台写入"
+)
+_LOCAL_CRAWL_IMPORT_INTERRUPT_RECOVERY = (
+	"候选池导入已中断；本机条目可能已部分写入。先运行 boss_shortlist_list 核对，再决定是否重试；不产生平台写入"
+)
+#: chat / export / digest / stats 带本地输出参数时只写本机文件：通用写文案里的
+#: 平台现场同样不存在，chat 还可能已经更新了快照，重试会让 diff 相对新快照计算
+#: （Issue #3381）。
+_LOCAL_OUTPUT_INTERRUPT_RECOVERY = (
+	"本地导出已中断；目标文件或聊天快照可能已写入。先核对输出文件与快照，再决定是否重试；不产生平台写入"
+)
 
 
 def _write_interrupt_recovery(args: tuple[str, ...]) -> str:
 	if args and args[0] == "config":
 		return _LOCAL_CONFIG_INTERRUPT_RECOVERY
+	if args[:2] in {("shortlist", "add"), ("shortlist", "annotate"), ("shortlist", "remove")}:
+		return _LOCAL_SHORTLIST_INTERRUPT_RECOVERY
+	if args[:2] in {("preset", "add"), ("preset", "remove")}:
+		return _LOCAL_PRESET_INTERRUPT_RECOVERY
+	if args[:2] in {("watch", "add"), ("watch", "remove")}:
+		return _LOCAL_WATCH_INTERRUPT_RECOVERY
+	if args[:2] == ("crawl", "shortlist"):
+		return _LOCAL_CRAWL_IMPORT_INTERRUPT_RECOVERY
+	if args and args[0] in {"chat", "export", "digest", "stats"}:
+		# chat 的 --export 不带 -o 时也会写默认导出目录（见 _tool_may_write）。
+		has_local_target = (
+			(args[0] == "chat" and _option_value(args, "--export") is not None)
+			or _option_value(args, "-o") is not None
+			or _option_value(args, "--output") is not None
+		)
+		if has_local_target:
+			return _LOCAL_OUTPUT_INTERRUPT_RECOVERY
 	if args[:2] == ("resume", "init"):
 		return _LOCAL_RESUME_INIT_INTERRUPT_RECOVERY
 	if args[:2] == ("resume", "delete"):
@@ -414,6 +457,16 @@ def _tool_may_write(tool_name: str, arguments: dict[str, Any] | None = None) -> 
 		limit = arguments.get("limit")
 		if isinstance(limit, int) and not isinstance(limit, bool) and limit <= 0:
 			return False
+	# 本地输出参数会写用户可见的本机文件，即使平台侧只读也不能承诺中断后可安全
+	# 重放；与 schema.tool_policy.static_read_only 共用同一份键集合（Issue #3381）。
+	if any(arguments.get(key) is not None for key in _LOCAL_OUTPUT_ARGUMENT_KEYS):
+		return True
+	# chat 不带 -o 时也会落到默认导出目录 / export_dir（commands/chat.py），
+	# --export 本身就是一次本地写入（Issue #3381）。
+	if tool_name == "boss_chat":
+		export_format = arguments.get("format")
+		if isinstance(export_format, str) and export_format.strip():
+			return True
 	if tool_name not in _READ_ONLY_TOOL_NAMES:
 		return True
 	write_modes = _TOOL_WRITE_MODES.get(tool_name)

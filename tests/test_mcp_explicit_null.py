@@ -87,6 +87,14 @@ def test_explicit_null_matches_omitted_key(tool, key, fake_cli):
 	assert arguments == original
 
 
+@pytest.mark.parametrize(("tool", "key"), _OPTIONAL_CASES, ids=[f"{tool.name}-{key}" for tool, key in _OPTIONAL_CASES])
+def test_build_args_direct_call_treats_explicit_null_as_omitted(tool, key):
+	"""兼容导出直接调用 _build_args 时同样不能拼出 "None"（Issue #3383）。"""
+	base = _base(tool)
+
+	assert mcp_server._build_args(tool.name, {**base, key: None}) == mcp_server._build_args(tool.name, base)
+
+
 @pytest.mark.parametrize(("tool", "key"), _REQUIRED_CASES, ids=[f"{tool.name}-{key}" for tool, key in _REQUIRED_CASES])
 def test_required_null_is_reported_as_missing(tool, key, fake_cli):
 	"""必填参数传 null 时按缺参处理，不能把 str(None) 拼成 "None" 发给 CLI。"""
