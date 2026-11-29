@@ -1595,10 +1595,13 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		if jobs_seen is not None:
 			headline.append(f"  ·  已有 {jobs_seen_text} 个职位", style="bold")
 
-	query = _safe_text(data.get("query"))
-	city = _city_display(data.get("city_code"))
+	query = display.literal_text(_safe_text(data.get("query")))
+	city = display.literal_text(_city_display(data.get("city_code")))
 	pages = data.get("pages_completed")
-	pages_text = _safe_text(pages)
+	pages_text = display.literal_text(_safe_text(pages))
+	# run 字段来自本地 SQLite（Agent / 旧版本 / 手工编辑都可写入），按外部值
+	# 处理：`Text` 不解析 markup 也不剥离控制字符，ESC / OSC 会原样打到终端
+	# （Issue #3342）。
 	meta_bits = [bit for bit in (query, city, f"{pages_text} 页" if pages_text else "") if bit]
 	if meta_bits:
 		headline.append("\n")
@@ -1703,8 +1706,9 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 	if operator_lines:
 		parts.append(Text(""))
 		parts.append(Text("人工处理", style="bold"))
-		# 命令里内嵌 --data-dir（用户可控路径）：整行按 Text 组装，不解析 markup。
-		parts.extend(Text(line, style="yellow") for line in operator_lines)
+		# 命令里内嵌 --data-dir（用户可控路径）：整行按 Text 组装，不解析
+		# markup，并剥离控制字符（Issue #3342）。
+		parts.extend(Text(display.literal_text(line), style="yellow") for line in operator_lines)
 
 	if preview_rows:
 		shown = len(preview_rows)

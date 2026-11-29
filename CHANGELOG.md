@@ -7,6 +7,7 @@
 ### Fixed
 
 - 向导 `ai_assist` 结果面板把 AI 服务返回文本与简历名按字面渲染前先剥离 ESC / OSC 控制字符与孤立代理项，与 #3337 的渲染口径一致；`display._literal_text` 提升为公开 `display.literal_text`（Issue #3340）。
+- 向导采集摘要把 `query` / 城市码回退值 / 页数与 `operator_actions` 按字面渲染前先剥离控制字符，run 数据里的 ESC / OSC 不再原样打到终端（Issue #3342）。
 
 ## [3.9.58] - 2026-11-29
 
