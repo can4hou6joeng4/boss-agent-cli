@@ -105,7 +105,7 @@ wheels = [
 
 [[package]]
 name = "boss-agent-cli"
-version = "3.9.56"
+version = "3.9.57"
 source = { editable = "." }
 dependencies = [
     { name = "brotli" },

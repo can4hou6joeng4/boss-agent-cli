@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.57] - 2026-11-29
+
 ### Fixed
 
 - MCP 映射层在启动 CLI 前拒绝条件必填缺失：`boss_config action=set` 缺 `value`、输出路径缺配套 `format` 不再生成注定失败的 argv（Issue #3326）。
