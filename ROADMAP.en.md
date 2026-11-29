@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.66 (2026-11-29): AI config validates the effective provider/base_url before writing, schemeless base_url errors no longer echo credentials, HTTP 402 is reported as a non-recoverable billing failure, and model names are stripped of surrounding whitespace. MCP tools with local output arguments no longer claim replay safety, local-only writes point recovery at local lists, and explicit null matches an omitted key (Issue #3376 / #3377 / #3378 / #3379 / #3381 / #3382 / #3383).
+
 v3.9.65 (2026-11-29): undecodable cache rows no longer escalate to delete-the-database guidance, reservation queues on the shared budget are preserved, wizard shortlist reports corrupt rows and active searches honor shared pacing, and login errors check local IO before risk text (Issue #3367 / #3368 / #3370 / #3371 / #3373).
 
 v3.9.64 (2026-11-29): post-dispatch automation state-write failures are reported as local bookkeeping failures, and search/recommend securityId/lid no longer turn type drift into pseudo identities (Issue #3361 / #3363).
