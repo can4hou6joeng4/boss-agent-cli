@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.53 (2026-11-29): Validate stored AI endpoints before config writes, treat non-text AI responses as deterministic failures, and refuse corrupt local model registries; stop doctor live probes on invalid proxy settings, migrate the legacy config key, and accept directory symlinks (Issues #3307–#3312).
+
 v3.9.52 (2026-11-29): Treat crawler `stopped` outcomes as terminal so the runner cannot clear a user's stop, and render verification guidance in the wizard TTY even when an `ACTION_UNCONFIRMED` step lacks `replay_safe` (Issues #3303, #3304).
 
 v3.9.51 (2026-11-29): Clear the local risk lock before privacy preflight and preserve partial-clean progress, delete shortlist rows with BLOB identifiers, point `preset list` at removal when only corrupt rows remain, and warn about login-state removal in privacy dry runs (Issues #3297, #3298, #3299, #3300).
