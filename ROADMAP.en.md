@@ -4,6 +4,8 @@ This document tracks the medium-term and long-term direction of `boss-agent-cli`
 
 ## Released
 
+v3.9.56 (2026-11-29): Browser-card detail and show lookups use the card's stable job id for greeted state, so rotating security ids no longer report a greeted job as ungreeted (Issue #3323).
+
 v3.9.55 (2026-11-29): Platform error details can no longer override an unconfirmed-write verdict, and write failures with unknown outcomes always carry non-retryable verification guidance (Issues #3319, #3320).
 
 v3.9.54 (2026-11-29): Preserve the pre-write marker across wizard auto-retries so `--resume` cannot resend an unconfirmed write after timeout or stop; explicit platform rejections remain replayable (Issue #3315).
