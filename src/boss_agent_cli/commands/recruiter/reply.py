@@ -1,17 +1,22 @@
 """招聘者 — 回复候选人消息。"""
 import click
 
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.recruiter_client import RecruiterAuthError
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.commands.recruiter._hints import hint_command
 from boss_agent_cli.display import (
+	error_contract_for_code,
 	handle_auth_errors,
 	handle_error_output,
 	handle_output,
 	handle_platform_error_output,
 	render_action_result,
 )
+from boss_agent_cli.services.candidate_actions import was_provably_unsent
 
 
 @click.command("reply")
@@ -45,7 +50,32 @@ def reply_cmd(ctx: click.Context, friend_id: int, message: str) -> None:
 	with get_recruiter_platform_instance(ctx, auth) as platform:
 		# A' 路径：让 BOSS 招聘者前端 Vue 组件代劳真正的 WS 发送 (issue #217)。
 		# 旧的 send_message(gid, content) 走 fastReply/sendReplyMsg 已 121 弃端点。
-		result = platform.send_message_by_friend(friend_id, message)
+		try:
+			result = platform.send_message_by_friend(friend_id, message)
+		except (AuthRequired, RecruiterAuthError, TokenRefreshFailed, PlatformRiskError, RequestBudgetExceeded):
+			# 登录 / 风控 / 预算各有登记表契约（风控是硬边界），交给装饰器统一输出。
+			raise
+		except Exception as exc:
+			# 能证明写请求未发出的异常仍走可重试契约；其余异常发生在发送之后，
+			# 消息可能已经进入候选人会话，不能让 Agent 重发（Issue #3292）。
+			if was_provably_unsent(exc):
+				raise
+			chat_cmd = hint_command(ctx, f"hr chatmsg {friend_id}")
+			recoverable, _registered_recovery = error_contract_for_code("ACTION_UNCONFIRMED")
+			handle_error_output(
+				ctx,
+				"recruiter-reply",
+				code="ACTION_UNCONFIRMED",
+				message="回复是否已发出无法确认，禁止自动重试",
+				recoverable=recoverable,
+				recovery_action=f"动作可能已生效，请先 {chat_cmd} 核实，勿直接重试",
+				details={"friend_id": friend_id, "outcome_unknown": True, "replay_safe": False},
+				hints={
+					"next_actions": [chat_cmd],
+					"operator_actions": ["先在 BOSS 直聘官方页面核对该会话是否已出现这条回复，不要直接重试"],
+				},
+			)
+			return
 		if not platform.is_success(result):
 			handle_platform_error_output(ctx, "recruiter-reply", platform, result, fallback_message="消息发送失败")
 			return

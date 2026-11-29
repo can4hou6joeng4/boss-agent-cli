@@ -1967,10 +1967,12 @@ def handle_auth_errors(command_name: str) -> Callable[[Callable[..., Any]], Call
 				budget_recoverable, budget_recovery = error_contract_for_code(e.code)
 				if e.code == "CIRCUIT_BREAKER_OPEN":
 					# 熔断不是预算冷却：恢复指引指向 agent stats / --resume（Issue #1520）。
-					stats_command = boss_command_for_ctx(ctx, "agent stats", include_data_dir=True, role="recruiter")
-					resume_command = boss_command_for_ctx(
-						ctx, "agent run --resume", include_data_dir=True, role="recruiter"
-					)
+					# 命令必须保留本次数据目录与角色；招聘者侧才显式带 --role
+					# （Issue #3294）。登记表文案仍是 recovery_action 真源。
+					stats_command = recovery_command_for_ctx(ctx, "agent stats")
+					resume_command = recovery_command_for_ctx(ctx, "agent run --resume")
+					if budget_recovery is not None:
+						budget_recovery = budget_recovery.replace("boss agent run --resume", resume_command)
 					budget_hints: dict[str, Any] | None = {
 						"next_actions": [stats_command],
 						"operator_actions": [

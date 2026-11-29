@@ -1,12 +1,48 @@
+from typing import Any
+
 import click
 
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.commands._contact_lookup import current_friend_security_id_or_emit, current_friend_uid_or_emit, resolve_friend_or_emit
-from boss_agent_cli.display import boss_command_for_ctx, handle_auth_errors, handle_error_output, handle_not_supported, handle_output, handle_platform_error_output, positional_hint, render_message_panel
-from boss_agent_cli.services.candidate_actions import cli_error_details
+from boss_agent_cli.display import boss_command_for_ctx, error_contract_for_code, handle_auth_errors, handle_error_output, handle_not_supported, handle_output, handle_platform_error_output, positional_hint, render_message_panel
+from boss_agent_cli.services.candidate_actions import cli_error_details, was_provably_unsent
 from boss_agent_cli.services.contact_lookup import friend_display_name
+
+
+def _emit_exchange_unconfirmed(
+	ctx: click.Context,
+	command_name: str,
+	friend_name: str,
+	type_label: str,
+	*,
+	details: dict[str, Any] | None = None,
+) -> None:
+	"""求职者侧统一的交换结果未知出口（Issue #3293）。
+
+	登记表的默认恢复文案指向招聘者 `hr chatmsg`；这里必须换成求职者自己的
+	`chat` 命令与会话页核对指引，不能让候选人照抄后切错本地状态。
+	"""
+	chat_cmd = boss_command_for_ctx(ctx, "chat", include_data_dir=True)
+	recoverable, _registered_recovery = error_contract_for_code("ACTION_UNCONFIRMED")
+	handle_error_output(
+		ctx,
+		command_name,
+		code="ACTION_UNCONFIRMED",
+		message="交换请求结果未确认；请求可能已生效，请先核对，勿直接重试",
+		recoverable=recoverable,
+		recovery_action=f"动作可能已生效：先用 {chat_cmd} 核对会话，不要直接重试",
+		details={"outcome_unknown": True, "replay_safe": False, **(details or {})},
+		hints={
+			"next_actions": [chat_cmd],
+			"operator_actions": [
+				f"先到 BOSS 直聘会话页核对是否已向 {friend_name} 发出{type_label}交换请求；不要自动重发"
+			],
+		},
+	)
 
 
 @click.command("exchange")
@@ -46,27 +82,25 @@ def exchange_cmd(ctx: click.Context, security_id: str, exchange_type: str) -> No
 		except NotImplementedError as exc:
 			handle_not_supported(ctx, "exchange", exc, fallback_message=f"当前平台不支持{type_label}交换能力")
 			return
+		except (AuthRequired, TokenRefreshFailed, PlatformRiskError, RequestBudgetExceeded):
+			# 登录 / 风控 / 预算各有登记表契约（风控是硬边界），交给装饰器统一输出。
+			raise
+		except Exception as exc:
+			# 能证明请求未发出的异常仍走可重试契约；读超时等写后异常可能已经
+			# 在平台侧产生交换请求，Agent 不能重发（Issue #3293）。
+			if was_provably_unsent(exc):
+				raise
+			_emit_exchange_unconfirmed(ctx, "exchange", friend_name, type_label)
+			return
 		if not platform.is_success(resp):
 			error_code, _ = platform.parse_error(resp)
 			if error_code == "ACTION_UNCONFIRMED":
-				# 求职者侧核对：登记表的恢复文案指向招聘者的 `boss hr chatmsg`
-				# 与 `<friend_id>`，求职者账号既没有该标识也跑不了那条命令
-				# （Issue #990、#2849）。
-				chat_cmd = boss_command_for_ctx(ctx, "chat", include_data_dir=True)
-				handle_error_output(
+				_emit_exchange_unconfirmed(
 					ctx,
 					"exchange",
-					code="ACTION_UNCONFIRMED",
-					message="交换请求结果未确认；请求可能已生效，请先核对，勿直接重试",
-					recoverable=False,
-					recovery_action=f"动作可能已生效：先用 {chat_cmd} 核对会话，不要直接重试",
-					details={"outcome_unknown": True, "replay_safe": False, **cli_error_details(resp)},
-					hints={
-						"next_actions": [chat_cmd],
-						"operator_actions": [
-							f"先到 BOSS 直聘会话页核对是否已向 {friend_name} 发出{type_label}交换请求；不要自动重发"
-						],
-					},
+					friend_name,
+					type_label,
+					details=cli_error_details(resp),
 				)
 				return
 			handle_platform_error_output(ctx, "exchange", platform, resp, fallback_message=f"{type_label}交换请求失败")
