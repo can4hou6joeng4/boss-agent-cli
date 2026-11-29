@@ -4,6 +4,8 @@
 
 ## 已发布
 
+v3.9.48（2026-11-29）：`hr last-messages` 的消息归属优先取命中本次请求的 `from` / `to` uid，映射形状以键推导的会话 ID 为权威，不再被值内空 `friendId` 或未验证顶层 `uid` 覆盖（#3255）；`hr chatmsg` 在平台称有更多消息但本页无可用 `mid` 时给出真人翻页指引，不静默当历史读完（#3256）；浏览器预检识别 patchright `revisionOverrides` 与 `chromium_<host>_special-<rev>` 目录，缺 `INSTALLATION_COMPLETE` 保持确定性缺失（#3257）；`doctor` 按 `--browser-source` 策略门控 CDP，`httpx-only` 不再误报可用或给出登录指引（#3258）；面试时间的「点分」分钟补齐数字边界，`3点100` 不再截断成 `3:10` 写入面试线索（#3261）；采集标签 / 福利列表逐元素走 `safe_text`，超大整数不再让整个任务永久停在 `stopped`（#3262）；URL userinfo 口令含 `@` / `/` 时完整脱敏，不再把凭据余段写进信封或终端（#3265）；`detail` 的显式 `--job-id` 与缓存值统一归一，带空白的 ID 不再误判招呼状态（#3266）；`recommend` 的下一页命令同时进入信封与 TTY，真人和 Agent 看到同一条翻页提示（#3267）。
+
 v3.9.47（2026-11-29）：聊天快照完整性判定与跨天 diff 身份同口径，空 `uid` 观察行不再让基线误报「新增」（#3230）；`boss recommend` 接受顶层列表载荷、沟通列表重复页在 `hasMore` 未知时标记截断（#3232、#3233）；招聘者聊天摘要的最近消息与状态回退跳过空值，`merge_last_messages` 按字段保留来源，向导聊天历史容器与 `hr chatmsg` 同口径（#3234–#3237）；浏览器预派发本地异常保留 `request_sent=False` 证据，确定未发出的写请求不再永久 pending（#3240）；`search --page` 显式值优先于 URL 页码，预设失效恢复指引按字段来源生成（#3242、#3243）；浏览历史的 `securityId` / `lid` 与 `encryptJobId` 同口径拒绝伪 ID，`preset list` 标记语义损坏预设（#3245、#3246）；聊天工具改为实际 `str()` 判定整数上限，`NaN` / `Infinity` 不再作为类型标签（#3247、#3248）；输出归一同样保留可序列化的 4300 位整数（#3252）。
 
 v3.9.46（2026-11-29）：平台响应无法判定（布尔 code 的 `INTERNAL_ERROR`）按结果未知处理，预约保留、向导写步骤记 `replay_safe: false`；`httpx-only` 不再读取本地凭据，未登录也按承诺返回 `BROWSER_DISABLED`；`boss agent run` 透传全局 `--browser-source`（Issue #3225、#3226、#3227）。

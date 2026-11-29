@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.48] - 2026-11-29
+
 ### Fixed
 
 - URL userinfo 口令含未编码 `@` / `/` 时按最后一个 `@` 切分并整体脱敏，余段不再泄漏进 JSON 信封或 TTY；无 userinfo 的 URL 路径 `@` 不被误伤（Issue #3265）。
