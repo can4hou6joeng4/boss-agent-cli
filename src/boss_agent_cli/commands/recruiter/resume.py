@@ -1,14 +1,24 @@
 """招聘者 — 候选人简历查看与联系方式交换。"""
 import click
 
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.recruiter_client import RecruiterAuthError
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.commands._text_guard import reject_unencodable_params
+from boss_agent_cli.services.candidate_actions import was_provably_unsent
 from boss_agent_cli.services.resume_parser import parse_resume
 from boss_agent_cli.commands.recruiter._hints import hint_command
 from boss_agent_cli.commands.recruiter._render import render_resume
-from boss_agent_cli.display import handle_auth_errors, handle_error_output, handle_output, handle_platform_error_output
+from boss_agent_cli.display import (
+	error_contract_for_code,
+	handle_auth_errors,
+	handle_error_output,
+	handle_output,
+	handle_platform_error_output,
+)
 
 
 @click.command("resume")
@@ -59,7 +69,42 @@ def resume_cmd(ctx: click.Context, geek_id: str | None, job_id: str, security_id
 				)
 				return
 			type_id = 2 if exchange_type == "wechat" else 1
-			result = platform.exchange_request_by_friend(friend_id, exchange_type=type_id)
+			try:
+				result = platform.exchange_request_by_friend(friend_id, exchange_type=type_id)
+			except NotImplementedError:
+				recoverable, recovery_action = error_contract_for_code("NOT_SUPPORTED")
+				handle_error_output(
+					ctx, "recruiter-resume",
+					code="NOT_SUPPORTED",
+					message="当前平台不支持交换联系方式",
+					recoverable=recoverable,
+					recovery_action=recovery_action,
+					details={"friend_id": friend_id},
+				)
+				return
+			except (AuthRequired, RecruiterAuthError, TokenRefreshFailed, PlatformRiskError, RequestBudgetExceeded):
+				# 登录 / 风控 / 预算各有登记表契约，交给装饰器统一输出。
+				raise
+			except Exception as exc:
+				# 联系方式交换是写请求：读超时等无法证明未发出的异常不能建议
+				# 重试（Issue #3289），与 hr request-resume 同口径保留结果未知。
+				if was_provably_unsent(exc):
+					raise
+				chatmsg = hint_command(ctx, f"hr chatmsg {friend_id}")
+				recoverable, _registered = error_contract_for_code("ACTION_UNCONFIRMED")
+				handle_error_output(
+					ctx, "recruiter-resume",
+					code="ACTION_UNCONFIRMED",
+					message="联系方式交换请求是否已发出无法确认，禁止自动重试",
+					recoverable=recoverable,
+					recovery_action=f"动作可能已生效，请先 {chatmsg} 核实，勿直接重试",
+					details={"friend_id": friend_id, "requested": None},
+					hints={
+						"next_actions": [chatmsg],
+						"operator_actions": ["先在平台官方页面核对该会话是否出现联系方式交换请求，不要直接重试"],
+					},
+				)
+				return
 			if not platform.is_success(result):
 				handle_platform_error_output(
 					ctx, "recruiter-resume", platform, result, fallback_message="联系方式交换请求失败", read_only_operation=False

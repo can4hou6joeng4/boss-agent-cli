@@ -27,7 +27,7 @@ from boss_agent_cli.display import (
 	shell_argument,
 	render_action_result,
 )
-from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent
+from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent, classify_platform_response
 from boss_agent_cli.services.pagination import (
 	UNKNOWN_HAS_MORE_OPERATOR_ACTION,
 	dict_rows_from,
@@ -340,6 +340,14 @@ def greet_cmd(
 							"cause_code": code, "record_error": type(exc).__name__,
 						},
 					)
+					return
+			elif code not in RISK_ERROR_CONTRACTS and classify_platform_response(platform, result) == "retryable":
+				# 平台明确拒绝说明没有产生会话；未释放的 pending 无 TTL，会让
+				# 下一次调用被误判成结果未知并永久挡住（Issue #3290）。风险响应
+				# 与结果未知响应保持既有硬边界，不在这里释放。
+				if not _release_unsent_reservation(
+					ctx, cache, geek_id, job_id, cause_code=code
+				):
 					return
 			_send_error(ctx, code=code if code != "UNKNOWN" else "GREET_RESULT_UNKNOWN", job_id=job_id, details=data)
 			return
