@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.50] - 2026-11-29
+
 ### Fixed
 
 - `chat-summary` 的联系人 gid 与消息 `from.uid` 都按 `stable_uid` 归一：仅首尾空白不同的 uid 不再把对方最新消息误判成我方发言，`stage` / `pending_action` / `risk_flags` 与无空白形态一致（Issue #3287）。
