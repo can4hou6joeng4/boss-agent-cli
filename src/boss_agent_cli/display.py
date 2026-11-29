@@ -844,6 +844,25 @@ def handle_platform_error_output(
 			"38",
 		):
 			details = {**(details or {}), "platform_code": response.get("__cli_platform_code__", int(response["code"]))}
+	# 平台回传的 details 不能改写登记表已经钉死的结果未知契约；调用方显式传给
+	# envelope_error 的更精确判定（如只读步骤被中断、写请求未发出）不受影响。
+	if isinstance(details, dict):
+		details = dict(details)
+		spec = ERROR_CODES.get(code, {})
+		if spec.get("outcome_unknown") is True and spec.get("replay_safe") is False and details.get("replay_safe") is True:
+			details["replay_safe"] = False
+		# 写操作的网络错误若带回结果未知标记，不能同时保留「重试」恢复文案，
+		# 否则 Agent 按文案重放、按 replay_safe 停止，两条契约互相矛盾（Issue #3320）。
+		if not read_only and code in {"NETWORK_ERROR", "UNKNOWN", "INTERNAL_ERROR"} and (
+			details.get("outcome_unknown") is True or details.get("replay_safe") is False
+		):
+			code = "ACTION_UNCONFIRMED"
+			recoverable, recovery_action, risk_hints = platform_error_contract(
+				code, ctx=ctx, read_only=read_only, command=command
+			)
+			hints = {**(extra_hints or {}), **(risk_hints or {})} or None
+			details["outcome_unknown"] = True
+			details["replay_safe"] = False
 	handle_error_output(
 		ctx,
 		command,
