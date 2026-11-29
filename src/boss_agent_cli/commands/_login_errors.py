@@ -114,10 +114,25 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 			},
 		}
 
-	# 风控文本判定必须先于所有文本 / 类型启发式（本地 IO 除外）：Playwright 的
-	# 超时文案常带导航 URL / Call log，命中安全页时是「timeout + security.html」
-	# 混合文本；ValueError 也可能携带风控词。排在 timeout / ValueError / CDP
-	# 之后会把硬边界降级成可重试错误并诱导 Agent 继续重试（Issue #2145、#2336）。
+	if is_local_io_error(exc):
+		# 本地 IO 失败既可能发生在登录态保存阶段，也可能更早（临时目录、Cookie
+		# 库文件）：不能断言「登录成功」，恢复动作同时覆盖两类目录（Issue #2311）。
+		# 必须先于风控文本正则：异常消息带文件路径时，路径里的 `risk` /
+		# `verify.html` / `security.html` 段会命中风控词，把权限或磁盘错误升级
+		# 成不可恢复的硬停并遮蔽真实原因（Issue #3373）。
+		return payload(
+			"LOCAL_IO_ERROR",
+			f"本地文件操作失败，登录态可能未保存: {raw_message}",
+			[],
+			["确认登录态目录与临时目录可写、磁盘空间充足后重新执行登录"],
+			recovery="修正本地目录权限或磁盘空间后重新执行登录",
+		)
+
+	# 风控文本判定必须先于所有文本 / 类型启发式（本地 IO 已在此前单独处理）：
+	# Playwright 的超时文案常带导航 URL / Call log，命中安全页时是「timeout +
+	# security.html」混合文本；ValueError 也可能携带风控词。排在 timeout /
+	# ValueError / CDP 之后会把硬边界降级成可重试错误并诱导 Agent 继续重试
+	# （Issue #2145、#2336）。
 	# 数字码按完整词匹配：端口 4030、4290 里的子串不是平台状态码（Issue #2309）。
 	if re.search(r"\b403\b|\bforbidden\b|风控|\brisk\b|security\.html|verify\.html|安全验证", message):
 		# 风控是硬边界：恢复动作取登记表原文，不能沿用 login_action_for_ctx 的
@@ -134,17 +149,6 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 				"必要时联系平台客服确认账号是否受限",
 			],
 			recovery=risk_recovery,
-		)
-
-	if is_local_io_error(exc):
-		# 本地 IO 失败既可能发生在登录态保存阶段，也可能更早（临时目录、Cookie
-		# 库文件）：不能断言「登录成功」，恢复动作同时覆盖两类目录（Issue #2311）。
-		return payload(
-			"LOCAL_IO_ERROR",
-			f"本地文件操作失败，登录态可能未保存: {raw_message}",
-			[],
-			["确认登录态目录与临时目录可写、磁盘空间充足后重新执行登录"],
-			recovery="修正本地目录权限或磁盘空间后重新执行登录",
 		)
 
 	if isinstance(exc, ValueError):
