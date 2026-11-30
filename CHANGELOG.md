@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.69] - 2026-11-30
+
 ### Added
 
 - 新增 `server.json` 与发布工作流中的 GHCR 镜像 / 官方 MCP Registry 发布步骤；镜像带 `io.modelcontextprotocol.server.name` 所有权标签，Registry 条目使用 OCI 包，避免 PyPI 多入口与 `[mcp]` extra 在通用宿主里的启动歧义（#1113）。
