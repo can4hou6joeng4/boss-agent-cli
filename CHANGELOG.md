@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- 项目网站页脚增加 Glama MCP 目录回链，补齐第三方目录收录所需的公开入口。
+
+### Changed
+
+- README 安装入口补充官方 MCP Registry 条目与 GHCR 发布镜像；Docker 文档与发版清单按 `v3.9.69` 实测更新镜像可见性口径。
+
 ## [3.9.69] - 2026-11-30
 
 ### Added

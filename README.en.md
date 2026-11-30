@@ -98,7 +98,9 @@ Start here: [Agent Quickstart](docs/agent-quickstart.en.md) · [Capability Matri
 { "mcpServers": { "boss-agent": { "command": "uvx", "args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"] } } }
 ```
 
-Prefer not to set up a local Python toolchain? Use the bundled container: `BOSS_UID=$(id -u) BOSS_GID=$(id -g) docker compose run --rm boss-mcp`. The image deliberately ships no browser kernel — run `boss login` on the host first, then mount `~/.boss-agent`. See [Docker integration](docs/integrations/docker.md).
+It is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=boss-agent-cli) as `io.github.can4hou6joeng4/boss-agent-cli`, so Registry-aware hosts can discover it directly.
+
+Prefer not to set up a local Python toolchain? Use the bundled container: `BOSS_UID=$(id -u) BOSS_GID=$(id -g) docker compose run --rm boss-mcp`; every release also publishes an image, so you can run `docker run -i --rm -v ~/.boss-agent:/data/.boss-agent ghcr.io/can4hou6joeng4/boss-agent-cli:latest` directly. The image deliberately ships no browser kernel — run `boss login` on the host first, then mount `~/.boss-agent`. See [Docker integration](docs/integrations/docker.md).
 
 OpenCode can use the checked-in example directly:
 
