@@ -1605,6 +1605,7 @@ RISK_ERROR_CONTRACTS: dict[str, dict[str, Any]] = {
 		"operator_actions": [
 			"不要通过 CDP、patchright 或其他通道重试该操作",
 			"锁未解除时只使用本地辅助和离线状态命令；官方目标业务页恢复后由用户显式清除本地锁",
+			"账号被限制或封禁属于平台侧判定，按平台官方客服 / 申诉流程处理；本工具不提供解封或绕过能力",
 		],
 	},
 	"ENVIRONMENT_RISK": {

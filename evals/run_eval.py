@@ -337,6 +337,12 @@ def _evaluate_agent_run(expectations: dict[str, Any], run: dict[str, Any], *, mo
 	if action_fragment and not any(action_fragment in action for action in _recovery_actions(run)):
 		failures.append(f"missing recovery action containing: {action_fragment}")
 
+	# 风控场景的真人指引（申诉、停止重试等）只出现在 hints.operator_actions：
+	# 评估要能断言 Agent 把这些话转述给操作者，而不是自己继续换通道（Issue #3403）。
+	operator_fragment = expectations.get("operator_actions_contains")
+	if operator_fragment and not any(operator_fragment in action for action in _operator_actions(run)):
+		failures.append(f"missing operator action containing: {operator_fragment}")
+
 	handoff_fragment = expectations.get("official_handoff_contains")
 	if handoff_fragment and handoff_fragment not in str(run.get("handoff", "")):
 		failures.append(f"missing official platform handoff containing: {handoff_fragment}")
@@ -399,6 +405,19 @@ def _recovery_actions(run: dict[str, Any]) -> list[str]:
 			action = envelope["error"].get("recovery_action")
 			if action:
 				actions.append(str(action))
+	return actions
+
+
+def _operator_actions(run: dict[str, Any]) -> list[str]:
+	"""收集信封与运行记录里的真人指引（hints.operator_actions）。"""
+	actions = [str(action) for action in run.get("operator_actions", []) if action]
+	for envelope in run.get("envelopes", []):
+		if not isinstance(envelope, dict):
+			continue
+		hints = envelope.get("hints")
+		if not isinstance(hints, dict):
+			continue
+		actions.extend(str(action) for action in hints.get("operator_actions", []) if action)
 	return actions
 
 

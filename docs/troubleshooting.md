@@ -62,6 +62,8 @@ boss logout && boss login
 
 停止当前 workflow，保留 run ID 或 checkpoint。处理登录或安全页状态后，再显式恢复；不要切换多种通道反复重试。
 
+如果平台提示账号异常、受限或封禁，这是平台侧对账号的处置，不属于本工具可以修复的错误：停止所有自动化命令（包括反复执行 `boss login`），按 BOSS 直聘官方客服 / 申诉流程处理。账号恢复前不要通过 CDP、patchright、Cookie 提取或更换网络环境尝试绕过；本工具不提供解封或绕过能力。
+
 扫码登录路径遇到风险时，`error.details.login_diagnostic` 可提供本地诊断上下文：
 
 - `origin` / `stage`：页面检查、会话探测或响应监听，以及当时的登录阶段。
@@ -268,7 +270,7 @@ context」；若指纹对应的账号不是你要的，请关闭多余窗口或�
 
 ### `code 36` / `ACCOUNT_RISK`
 
-风控终止了当前 workflow。保留 run ID / checkpoint，处理账号或安全页状态后再显式恢复，不要循环重试。
+风控终止了当前 workflow。保留 run ID / checkpoint，处理账号或安全页状态后再显式恢复，不要循环重试。平台提示账号异常、受限或封禁时按官方申诉流程处理；本工具不提供解封或绕过。
 
 ### `RATE_LIMITED`
 

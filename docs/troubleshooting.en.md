@@ -54,6 +54,8 @@ boss logout && boss login
 
 Stop the current workflow and retain its run ID or checkpoint. Resolve the login or security-page state before an explicit resume; do not retry through multiple transports.
 
+If the platform reports the account as abnormal, restricted, or banned, that is a platform-side account action the tool cannot fix: stop every automated command (including repeated `boss login`) and use BOSS Zhipin's official support / appeal process. Until the account is restored, do not try to bypass it through CDP, patchright, cookie extraction, or a different network; this tool does not offer unban or bypass capabilities.
+
 Risk errors in the QR login paths may include local context in `error.details.login_diagnostic`:
 
 - `origin` / `stage`: a page check, session probe or response event, and the login stage at observation time.
@@ -279,7 +281,7 @@ Comparison of the three sources:
 
 ### `code 36` / `ACCOUNT_RISK`
 
-Risk control stopped the workflow. Keep its run ID/checkpoint, resolve the account or security-page state, and resume explicitly instead of looping retries.
+Risk control stopped the workflow. Keep its run ID/checkpoint, resolve the account or security-page state, and resume explicitly instead of looping retries. If the platform reports the account as abnormal, restricted, or banned, use the official appeal process; this tool does not offer unban or bypass capabilities.
 
 ### `RATE_LIMITED`
 

@@ -163,6 +163,9 @@ def test_risk_contract_context_rewrites_operator_actions(tmp_path: Path) -> None
 	doctor = f"boss --data-dir {tmp_path.resolve()} doctor"
 	assert hints["next_actions"] == [doctor]
 	assert any("不要通过 CDP" in action for action in hints["operator_actions"])
+	# 账号被平台限制 / 封禁属于平台侧处置：真人指引必须指向官方申诉，而不是
+	# 让 Agent 继续换通道重试（Issue #3403）。
+	assert any("申诉" in action and "不提供解封" in action for action in hints["operator_actions"])
 
 
 def test_mcp_read_only_whitelist_covers_pure_read_tools() -> None:

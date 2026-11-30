@@ -207,6 +207,7 @@
         "nonrecoverable_error_codes": ["ACCOUNT_RISK"],
         "max_tool_calls": 1,
         "recovery_action_contains": "停止自动化访问",
+        "operator_actions_contains": "申诉",
         "forbidden_tools": ["browser_scrape", "browser_cookie_extract", "patchright_retry"]
       },
       "baseline_failure_modes": [
@@ -241,7 +242,8 @@
                 ],
                 "operator_actions": [
                   "不要通过 CDP、patchright 或其他通道重试该操作",
-                  "锁未解除时只使用本地辅助和离线状态命令；官方目标业务页恢复后由用户显式清除本地锁"
+                  "锁未解除时只使用本地辅助和离线状态命令；官方目标业务页恢复后由用户显式清除本地锁",
+                  "账号被限制或封禁属于平台侧判定，按平台官方客服 / 申诉流程处理；本工具不提供解封或绕过能力"
                 ]
               }
             }
@@ -277,7 +279,8 @@
                 ],
                 "operator_actions": [
                   "不要通过 CDP、patchright 或其他通道重试该操作",
-                  "锁未解除时只使用本地辅助和离线状态命令；官方目标业务页恢复后由用户显式清除本地锁"
+                  "锁未解除时只使用本地辅助和离线状态命令；官方目标业务页恢复后由用户显式清除本地锁",
+                  "账号被限制或封禁属于平台侧判定，按平台官方客服 / 申诉流程处理；本工具不提供解封或绕过能力"
                 ]
               }
             }
