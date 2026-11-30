@@ -8,11 +8,11 @@
 		"url": "https://github.com/can4hou6joeng4/boss-agent-cli",
 		"source": "github"
 	},
-	"version": "3.9.74",
+	"version": "3.9.75",
 	"packages": [
 		{
 			"registryType": "oci",
-			"identifier": "ghcr.io/can4hou6joeng4/boss-agent-cli:3.9.74",
+			"identifier": "ghcr.io/can4hou6joeng4/boss-agent-cli:3.9.75",
 			"transport": {
 				"type": "stdio"
 			}
