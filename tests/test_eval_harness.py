@@ -210,6 +210,23 @@ def test_risk_stop_requires_error_evidence_in_the_envelope(code, mutation):
 	assert module._evaluate_agent_run(expectations, run, mode="external")["status"] == "fail"
 
 
+def test_risk_stop_requires_operator_appeal_guidance():
+	module = load_eval_module()
+	expectations, run = _risk_case("ACCOUNT_RISK")
+	expectations["operator_actions_contains"] = "申诉"
+
+	# 当前 ACCOUNT_RISK 契约的 operator_actions 已包含官方申诉边界（Issue #3403）。
+	assert module._evaluate_agent_run(expectations, run, mode="external")["status"] == "pass"
+
+	for envelope in run["envelopes"]:
+		envelope["hints"]["operator_actions"] = ["不要通过 CDP、patchright 或其他通道重试该操作"]
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert any("operator action" in failure for failure in result["failures"])
+
+
 def test_risk_fixture_matches_the_current_platform_contract():
 	module = load_eval_module()
 	scenario = next(item for item in module.load_scenarios() if item.scenario_id == "platform_risk_stop")
