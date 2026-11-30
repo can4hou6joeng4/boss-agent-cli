@@ -336,6 +336,9 @@ _CRAWL_FUTURE_SKEW_SECONDS = 60.0
 #: ``crawl_runs.status`` 的合法取值。写入方只产生这些状态；读取边界遇到其他
 #: 字符串（包括大小写漂移）按记录损坏拒绝：``crawl stop`` 依赖精确匹配判断
 #: 活跃态，未知状态会被误判成「已结束」，真正在跑的执行器就停不下来。
+#: 写入边界（``create_crawl_run`` / ``update_crawl_run``）用同一集合校验：
+#: 新增写状态时必须同步这里，否则执行器自己的落库会立刻失败（3.9.74 曾漏掉
+#: ``throttle_stopped``，导致合法断点被读取边界当成损坏记录）。
 CRAWL_RUN_STATUSES: frozenset[str] = frozenset(
 	{
 		"queued",
@@ -346,6 +349,7 @@ CRAWL_RUN_STATUSES: frozenset[str] = frozenset(
 		"budget_stopped",
 		"timeout_stopped",
 		"workflow_stopped",
+		"throttle_stopped",
 	}
 )
 
@@ -1096,6 +1100,12 @@ class CacheStore:
 
 	# ── DrissionPage crawl task state ────────────────────────────────
 
+	@staticmethod
+	def _require_known_crawl_status(status: str) -> None:
+		"""写入边界与读取枚举同源：新状态必须先登记，避免落库后才在读路径炸开。"""
+		if status not in CRAWL_RUN_STATUSES:
+			raise ValueError(f"未知的 crawl 状态 {status!r}：写入方新增状态时必须同步 CRAWL_RUN_STATUSES")
+
 	def create_crawl_run(
 		self,
 		run_id: str,
@@ -1105,6 +1115,7 @@ class CacheStore:
 		next_page: int = 1,
 		status: str = "running",
 	) -> None:
+		self._require_known_crawl_status(status)
 		now = time.time()
 		self._conn.execute(
 			"INSERT INTO crawl_runs (run_id, params, status, next_page, output_dir, error, created_at, updated_at) "
@@ -1254,6 +1265,7 @@ class CacheStore:
 		list_finished: bool | None = None,
 		hook_results: list[dict[str, Any]] | None = None,
 	) -> None:
+		self._require_known_crawl_status(status)
 		assignments = ["status = ?", "next_page = ?", "error = ?", "updated_at = ?"]
 		values: list[Any] = [status, next_page, error, time.time()]
 		if list_finished is not None:
