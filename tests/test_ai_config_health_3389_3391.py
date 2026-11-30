@@ -18,8 +18,8 @@ def _invoke(tmp_path, *args):
 def test_token_userinfo_is_redacted_in_text():
 	text = redact_sensitive_text(f"endpoint https://{TOKEN}@proxy.example.com/v1")
 
+	assert text == "endpoint https://[REDACTED]@proxy.example.com/v1"
 	assert TOKEN not in text
-	assert "[REDACTED]@proxy.example.com" in text
 
 
 def test_path_at_sign_is_not_treated_as_userinfo():
@@ -37,7 +37,7 @@ def test_config_update_echo_redacts_token_userinfo(tmp_path):
 
 	assert result.exit_code == 0, result.output
 	assert TOKEN not in result.stdout
-	assert "proxy.example.com" in result.stdout
+	assert "[REDACTED]@" in result.stdout
 
 
 def test_config_view_redacts_token_userinfo(tmp_path):
