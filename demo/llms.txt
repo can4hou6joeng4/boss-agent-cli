@@ -22,6 +22,8 @@ Long workflows are bounded by timeout, retry, budget, checkpoint and stop contro
 
 ## Install
 - MCP: `uvx --from boss-agent-cli[mcp] boss-mcp`
+- Registry: `io.github.can4hou6joeng4/boss-agent-cli`
+- Image: `ghcr.io/can4hou6joeng4/boss-agent-cli:latest`
 - CLI: `uv tool install boss-agent-cli`
 - Browser core when needed: `boss doctor` prints a runnable install command when the kernel is missing
 
