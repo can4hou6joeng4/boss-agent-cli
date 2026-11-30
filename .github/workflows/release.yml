@@ -11,6 +11,11 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # PyPI 可信发布（PEP 740 attestations）需要 OIDC。项目尚未在 PyPI 注册
+      # trusted publisher 时，uv 的 automatic 模式会回退到下面的 token。
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +63,76 @@ jobs:
 
       - name: Publish to PyPI
         if: ${{ !contains(github.ref, 'rc') && !contains(github.ref, 'beta') }}
-        run: uv publish
+        # automatic：GitHub Actions 内优先走 OIDC 可信发布并上传 attestations；
+        # PyPI 项目未配置 trusted publisher 时自动回退到 token，发布不会因此中断。
+        run: uv publish --trusted-publishing automatic
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+
+  container:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and push GHCR image
+        # 镜像供 MCP Registry 的 OCI 包条目使用；Dockerfile 里的
+        # io.modelcontextprotocol.server.name 标签是 Registry 的所有权证明。
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build \
+            --label "org.opencontainers.image.version=$version" \
+            -t "$image:$version" \
+            -t "$image:latest" \
+            .
+          docker push "$image:$version"
+          docker push "$image:latest"
+
+  registry:
+    needs: [release, container]
+    runs-on: ubuntu-latest
+    # 官方 Registry 只是发现渠道：Registry 故障，或首次发布时 GHCR 包可见性
+    # 还未设为 public，都不应把已完成的 PyPI / GitHub Release 标成失败。
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mcp-publisher
+        env:
+          MCP_PUBLISHER_VERSION: v1.8.21
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp mcp-publisher
+          sudo install -m 0755 /tmp/mcp-publisher /usr/local/bin/mcp-publisher
+
+      - name: Validate versioned manifest
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          jq --arg v "$version" --arg image "ghcr.io/can4hou6joeng4/boss-agent-cli:" \
+            '.version = $v | .packages[0].identifier = ($image + $v)' server.json > /tmp/server.json
+          mv /tmp/server.json server.json
+          mcp-publisher validate server.json
+
+      - name: Publish to MCP Registry
+        run: |
+          set -euo pipefail
+          mcp-publisher login github-oidc
+          mcp-publisher publish

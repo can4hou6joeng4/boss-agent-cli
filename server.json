@@ -1,0 +1,21 @@
+{
+	"$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+	"name": "io.github.can4hou6joeng4/boss-agent-cli",
+	"title": "boss-agent-cli",
+	"description": "BOSS Zhipin job search, welfare filtering, applications, recruiter workflows and resumes for agents.",
+	"websiteUrl": "https://can4hou6joeng4.github.io/boss-agent-cli/",
+	"repository": {
+		"url": "https://github.com/can4hou6joeng4/boss-agent-cli",
+		"source": "github"
+	},
+	"version": "3.9.68",
+	"packages": [
+		{
+			"registryType": "oci",
+			"identifier": "ghcr.io/can4hou6joeng4/boss-agent-cli:3.9.68",
+			"transport": {
+				"type": "stdio"
+			}
+		}
+	]
+}
