@@ -253,35 +253,22 @@ def test_readme_command_groups_cover_every_top_level_command():
 		assert not missing, f"{path} 缺少顶层命令: {sorted(missing)}"
 
 
-def test_roadmap_lists_the_current_release():
-	"""路线图的「已发布」列表必须包含当前版本。
+def test_roadmap_points_to_release_channels_without_duplicating_them():
+	"""路线图只保留方向与里程碑，逐版本记录归 CHANGELOG / GitHub Releases。
 
-	它曾停在 v2.0.0，跨过 2.0.1 与整个 3.x 都没人发现；导航文档落后两个大版本
-	比没有路线图更误导。
+	ROADMAP 曾同时维护一份逐版本「已发布」列表；它是第三个需要发版同步的
+	位置，而且曾落后两个大版本（v2.0.0 事件）。现在要求它链接到两个权威
+	渠道，并禁止重新长出逐版本列表。
 	"""
-	from boss_agent_cli import __version__
-
-	for path, heading in (("ROADMAP.md", "## 已发布"), ("ROADMAP.en.md", "## Released")):
+	for path, forbidden_heading in (
+		("ROADMAP.md", "## 已发布"),
+		("ROADMAP.en.md", "## Released"),
+	):
 		content = _read(path)
-		section = content.split(heading, 1)[1].split("\n## ", 1)[0]
-		assert f"v{__version__}" in section, f"{path} 的已发布列表缺少 v{__version__}"
-
-
-def test_roadmap_release_entries_are_separate_list_items():
-	"""已发布列表的每条版本必须是独立的 `- ✅` 列表项。
-
-	发版脚本曾把新条目直接拼在上一版条目后面，v3.4.54–v3.4.65 挤成一整行
-	3000+ 字符，渲染后看不出分段（Issue #1312）。这里断言已发布区里每个
-	带「✅ v」的行都独立成列表项且一行只有一个版本标记。
-	"""
-	for path, heading in (("ROADMAP.md", "## 已发布"), ("ROADMAP.en.md", "## Released")):
-		content = _read(path)
-		section = content.split(heading, 1)[1].split("\n## ", 1)[0]
-		for line in section.splitlines():
-			if "✅ v" not in line:
-				continue
-			assert line.startswith("- ✅ v"), f"{path} 的发布条目未独立成行: {line[:40]}…"
-			assert line.count("✅ v") == 1, f"{path} 的发布条目粘连: {line[:40]}…"
+		assert "CHANGELOG.md" in content, path
+		assert "github.com/can4hou6joeng4/boss-agent-cli/releases" in content, path
+		assert forbidden_heading not in content, f"{path} 不应再维护逐版本发布列表"
+		assert "- ✅ v" not in content, f"{path} 不应再出现逐版本发布条目"
 
 
 def test_troubleshooting_documents_action_unconfirmed_evidence():
@@ -451,7 +438,8 @@ def test_english_agent_docs_exist_and_are_linked_from_english_entrypoints():
 def test_english_roadmap_exists_and_readme_en_links_to_it():
 	roadmap_en = _read("ROADMAP.en.md")
 	assert "# Roadmap" in roadmap_en
-	assert "## ✅ Near term (completed)" in roadmap_en
+	assert "## 📦 Releases and changes" in roadmap_en
+	assert "## ✅ Completed milestones" in roadmap_en
 	assert "## 🔮 Mid term (v2.x–v3.x)" in roadmap_en
 	assert "## Long-term vision" in roadmap_en
 	assert "[awesome-agents](https://github.com/kyrolabs/awesome-agents)" in roadmap_en
