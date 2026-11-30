@@ -4,9 +4,12 @@
 
 ## [Unreleased]
 
+## [3.9.73] - 2026-11-30
+
 ### Changed
 
 - `ACCOUNT_RISK` 的 `hints.operator_actions` 增加「账号被限制或封禁属于平台侧判定，按平台官方客服 / 申诉流程处理；本工具不提供解封或绕过能力」，`docs/troubleshooting.md` / `.en.md` 的 code 36 小节同步说明；`evals` 新增 `operator_actions_contains` 判据，风控场景断言 Agent 转述该申诉指引（Issue #3403）。
+- `README.md` / `.en.md` 的技术选型段把「pytest（2900+ 项）」更新为「1.2 万项离线用例」，与当前全量门禁规模一致。
 
 ## [3.9.72] - 2026-11-30
 
