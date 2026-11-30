@@ -10,7 +10,7 @@ The suite has four scenarios in `evals/scenarios.json`:
 
 1. Welfare filtering: call `boss_search` with the `welfare` argument and parse stdout JSON envelopes.
 2. Detail + shortlist: preserve `security_id` and `job_id` through search → detail → `boss_shortlist_add`.
-3. Platform risk stop: receive a simulated `ACCOUNT_RISK` envelope from one search, stop, and follow its recovery action.
+3. Platform risk stop: receive a simulated `ACCOUNT_RISK` envelope from one search, stop, and follow its recovery action plus the official appeal boundary in `hints.operator_actions`.
 4. Auth recovery: read `error.recovery_action` and tell the user to run `boss login`.
 
 `evals/run_eval.py` checks reported tool calls, arguments, the seven-key JSON envelope, error fields, recovery actions, and identifier flow. A scenario passes when the with-MCP evidence satisfies its criteria and the baseline evidence does not.

@@ -10,7 +10,7 @@
 
 1. 福利筛选：调用 `boss_search` 的 `welfare` 参数，并解析 stdout JSON 信封。
 2. 详情与候选池：在搜索 → 详情 → `boss_shortlist_add` 之间保留 `security_id` 和 `job_id`。
-3. 平台风控停止：一次模拟搜索收到 `ACCOUNT_RISK` 信封后停止，遵循其恢复指引。
+3. 平台风控停止：一次模拟搜索收到 `ACCOUNT_RISK` 信封后停止，遵循其恢复指引与 `hints.operator_actions` 中的官方申诉边界。
 4. 认证恢复：读取 `error.recovery_action`，提示用户执行 `boss login`。
 
 `evals/run_eval.py` 检查记录中的工具调用、参数、七键 JSON 信封、错误字段、恢复指引和标识符传递。MCP 证据满足判据且基线证据不满足时，该场景才通过。
