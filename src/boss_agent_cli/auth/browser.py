@@ -611,11 +611,49 @@ def _capture_identity_from_probe_page(ctx: Any, home_url: str, *, existing: Any 
 				probe.close()
 
 
-def login_via_browser(*, timeout: int = 120, platform: str = "zhipin") -> dict[str, Any]:
+MAX_KEEP_OPEN_SECONDS = 600
+
+
+def _hold_browser_open_on_risk(seconds: int) -> None:
+	"""命中风控后、关闭浏览器前保留窗口，供本人查看提示（Issue #863）。
+
+	只保留窗口：不导航、不重试、不解锁；非交互终端不等待，避免 Agent 或 CI
+	在没有人查看的情况下挂住。
+	"""
+	if seconds <= 0:
+		return
+	stream = sys.stderr
+	isatty = getattr(stream, "isatty", None)
+	if not (callable(isatty) and isatty()):
+		print(f"[boss] 非交互终端：--keep-open-on-risk 不生效（{seconds}s）。", file=stream)
+		return
+	print(
+		f"[boss] 命中平台风控或安全页，浏览器窗口保留 {seconds} 秒供你查看；本次不会继续自动访问。",
+		file=stream,
+	)
+	try:
+		time.sleep(seconds)
+	except KeyboardInterrupt:
+		# Ctrl+C 只结束等待，保留原始风控错误，不改变流程结论。
+		pass
+
+
+def login_via_browser(
+	*, timeout: int = 120, platform: str = "zhipin", keep_open_on_risk: int = 0
+) -> dict[str, Any]:
 	"""
 	使用 patchright（Playwright 兼容 fork）打开登录页。
 	双重检测登录成功：监听 API 响应 + 轮询 wt2 cookie。
+
+	``keep_open_on_risk``：命中平台风控 / 安全页时，关闭自建浏览器前保留窗口的
+	秒数（Issue #863）。只保留窗口供本人查看，不导航、不重试、不解锁。
 	"""
+	if (
+		isinstance(keep_open_on_risk, bool)
+		or not isinstance(keep_open_on_risk, int)
+		or not 0 <= keep_open_on_risk <= MAX_KEEP_OPEN_SECONDS
+	):
+		raise ValueError(f"keep_open_on_risk 必须是 0–{MAX_KEEP_OPEN_SECONDS} 之间的整数秒")
 	config = _get_platform_config(platform)
 	from boss_agent_cli.api.client import AccountRiskError, PlatformRiskError
 	from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
@@ -767,6 +805,7 @@ def login_via_browser(*, timeout: int = 120, platform: str = "zhipin") -> dict[s
 		except PlatformRiskError as error:
 			if "login_diagnostic" not in error.details:
 				error.details["login_diagnostic"] = login_diagnostic(page, stage=stage)
+			_hold_browser_open_on_risk(keep_open_on_risk)
 			raise
 		finally:
 			with suppress(Exception):

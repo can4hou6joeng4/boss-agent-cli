@@ -27,6 +27,13 @@ SCHEMA_DATA = {
 					"maximum": 3600,
 					"description": "登录超时时间（1-3600 秒）",
 				},
+				"--keep-open-on-risk": {
+					"type": "int",
+					"default": 0,
+					"minimum": 0,
+					"maximum": 600,
+					"description": "命中平台风控 / 安全页时，关闭自建扫码浏览器前保留窗口供查看的秒数；仅交互终端生效，CDP 复用窗口不受影响",
+				},
 				"--cdp": {
 					"type": "bool",
 					"default": False,
