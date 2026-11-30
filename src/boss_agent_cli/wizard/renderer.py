@@ -240,6 +240,8 @@ _CRAWL_STATUS_LABELS = {
 	"risk_stopped": "风控暂停",
 	"budget_stopped": "预算已用完",
 	"throttle_stopped": "节流等待超时",
+	"timeout_stopped": "任务已超时",
+	"workflow_stopped": "工作流已终止",
 	"failed": "执行失败",
 }
 
@@ -1742,6 +1744,8 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 				"risk_stopped",
 				"budget_stopped",
 				"throttle_stopped",
+				"timeout_stopped",
+				"workflow_stopped",
 				"stopped",
 				"stop_requested",
 			}
