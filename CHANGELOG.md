@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `crawl stop` 在断点内容损坏（`params` / `hook_results` / 计数列）时不再拒绝写停止标记：控制路径改用轻量读取确认活跃态，先受理停止并以 `checkpoint_corrupt: true` 说明不能 resume；`crawl_runs.status` 增加枚举校验，未知状态（如 `"RUNNING"`）按记录损坏 fail-closed，不再被 `crawl status` 当成功透传或被 `crawl stop` 当成终态。wizard 的 `crawl_stop` action 同口径（Issue #3410）。
+
 ## [3.9.73] - 2026-11-30
 
 ### Changed

@@ -3073,7 +3073,24 @@ def _crawl_stop(context: ActionContext, inputs: Mapping[str, Any], prior: Mappin
 	run_id = _require_run_id(inputs)
 	settle_reason = None
 	with CacheStore(context.data_dir / "cache" / "boss_agent.db") as cache:
-		run = cache.get_crawl_run(run_id)
+		try:
+			run = cache.get_crawl_run(run_id)
+		except CacheRecordInvalid:
+			# 先写后读（Issue #3410）：断点内容损坏不应挡住停止。轻量读取确认
+			# 仍是活跃态后先写停止标记，再按成功返回并提示不能 resume。
+			control = cache.get_crawl_run_control(run_id)
+			if control is None:
+				raise WorkflowActionError("CRAWL_RUN_NOT_FOUND", f"未找到 crawl run: {run_id}") from None
+			if control["status"] not in ("queued", "running"):
+				raise _crawl_run_finished_error(context, run_id, control["status"]) from None
+			accepted, stop_status = cache.stop_active_crawl_run(run_id)
+			if not accepted:
+				raise _crawl_run_finished_error(context, run_id, stop_status or control["status"]) from None
+			status_command = _hint_command(context, f"crawl status {positional_hint(run_id)}")
+			return StepResult(
+				{"run_id": run_id, "status": "stop_requested", "checkpoint_corrupt": True},
+				next_action=status_command,
+			)
 		if run is None:
 			raise WorkflowActionError("CRAWL_RUN_NOT_FOUND", f"未找到 crawl run: {run_id}")
 		# 与 `boss crawl stop` 同口径（Issue #1574 #1786 #2465）：终态任务上的

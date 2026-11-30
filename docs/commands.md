@@ -142,7 +142,7 @@ boss crawl stop <run_id>
 | `boss crawl start <query> --city <城市或代码> [...]` | 创建后台任务并立即返回 `run_id`；供本地任务调度使用 |
 | `boss crawl status <run_id>` / `boss crawl results <run_id>` | 仅读取 SQLite 中的页游标、风险状态、详情进度和已持久化职位；不打开浏览器。`status` 探测执行锁并回报 `executor_active`，`running` 无执行器时标记 `running_stale`、`queued` 超出交接窗口时标记 `queue_overdue`，queued / running 的任务同时回报待处理的 `stop_requested`；执行器已退出而停止请求未被消费时，下一步建议 `crawl stop` 按断点结算，而不是会先清除标记的 `crawl resume --background`；向导与 MCP 的 `crawl_status` 步骤同口径 |
 | `boss crawl resume <run_id> [--pages N] [--with-detail] [--background]` | 从页游标、已见职位和待补详情队列恢复；`--background` 立即返回以便轮询；可提高正数页数上限并补全详情，不重复写入已完成项 |
-| `boss crawl stop <run_id>` | 请求运行中任务在下一个安全点停止并保留 checkpoint；仅对 queued / running 生效。执行器已退出（执行锁空闲）时按断点结算 `stopped` 并回报 `stale_recovered`；向导与 MCP 的 `crawl_stop` 步骤同口径。已结束的任务返回 `CRAWL_RUN_FINISHED` |
+| `boss crawl stop <run_id>` | 请求运行中任务在下一个安全点停止并保留 checkpoint；仅对 queued / running 生效。执行器已退出（执行锁空闲）时按断点结算 `stopped` 并回报 `stale_recovered`；向导与 MCP 的 `crawl_stop` 步骤同口径。已结束的任务返回 `CRAWL_RUN_FINISHED`。断点内容（`params` / `hook_results` / 计数列）损坏时仍先写停止标记，成功信封带 `checkpoint_corrupt: true`，`operator_actions` 说明不能 resume、确认执行器退出后再新建任务；`status` 不是已知枚举值时按记录损坏返回 `CACHE_RECORD_INVALID` |
 | `boss crawl shortlist <run_id> (--all \| --selector <csel_...>)` | 将 crawl 结果导入原项目的本地候选池；不请求平台，保留内部职位关联和详情缓存供 `boss ai fit` 使用 |
 
 MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若显式提供，必须是非空数组，元素为非空且互不重复的字符串。工具 schema 声明这些约束，入口在启动 CLI 子进程前按 `INVALID_PARAM` 拒绝非法值。
