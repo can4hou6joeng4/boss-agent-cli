@@ -21,7 +21,7 @@ for feature batches and major versions for breaking changes.
 - GitHub Pages 站点（`demo/index.html` 的版本链接与指标、`demo/llms.txt` 的版本与计数）已同步；`tests/test_agent_docs.py` 会校验（`demo/keynote-animation` 等发布素材是历史版本，不随发版修改）。
 - `ROADMAP.md` / `ROADMAP.en.md` 只记录方向与里程碑，发版时无需改动；`tests/test_agent_docs.py` 会断言它们链接到 `CHANGELOG.md` 与 GitHub Releases，且不重新长出逐版本列表。
 - `server.json` 的 `version` 与 OCI package identifier 已更新到本次版本；`tests/test_mcp_registry_manifest.py` 会对照 `__version__` 校验，漏改会失败。
-- 首次发布后确认 GitHub Packages 里的 GHCR 镜像已设为 public，`registry` job 能重新运行并通过；PyPI 项目侧注册 `release.yml` 的 trusted publisher 后，新版本应显示 Attestations，届时可移除 `PYPI_API_TOKEN` secret。
+- 发版后确认 GHCR 镜像可匿名拉取（`v3.9.69` 实测公开；若某次推送后变为私有，在 GitHub Packages 的包设置里设为 public，再重跑失败的 `registry` job）；PyPI 项目侧注册 `release.yml` 的 trusted publisher 后，新版本应显示 Attestations，届时可移除 `PYPI_API_TOKEN` secret。
 
 ## 2. Local verification
 
