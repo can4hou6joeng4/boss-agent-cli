@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.75] - 2026-11-30
+
 ### Fixed
 
 - 修复 3.9.74 的状态枚举回归：`crawl_runs.status` 的合法值漏掉了执行器自己会落库的 `throttle_stopped`（本地共享请求预算等待超时），导致 `crawl status` / `crawl stop` / `crawl resume` 把可恢复的断点误报为 `CACHE_RECORD_INVALID` 并引导新建任务。写入边界 `create_crawl_run` / `update_crawl_run` 现在与读取枚举同源校验，新增状态未登记会在落库前失败；向导 TTY 补齐 `timeout_stopped` / `workflow_stopped` 的状态标签与警示色（Issue #3413）。
