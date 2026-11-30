@@ -6,6 +6,7 @@ from boss_agent_cli.api.proxy import ProxyConfigurationError, resolve_proxy
 from boss_agent_cli.api.request_budget import RequestBudgetExceeded
 from boss_agent_cli.api.zhipin_errors import is_platform_success_code, normalize_risk_code
 from boss_agent_cli.auth.browser import (
+	MAX_KEEP_OPEN_SECONDS,
 	ReusedSessionStaleError,
 	login_via_browser,
 	login_via_cdp,
@@ -199,6 +200,7 @@ class AuthManager:
 		force_cdp: bool = False,
 		force_relogin: bool = False,
 		ignore_risk_lock: bool = False,
+		keep_open_on_risk: int = 0,
 	) -> dict[str, Any]:
 		"""三级降级登录：Cookie 提取 → CDP 自动探测 → patchright 扫码。
 
@@ -208,12 +210,20 @@ class AuthManager:
 				浏览器 Cookie 提取，CDP 路径不扫描已登录 context 并清掉目标平台域 cookie
 				后重新登录。与 ``force_cdp`` 正交。
 			ignore_risk_lock: 历史兼容参数，不再跳过锁检查；仅用户显式清除本地锁后允许恢复。
+			keep_open_on_risk: 扫码链路命中风控 / 安全页时，关闭 CLI 自建浏览器前
+				保留窗口的秒数（0 表示立即关闭）。CDP 复用用户自己的窗口，不受影响。
 		"""
 		# 超过上界的等待窗口是确定性输入错误（Issue #2303）：CLI 用 IntRange 在解析
 		# 阶段拒绝，Python API 调用也要在碰浏览器之前失败，不能等到
 		# ``time.time() + timeout`` 抛 OverflowError 或被报成可重试的网络错误。
 		if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= MAX_LOGIN_TIMEOUT_SECONDS:
 			raise ValueError(f"timeout 必须是 1–{MAX_LOGIN_TIMEOUT_SECONDS} 之间的整数秒")
+		if (
+			isinstance(keep_open_on_risk, bool)
+			or not isinstance(keep_open_on_risk, int)
+			or not 0 <= keep_open_on_risk <= MAX_KEEP_OPEN_SECONDS
+		):
+			raise ValueError(f"keep_open_on_risk 必须是 0–{MAX_KEEP_OPEN_SECONDS} 之间的整数秒")
 		self._check_cdp_login_risk_lock(cdp_url)
 		method = "未知"
 		token: dict[str, Any] | None = None
@@ -274,7 +284,11 @@ class AuthManager:
 		# 风控锁，不能把另一进程新写下的一致锁完全忽略（Issue #2394）。
 		self._check_cdp_login_risk_lock(cdp_url)
 		try:
-			token = login_via_browser(timeout=timeout, platform=self._platform)
+			token = login_via_browser(
+				timeout=timeout,
+				platform=self._platform,
+				keep_open_on_risk=keep_open_on_risk,
+			)
 		except PlatformRiskError as error:
 			self._record_cdp_risk_lock(cdp_url, error=error)
 			raise

@@ -93,7 +93,7 @@ def test_login_falls_back_to_browser_when_cdp_login_fails(
 		result = manager.login(timeout=30)
 
 	mock_login_via_cdp.assert_called_once_with(cdp_url=None, timeout=30, platform="zhipin", reuse_existing=True)
-	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin", keep_open_on_risk=0)
 	store.save.assert_called_once_with({"cookies": {"wt2": "browser-cookie"}, "stoken": "browser-token"})
 	assert result["_method"] == "扫码登录"
 
@@ -160,7 +160,7 @@ def test_login_still_falls_back_when_cdp_login_itself_raises_connection_error(
 
 	result = AuthManager(tmp_path).login(timeout=30)
 
-	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin", keep_open_on_risk=0)
 	store.save.assert_called_once_with({"cookies": {"wt2": "browser-cookie"}, "stoken": "browser-token"})
 	assert result["_method"] == "扫码登录"
 
@@ -189,7 +189,7 @@ def test_login_goes_straight_to_browser_when_cdp_unavailable(
 
 	http_client.assert_not_called()
 	http_get.assert_not_called()
-	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin", keep_open_on_risk=0)
 	store.save.assert_called_once_with(browser_token)
 	assert result["_method"] == "扫码登录"
 
@@ -217,7 +217,7 @@ def test_login_falls_back_to_scan_when_cdp_probe_payload_not_object(
 
 	result = AuthManager(tmp_path).login(timeout=30)
 
-	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin", keep_open_on_risk=0)
 	store.save.assert_called_once_with(browser_token)
 	assert result["_method"] == "扫码登录"
 

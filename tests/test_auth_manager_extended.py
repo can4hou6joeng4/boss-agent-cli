@@ -98,7 +98,7 @@ def test_login_falls_back_to_browser_when_cdp_login_raises(
 	result = manager.login(timeout=30)
 
 	mock_login_via_cdp.assert_called_once()
-	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=30, platform="zhipin", keep_open_on_risk=0)
 	assert result["_method"] == "扫码登录"
 
 
@@ -123,7 +123,7 @@ def test_login_uses_patchright_directly_when_cdp_unavailable(
 	manager = AuthManager(tmp_path)
 	result = manager.login(timeout=20)
 
-	mock_login_via_browser.assert_called_once_with(timeout=20, platform="zhipin")
+	mock_login_via_browser.assert_called_once_with(timeout=20, platform="zhipin", keep_open_on_risk=0)
 	assert result["_method"] == "扫码登录"
 	assert manager._token["stoken"] == "bt"
 

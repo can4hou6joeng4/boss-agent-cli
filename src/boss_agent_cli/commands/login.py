@@ -7,7 +7,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
-from boss_agent_cli.auth.manager import MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
+from boss_agent_cli.auth.manager import MAX_KEEP_OPEN_SECONDS, MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
 from boss_agent_cli.commands._login_errors import classify_login_error
 from boss_agent_cli.display import (
 	INTERNAL_ERROR_TYPES,
@@ -96,11 +96,19 @@ def _reject_conflicting_options(
 @click.option("--cdp", is_flag=True, default=False, help="强制 CDP 模式（跳过 Cookie 提取，CDP 不可用直接报错）")
 @click.option("--force", is_flag=True, default=False, help="不复用任何既有登录态：跳过本地 Cookie 提取，CDP 下不复用已登录 context 并清掉目标平台 cookie 后重新登录")
 @click.option("--ignore-risk-lock", is_flag=True, default=False, help="历史兼容参数，不再跳过 BOSS 本地风控锁；恢复请由用户执行 clean --risk-lock")
+@click.option(
+	"--keep-open-on-risk",
+	"keep_open_on_risk",
+	default=0,
+	type=click.IntRange(min=0, max=MAX_KEEP_OPEN_SECONDS),
+	show_default=True,
+	help=f"命中平台风控 / 安全页时，关闭自建扫码浏览器前保留窗口供查看的秒数（0-{MAX_KEEP_OPEN_SECONDS}）；仅交互终端生效，CDP 复用窗口不受影响",
+)
 @click.option("--curl-file", type=click.File("r", encoding="utf-8"), default=None, help="从 Copy as cURL (bash) 文件导入 BOSS 登录态；- 表示标准输入")
 @click.pass_context
 def login_cmd(
 	ctx: click.Context, timeout: int, cookie_source: str | None, cdp: bool, force: bool,
-	ignore_risk_lock: bool, curl_file: TextIO | None,
+	ignore_risk_lock: bool, keep_open_on_risk: int, curl_file: TextIO | None,
 ) -> None:
 	"""登录当前招聘平台（按平台走对应的 Cookie / CDP / 浏览器降级链路）"""
 	data_dir = ctx.obj["data_dir"]
@@ -123,6 +131,7 @@ def login_cmd(
 				force_cdp=cdp,
 				force_relogin=force,
 				ignore_risk_lock=ignore_risk_lock,
+				keep_open_on_risk=keep_open_on_risk,
 			)
 		method = token.pop("_method", "未知")
 		status_cmd = boss_command_for_ctx(ctx, "status", include_data_dir=True)
