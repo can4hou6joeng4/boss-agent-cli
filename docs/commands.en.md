@@ -50,6 +50,8 @@ In a TTY only `operator_actions` is rendered, to stderr; `next_actions` stays an
 
 **Envelope and exit codes**: every command writes exactly one seven-key JSON envelope to stdout; by default `exit 0` ⇔ `ok=true` and `exit 1` ⇔ `ok=false`. The optional global `--exit-codes sysexits` returns semantic exit codes per error class (77 auth; 75 rate-limit/budget/timeout/busy workflow; 78 params/config; 69 risk/platform-unsupported; 70 internal error; otherwise 1) so scripts can branch on failure type; the envelope itself is unchanged. Global options (`--json`, `--data-dir`, `--platform`, `--cdp-url`, and the rest) must come before the subcommand, for example `boss --json search golang`. Placing one after the subcommand returns `INVALID_PARAM` and says that the option is global.
 
+The envelope's `command` field is a stable command identifier; match it as a complete string rather than inferring it from CLI spelling. Three historical styles coexist: top-level names (`config`, `resume`), dotted hierarchies (`crawl.status`, `ai.local.status`), and flat hyphenated names (`favorites-list`, `recruiter-jobs-list`). New values must be registered in the vocabulary guard (`tests/test_cli_invariants.py`); unifying the styles is a breaking contract change, tracked in Issue #809.
+
 ## Basics
 
 | Command | Description |

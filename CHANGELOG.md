@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/commands.md` / `.en.md` 说明信封 `command` 字段的三种历史取值风格：按完整字符串匹配、不按 CLI 拼写推断，新增取值由词汇表守卫约束（Issue #809）。
+
 ## [3.9.71] - 2026-11-30
 
 ### Added

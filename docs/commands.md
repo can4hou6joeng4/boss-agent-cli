@@ -46,6 +46,8 @@ TTY 下只把 `operator_actions` 渲染到 stderr；`next_actions` 是纯 Agent 
 
 **信封与退出码**：每条命令在 stdout 只输出一个七键 JSON 信封；默认 `exit 0` ⇔ `ok=true`、`exit 1` ⇔ `ok=false`。可选全局 `--exit-codes sysexits` 按错误类别返回语义化退出码（77 认证；75 限流/预算/超时/workflow 占用；78 参数/配置；69 风控/平台不支持；70 内部错误；其余 1），供脚本按失败类型分支；信封内容不变。全局选项（`--json`、`--data-dir`、`--platform`、`--cdp-url` 等）必须写在子命令之前，例如 `boss --json search 关键词`；写在子命令后面会返回 `INVALID_PARAM`，并说明该选项是全局的。
 
+信封的 `command` 字段是稳定的命令标识，Agent 应按完整字符串匹配，不要按 CLI 拼写推断。目前同时存在三种历史风格：一级命令名（`config`、`resume`）、点号层级（`crawl.status`、`ai.local.status`）与连字符扁平（`favorites-list`、`recruiter-jobs-list`）；新增取值必须先登记词汇表（`tests/test_cli_invariants.py` 守卫），统一命名属于破坏性契约变更，见 Issue #809。
+
 ## 基础操作
 
 | 命令 | 说明 |
