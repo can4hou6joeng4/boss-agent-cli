@@ -5385,7 +5385,7 @@ def test_ai_assist_rejects_invalid_numeric_ai_config(tmp_path, monkeypatch, key,
 	assert not post.called, "坏配置必须在发请求之前拦下"
 
 
-@pytest.mark.parametrize("status", ["completed", "failed", "stopped", "risk_stopped"])
+@pytest.mark.parametrize("status", ["completed", "budget_stopped", "stopped", "risk_stopped"])
 def test_crawl_stop_action_rejects_finished_run(tmp_path, status):
 	"""wizard 的 crawl_stop 与 `boss crawl stop` 同口径（Issue #1786）。"""
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:

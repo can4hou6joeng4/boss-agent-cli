@@ -84,7 +84,7 @@ def test_search_explicit_empty_city_overrides_preset(
 # ── Issue #1574：终态 run 不接受 stop ─────────────────────────────
 
 
-@pytest.mark.parametrize("status", ["completed", "failed", "stopped", "risk_stopped"])
+@pytest.mark.parametrize("status", ["completed", "budget_stopped", "stopped", "risk_stopped"])
 def test_crawl_stop_rejects_finished_run(tmp_path, status):
 	_seed_run(tmp_path, "done-1", status)
 	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "crawl", "stop", "done-1"])

@@ -1501,6 +1501,42 @@ def status_cmd(ctx: click.Context, run_id: str) -> None:
 	)
 
 
+def _stop_corrupt_checkpoint(
+	ctx: click.Context,
+	cache: CacheStore,
+	run_id: str,
+	exc: CacheRecordInvalid,
+) -> bool:
+	"""断点内容损坏时的尽力停止（Issue #3410）。
+
+	``stop_active_crawl_run`` 只依赖状态与行是否存在；``params`` / ``hook_results``
+	等断点内容损坏不应阻止停止一个可能仍在发请求的执行器。轻量读取确认仍是
+	活跃态后先写停止标记，再用成功信封说明断点已损坏、不能 resume。
+	返回 False 表示无法按活跃任务处理，调用方继续报 ``CACHE_RECORD_INVALID``。
+	"""
+	control = cache.get_crawl_run_control(run_id)
+	if control is None or control["status"] not in _UNSETTLED_STATUSES:
+		return False
+	accepted, _ = cache.stop_active_crawl_run(run_id)
+	if not accepted:
+		return False
+	status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True)
+	handle_output(
+		ctx,
+		"crawl.stop",
+		{"run_id": run_id, "status": "stop_requested", "checkpoint_corrupt": True},
+		render=lambda d: render_action_result(d, title="crawl stop", next_steps=[status_command]),
+		hints={
+			"next_actions": [status_command],
+			"operator_actions": [
+				f"停止标记已写入，但本地断点内容损坏（{exc}）；该任务不能 resume，确认后台执行器退出后请新建 crawl 任务。",
+				"crawl status 会报告这条记录损坏，这是预期结果；不要反复重试 stop。",
+			],
+		},
+	)
+	return True
+
+
 @crawl_group.command("stop")
 @click.argument("run_id")
 @click.pass_context
@@ -1513,7 +1549,14 @@ def stop_cmd(ctx: click.Context, run_id: str) -> None:
 	settle_reason = None
 	try:
 		with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
-			run = cache.get_crawl_run(run_id)
+			try:
+				run = cache.get_crawl_run(run_id)
+			except CacheRecordInvalid as exc:
+				# 先写后读：断点内容损坏时仍要把停止标记交给可能还在跑的执行器
+				# （与 wizard --stop 的控制路径同口径，Issue #1128 / #3410）。
+				if _stop_corrupt_checkpoint(ctx, cache, run_id, exc):
+					return
+				raise
 			status = str(run["status"]) if run is not None else None
 			if run is not None and status in _UNSETTLED_STATUSES:
 				# 交接中的 worker 可能马上取锁。向它写停止标记即可。

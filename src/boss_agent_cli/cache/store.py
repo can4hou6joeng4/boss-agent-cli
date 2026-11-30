@@ -333,6 +333,22 @@ _CRAWL_MAX_RESERVED_AHEAD_SECONDS = 3600.0
 #: 单次预留允许额外超出的余量，覆盖调用方时钟抖动。
 _CRAWL_FUTURE_SKEW_SECONDS = 60.0
 
+#: ``crawl_runs.status`` 的合法取值。写入方只产生这些状态；读取边界遇到其他
+#: 字符串（包括大小写漂移）按记录损坏拒绝：``crawl stop`` 依赖精确匹配判断
+#: 活跃态，未知状态会被误判成「已结束」，真正在跑的执行器就停不下来。
+CRAWL_RUN_STATUSES: frozenset[str] = frozenset(
+	{
+		"queued",
+		"running",
+		"completed",
+		"stopped",
+		"risk_stopped",
+		"budget_stopped",
+		"timeout_stopped",
+		"workflow_stopped",
+	}
+)
+
 #: 本地缓存允许的最大未来预留窗口。写入方不应把 created_at 放到当前时间之后；
 #: 更远的有限未来值只可能来自时钟回拨或外部写坏的库（Issue #1647）。
 _CACHE_FUTURE_SKEW_SECONDS = 60.0
@@ -1157,6 +1173,16 @@ class CacheStore:
 				raise CacheRecordInvalid(
 					"crawl_run", run_id, column, f"期望字符串，实际是 {type(record[column]).__name__}"
 				)
+		# 状态枚举校验：停止 / 恢复依赖精确字符串比较。未知状态（如 "RUNNING"）
+		# 会让 `crawl stop` 把活跃任务当成已结束、`crawl status` 以 ok:true 透传
+		# 一个不存在的终态，真正在跑的执行器收不到停止请求（Issue #3410）。
+		if record["status"] not in CRAWL_RUN_STATUSES:
+			raise CacheRecordInvalid(
+				"crawl_run",
+				run_id,
+				"status",
+				f"无法识别的状态 {record['status']!r}；停止与恢复依赖已知状态判断，请重新执行 crawl start 创建任务",
+			)
 		# 输出目录必须是绝对路径：配置允许相对 `--data-dir`，但落盘的必须是解析
 		# 后的绝对路径，否则换个 cwd 的 resume 会把产物写到无关目录（Issue #1481）。
 		# 旧版本断点里的相对路径无法安全推断原始位置，按记录损坏 fail-closed。
@@ -1181,6 +1207,35 @@ class CacheStore:
 				f"期望绝对路径，实际是相对路径 {output_dir!r}；旧断点无法安全恢复，请重新执行 crawl start 创建任务",
 			)
 		return record
+
+	def get_crawl_run_control(self, run_id: str) -> dict[str, Any] | None:
+		"""只读取停止与交接判断需要的字段，不校验断点内容。
+
+		``stop_active_crawl_run`` 只依赖 ``status`` 与行是否存在；``params`` /
+		``hook_results`` / 计数列损坏不应阻止停止一个可能仍在发请求的执行器
+		（Issue #3410）。``status`` 本身类型或枚举漂移时无法判断活跃态，仍按
+		记录损坏 fail-closed；``updated_at`` 与完整读取同口径容忍漂移。
+		"""
+		row = self._conn.execute(
+			"SELECT run_id, status, stop_requested, updated_at FROM crawl_runs WHERE run_id = ?",
+			(run_id,),
+		).fetchone()
+		if row is None:
+			return None
+		status = _decode_text_column("crawl_run", run_id, "status", row[1])
+		if status not in CRAWL_RUN_STATUSES:
+			raise CacheRecordInvalid(
+				"crawl_run",
+				run_id,
+				"status",
+				f"无法识别的状态 {status!r}；停止与恢复依赖已知状态判断，请重新执行 crawl start 创建任务",
+			)
+		return {
+			"run_id": row[0],
+			"status": status,
+			"stop_requested": _decode_bool_column("crawl_run", run_id, "stop_requested", row[2]),
+			"updated_at": _tolerated_timestamp(row[3]),
+		}
 
 	def update_crawl_run_params(self, run_id: str, params: dict[str, Any]) -> None:
 		self._conn.execute(

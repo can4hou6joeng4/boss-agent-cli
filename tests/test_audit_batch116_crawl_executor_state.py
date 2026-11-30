@@ -253,22 +253,24 @@ def test_stop_reports_run_deleted_before_the_write(tmp_path, monkeypatch):
 	assert json.loads(result.stdout)["error"]["code"] == "CRAWL_RUN_NOT_FOUND"
 
 
-def test_stop_on_drifted_next_page_reports_corrupt_record_without_changes(tmp_path):
-	# 断点数值列漂移与 status / resume 同口径：报 CACHE_RECORD_INVALID，
-	# 失败的调用不改动任务（不能借 stale 探测顺手把行覆盖成 stopped）。
+def test_stop_on_drifted_next_page_still_writes_stop_marker(tmp_path):
+	# 断点数值列漂移不再挡住停止：控制路径只需 status / 交接时间，先写停止
+	# 标记交给执行器消费，但不借 stale 探测顺手把行覆盖成 stopped（Issue #3410）。
 	_seed_run(tmp_path, status="running")
 	with CacheStore(_db(tmp_path)) as cache:
 		cache._conn.execute("UPDATE crawl_runs SET next_page = 'abc' WHERE run_id = 'run-1'")
 		cache._conn.commit()
 	result = _invoke(tmp_path, "stop", "run-1")
 
-	assert result.exit_code == 1, result.output
-	assert json.loads(result.stdout)["error"]["code"] == "CACHE_RECORD_INVALID"
+	assert result.exit_code == 0, result.output
+	payload = json.loads(result.stdout)
+	assert payload["ok"] is True
+	assert payload["data"]["checkpoint_corrupt"] is True
 	with CacheStore(_db(tmp_path)) as cache:
 		row = cache._conn.execute(
 			"SELECT status, stop_requested, next_page FROM crawl_runs WHERE run_id = 'run-1'"
 		).fetchone()
-	assert row == ("running", 0, "abc")
+	assert row == ("running", 1, "abc")
 
 
 def test_crawl_executor_active_round_trips_the_execution_lock(tmp_path):
