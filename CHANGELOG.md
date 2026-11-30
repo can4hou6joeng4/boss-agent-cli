@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `output.py` 现在也把没有口令段的 URL userinfo（`scheme://token@host`）遮成 `[REDACTED]@host`，token 型 base_url 不再从 `ai config` 的查看 / 更新信封泄露（Issue #3389）。
+- `ai config` 查看与 `ai local status` 在输出成功信封前统一校验 provider / model / base_url / temperature / max_tokens，类型或语法漂移按 `CONFIG_INVALID` 报出修复命令，不再「诊断健康、执行失败」（Issue #3390）。
+- 未知 provider 的错误回显按服务端错误体同一规则遮蔽 `sk-` / `ak-` / `rk-` 形态值，避免误填的密钥进入信封（Issue #3391）。
+
 ## [3.9.67] - 2026-11-29
 
 ### Fixed

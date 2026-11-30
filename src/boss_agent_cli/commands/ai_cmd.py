@@ -21,6 +21,7 @@ from boss_agent_cli.ai.config import (
 	ai_text_setting,
 	normalize_base_url,
 	provider_endpoint,
+	validate_ai_settings,
 )
 from boss_agent_cli.ai.prompts import (
 	CHAT_COACH_PROMPT,
@@ -34,7 +35,7 @@ from boss_agent_cli.ai.prompts import (
 	RESUME_SUGGEST_PROMPT,
 	SUGGEST_KEYWORDS_PROMPT,
 )
-from boss_agent_cli.ai.service import AIService, AIServiceError, recovery_action_for
+from boss_agent_cli.ai.service import AIService, AIServiceError, mask_secret_like, recovery_action_for
 from boss_agent_cli.cache.store import CacheStore
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
@@ -551,6 +552,13 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 	)
 	if not has_updates:
 		config = store.load_config()
+		# 诊断输出不能比执行路径更乐观：类型 / 语法漂移的配置在这里就按
+		# CONFIG_INVALID 拒绝，避免 ai reply 确定性失败而 ai config 报 ok（Issue #3390）。
+		try:
+			validate_ai_settings(config)
+		except AIConfigValueError as exc:
+			_ai_config_invalid(ctx, exc)
+			return
 		config["api_key_set"] = store.api_key_is_set()
 		config.pop("ai_api_key", None)
 		# 回显解析后的实际端点：只设 --provider 时 ai_base_url 是空的，
@@ -642,7 +650,12 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 			if provider == "custom":
 				message = "provider 'custom' 需要同时传 --base-url（自建 OpenAI 兼容端点）"
 			else:
-				message = f"未知 AI provider: {provider!r}，可选: {', '.join(sorted(PROVIDER_BASE_URLS))}"
+				# 用户常把 API key 误填进 --provider：回显前按与服务端错误体同一份
+				# 规则遮蔽 sk- / ak- / rk- 片段（Issue #3391）。
+				message = (
+					f"未知 AI provider: {mask_secret_like(provider)!r}，"
+					f"可选: {', '.join(sorted(PROVIDER_BASE_URLS))}"
+				)
 			handle_error_output(
 				ctx, "ai-config",
 				code="INVALID_PARAM",
