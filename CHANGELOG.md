@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 `server.json` 与发布工作流中的 GHCR 镜像 / 官方 MCP Registry 发布步骤；镜像带 `io.modelcontextprotocol.server.name` 所有权标签，Registry 条目使用 OCI 包，避免 PyPI 多入口与 `[mcp]` extra 在通用宿主里的启动歧义（#1113）。
+- 发布工作流的 PyPI 步骤改为 `uv publish --trusted-publishing automatic`：配置 trusted publisher 后走 OIDC 并上传 attestations，未配置时回退现有 token，不改变当前发布可用性（#1113）。
+
 ## [3.9.68] - 2026-11-30
 
 ### Changed

@@ -1,3 +1,4 @@
+<!-- mcp-name: io.github.can4hou6joeng4/boss-agent-cli -->
 <div align="center">
 
 <img src="docs/assets/logo.png" width="112" alt="boss-agent-cli logo">

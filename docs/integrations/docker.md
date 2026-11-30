@@ -20,9 +20,13 @@ works and then cannot log in. Log in on the host, then mount the credentials.
 The same applies to any command that needs the browser channel: `resume export pdf`,
 `crawl run`, and CDP-backed automation paths stay on the host.
 
-No image is published to a registry. Building locally from this repo keeps the
-"one command to start" experience without a release-time image rebuild and
-registry-drift problem.
+Each `v*` tag also publishes `ghcr.io/can4hou6joeng4/boss-agent-cli:<version>`
+(and `:latest`) from the same `uv.lock`; that image is the OCI package behind the
+official MCP Registry entry. Building locally from this repo remains supported and
+keeps the "one command to start" experience when you want to match your own
+checkout. The Registry validator only reads public images: on the first release that
+publishes the image, set the GHCR package visibility to public in the package
+settings, then re-run the failed `registry` job.
 
 ## Prerequisites
 
