@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.9.68] - 2026-11-30
+
+### Changed
+
+- `ROADMAP` 不再复制逐版本发布清单，改为方向与已完成里程碑；README 增加 PyPI 版本 / CI 徽章与更新日志入口，并补充 Agent harness 定位（#3395）。
+
 ### Fixed
 
 - `output.py` 现在也把没有口令段的 URL userinfo（`scheme://token@host`）遮成 `[REDACTED]@host`，token 型 base_url 不再从 `ai config` 的查看 / 更新信封泄露（Issue #3389）。
