@@ -344,6 +344,76 @@ def test_run_emits_resume_hint_when_run_stops_early(tmp_path, monkeypatch):
 	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl resume run-stopped")
 
 
+def _stopped_outcome():
+	class _Outcome:
+		run_id = "run-stopped"
+		status = "stopped"
+
+		def as_dict(self):
+			return {"run_id": self.run_id, "status": self.status, "output_paths": {}}
+
+	return _Outcome()
+
+
+def _stub_run_outcome(monkeypatch) -> None:
+	from boss_agent_cli.commands import crawl as crawl_module
+
+	monkeypatch.setattr(crawl_module.CrawlService, "create_and_run", lambda self, settings: _stopped_outcome())
+
+
+def test_run_stopped_after_user_stop_does_not_suggest_resume(tmp_path, monkeypatch):
+	"""用户 stop 在 run 期间被消费后，next_actions 不能是会清标记的 resume（Issue #1238）。
+
+	服务层把 CrawlStopRequested 落成 ``stopped`` 但保留 ``stop_requested``；
+	前台 resume 默认 ``clear_stop=True``，跟随旧提示就等于撤销用户刚发出的停止。
+	"""
+	_seed_run(tmp_path, "run-stopped", status="stopped", jobs=0)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		assert cache.request_crawl_stop("run-stopped") is True
+
+	_stub_run_outcome(monkeypatch)
+	runner = CliRunner()
+	_enable_research(runner, tmp_path)
+	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
+
+	assert result.exit_code == 0, result.output
+	payload = _envelope(result)
+	assert payload["data"]["status"] == "stopped"
+	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl status run-stopped")
+	assert any("清除停止标记" in action for action in payload["hints"]["operator_actions"])
+
+
+def test_run_stopped_without_stop_marker_keeps_resume_hint(tmp_path, monkeypatch):
+	"""意外中断落 stopped 且行上无停止标记时，resume 仍是正确的恢复指引。"""
+	_seed_run(tmp_path, "run-stopped", status="stopped", jobs=0)
+
+	_stub_run_outcome(monkeypatch)
+	runner = CliRunner()
+	_enable_research(runner, tmp_path)
+	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
+
+	assert result.exit_code == 0, result.output
+	payload = _envelope(result)
+	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl resume run-stopped")
+
+
+def test_run_stopped_with_corrupt_control_row_does_not_suggest_resume(tmp_path, monkeypatch):
+	"""控制行读不出来时按有停止标记保守处理，不给会清标记的 resume。"""
+	_seed_run(tmp_path, "run-stopped", status="stopped", jobs=0)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache._conn.execute("UPDATE crawl_runs SET status = 'no-such-status' WHERE run_id = ?", ("run-stopped",))
+		cache._conn.commit()
+
+	_stub_run_outcome(monkeypatch)
+	runner = CliRunner()
+	_enable_research(runner, tmp_path)
+	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
+
+	assert result.exit_code == 0, result.output
+	payload = _envelope(result)
+	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl status run-stopped")
+
+
 def test_run_risk_stopped_warns_when_risk_lock_not_persisted(tmp_path, monkeypatch):
 	"""风险锁没写盘时，成功信封必须说明新进程不再受保护（Issue #1281）。"""
 	from boss_agent_cli.commands import crawl as crawl_module

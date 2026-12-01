@@ -344,16 +344,36 @@ def crawl_cmd(
 				unlock_actions = unlock_operator_actions(
 					boss_command_for_ctx(ctx, "clean --risk-lock", include_data_dir=True)
 				)
+				# 终态不回显 stop_requested（_with_executor_state）：用户 stop 后
+				# stop_requested 保留在任务行上，checkpoint.resume_command 会先清除
+				# 标记再继续采集，不能作为错误信封的恢复命令（Issue #1238 / #3421）。
+				stop_pending = False
+				if status["status"] == "stopped" and run_id:
+					control = cache.get_crawl_run_control(run_id)
+					stop_pending = bool(control is not None and control["stop_requested"])
+				hints: dict[str, list[str]] | None
+				if stop_pending:
+					status_command = boss_command_for_ctx(
+						ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True
+					)
+					recovery_action = status_command
+					hints = {"operator_actions": [
+						"任务已按停止请求结束，未继续采集；如需继续，显式执行 "
+						f"{status['checkpoint']['resume_command']}（它会清除停止标记）",
+					]}
+				else:
+					recovery_action = "；".join(unlock_actions) if is_risk_stopped else status["checkpoint"]["resume_command"]
+					hints = {"operator_actions": [*unlock_actions,
+						f"完成人工恢复后，显式执行 {status['checkpoint']['resume_command']} 从原断点继续",
+					]} if is_risk_stopped else None
 				handle_error_output(
 					ctx,
 					"agent.crawl",
 					code="CRAWL_NOT_COMPLETED",
 					message=f"crawl run {run_id} 当前状态为 {status['status']}，不会导入不完整结果",
 					recoverable=True,
-					recovery_action="；".join(unlock_actions) if is_risk_stopped else status["checkpoint"]["resume_command"],
-					hints={"operator_actions": [*unlock_actions,
-						f"完成人工恢复后，显式执行 {status['checkpoint']['resume_command']} 从原断点继续",
-					]} if is_risk_stopped else None,
+					recovery_action=recovery_action,
+					hints=hints,
 				)
 				return
 			imported = import_crawl_shortlist(
