@@ -97,15 +97,15 @@
 | [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) | 2026-04-17 | PR #4992 | ✅ 已合并（2026-04-26） | 已完成 Glama / introspection 前置并成功并入列表，无需继续跟进此阻塞项 |
 | [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | — | — | ⚠️ 渠道限制 | **必须通过 Web UI issue 表单**（`/issues/new?template=recommend-resource.yml`），**禁止 gh CLI**（违规会被封禁，见 docs/CONTRIBUTING.md 明文警告） |
 | [awesome-agents (kyrolabs)](https://github.com/kyrolabs/awesome-agents) | 2026-04-27 | [PR #423](https://github.com/kyrolabs/awesome-agents/pull/423) | ⚠️ 已关闭（2026-04-28） | 由 `botbocks` 直接关闭，**无 review / 无 comment / 无 merge**；同仓库 `Software Development` 分区近期也有多条投稿被静默关闭，暂不建议立刻重投 |
-| [awesome-ai-tools (mahseema)](https://github.com/mahseema/awesome-ai-tools) | 2026-04-27 | [PR #1206](https://github.com/mahseema/awesome-ai-tools/pull/1206) | 🟡 仍为 OPEN | 已按 `Developer tools` 分区提交，继续观察维护者反馈 |
-| [awesome-cli-apps-in-a-csv](https://github.com/toolleeo/awesome-cli-apps-in-a-csv) | 2026-05-28 | [PR #276](https://github.com/toolleeo/awesome-cli-apps-in-a-csv/pull/276) | 🟡 仍为 OPEN | 已按仓库要求修改 `data/apps.csv` 并重新生成 README，归入 `Productivity` |
-| [awesome-cli-apps](https://github.com/agarrharr/awesome-cli-apps) | 2026-05-28 | [PR #1107](https://github.com/agarrharr/awesome-cli-apps/pull/1107) | 🟡 仍为 OPEN | 已按贡献指南以单应用 PR 投稿，归入 `AI / Agents` |
-| [awesome-chinese-ai-agents](https://github.com/FatBy/awesome-chinese-ai-agents) | 2026-05-28 | [PR #2](https://github.com/FatBy/awesome-chinese-ai-agents/pull/2) | 🟡 仍为 OPEN | 已按中文资源格式加入开发工具章节 |
+| [awesome-ai-tools (mahseema)](https://github.com/mahseema/awesome-ai-tools) | 2026-04-27 | [PR #1206](https://github.com/mahseema/awesome-ai-tools/pull/1206) | ⚫ 已由本项目作者自行关闭（2026-07-21，无评论） | 作者主动清理未获反馈的投稿；不重投 |
+| [awesome-cli-apps-in-a-csv](https://github.com/toolleeo/awesome-cli-apps-in-a-csv) | 2026-05-28 | [PR #276](https://github.com/toolleeo/awesome-cli-apps-in-a-csv/pull/276) | ⚫ 已由本项目作者自行关闭（2026-07-21，无评论） | 按仓库要求改了 `data/apps.csv`，长期无反馈；不重投 |
+| [awesome-cli-apps](https://github.com/agarrharr/awesome-cli-apps) | 2026-05-28 | [PR #1107](https://github.com/agarrharr/awesome-cli-apps/pull/1107) | ⚫ 已由维护者 jneidel 关闭（2026-05-28，无评论） | 无理由无评论关单；按本仓库「不强投」策略不再重投 |
+| [awesome-chinese-ai-agents](https://github.com/FatBy/awesome-chinese-ai-agents) | 2026-05-28 | [PR #2](https://github.com/FatBy/awesome-chinese-ai-agents/pull/2) | ⚫ 已由本项目作者自行关闭（2026-07-21，无评论） | 长期无反馈；不重投 |
 | ~~awesome-python-cli (shinokada)~~ | — | — | ❌ 仓库不存在 | 404，从投稿列表移除 |
 
 ### 接续路径
 
-1. **短期**：继续跟进 `awesome-ai-tools` PR #1206；`awesome-agents` PR #423 已转为关闭态观察样本，先不急于重投
+1. **短期**：四个外部投稿 PR 均已关闭（2026-05-28 / 2026-07-21），均无评论；其中三条由本项目作者自行清理，一条由维护者关闭。按「不强投」策略不再对同渠道重投，后续只关注门槛明确的新渠道
 2. **中期**：如果 `awesome-agents` 后续出现明确投稿规范、批量 reopen、或新增同类条目被合并，再决定是否带更强 traction / 描述重投
 3. **长期**：把投稿状态和对外素材与每次 release 同步维护，避免再次出现“外部状态已变化，但仓库内记录仍滞后”的漂移
 
@@ -118,4 +118,4 @@
 | awesome-agents (kyrolabs) | ✅ | 明示 traction（star ≥ 50 建议）；近期 `Software Development` 分区存在 bot 静默关单现象 |
 | awesome-ai-tools | ✅ | 无明示 |
 
-> 策略总结：**不强投**——对于设有 traction 门槛或维护节奏不透明的列表，宁可先观察真实通过模式，也不要反复提交无效 PR。`awesome-mcp-servers` 的 Glama 阻塞已解除并完成合并；`awesome-ai-tools` 仍在待审；`awesome-agents` 已出现 bot 静默关单，后续重点是跟踪规则变化，而不是立即重复投稿。
+> 策略总结：**不强投**——对于设有 traction 门槛或维护节奏不透明的列表，宁可先观察真实通过模式，也不要反复提交无效 PR。`awesome-mcp-servers` 的 Glama 阻塞已解除并完成合并；`awesome-ai-tools` / `awesome-cli-apps-in-a-csv` / `awesome-chinese-ai-agents` 于 2026-07-21 由本项目作者自行关闭，`awesome-cli-apps` 于 2026-05-28 被维护者关闭；`awesome-agents` 已出现 bot 静默关单。后续重点是寻找门槛明确的新渠道，而不是对已关闭渠道重复投稿。
