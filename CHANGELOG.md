@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- eval 新增 `crawl_stop_respect` 场景与 `forbidden_next_action_fragments` 判据：断言用户停止后的信封不会把会清除停止标记的 `crawl resume` 列为机器下一步，fixture 基线（旧提示）同时被记为失败；双语 README 的判据表和计数同步（fixture 5/5）。
+
 ## [3.9.80] - 2026-12-01
 
 ### Changed
