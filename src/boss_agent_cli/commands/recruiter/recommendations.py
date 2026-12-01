@@ -28,7 +28,11 @@ from boss_agent_cli.display import (
 	shell_argument,
 	render_action_result,
 )
-from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent, classify_platform_response
+from boss_agent_cli.services.candidate_actions import (
+	candidate_action_provably_unsent,
+	classify_platform_response,
+	response_provably_unsent,
+)
 from boss_agent_cli.services.pagination import (
 	UNKNOWN_HAS_MORE_OPERATOR_ACTION,
 	dict_rows_from,
@@ -363,6 +367,22 @@ def greet_cmd(
 					ctx, cache, geek_id, job_id, cause_code=code
 				):
 					return
+			# 客户端留下严格 ``request_sent=False`` 证据（浏览器写出前中断）：预约已
+			# 由上面的 retryable 分支释放，信封也必须同口径报可重试的只读错误，
+			# 不能说「不要自动重发」（Issue #3460，与求职者侧 greet / apply 的 #3331 同口径）。
+			if response_provably_unsent(result) and code in {"NETWORK_ERROR", "UNKNOWN"}:
+				handle_platform_error_output(
+					ctx, "recruiter-greet", platform, result, fallback_message="首次招呼未发出"
+				)
+				return
+			# 内嵌 5xx（``{"code": 500}`` / ``{"status": 502}``）与未识别响应都只能
+			# 归为 ``NETWORK_ERROR`` / ``UNKNOWN``：服务端已收到招呼请求，无法证明动作
+			# 没有生效。保留 ``NETWORK_ERROR`` 而信封写死 ``recoverable=false``，会让
+			# code 说可重试、信封说不可恢复且缺 ``replay_safe=false``，Agent 按错误码
+			# 重试就是重放（Issue #3460，与 #3446 / #3458 同口径）。客户端证明未发出
+			# 时保持可重试。
+			if code == "NETWORK_ERROR" and not response_provably_unsent(result):
+				code = "GREET_RESULT_UNKNOWN"
 			_send_error(ctx, code=code if code != "UNKNOWN" else "GREET_RESULT_UNKNOWN", job_id=job_id, details=data)
 			return
 		data["sent"] = True
