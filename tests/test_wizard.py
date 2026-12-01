@@ -3985,6 +3985,69 @@ def test_crawl_outcome_recovery_keeps_checkpoint_directory(tmp_path, status, err
 			assert any(result.next_action in action for action in result.operator_actions)
 
 
+@pytest.mark.parametrize("status", ["timeout_stopped", "throttle_stopped"])
+def test_crawl_outcome_with_pending_stop_marker_reports_stopped(tmp_path, status):
+	"""超时 / 节流终态带未消费停止标记时按停止口径恢复（Issue #2482 同口径）。
+
+	执行器可能先因节流等待或整体超时退出，用户的停止标记仍留在行上；
+	resume 会先清除标记，向导不能把它作为恢复命令。
+	"""
+	from boss_agent_cli.wizard.actions import _crawl_outcome_result
+
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.create_crawl_run(
+			"crawl-1",
+			{
+				"query": "Python",
+				"city_code": "101010100",
+				"pages": 1,
+				"with_detail": False,
+				"browser": {"profile_path": str(tmp_path / "profile"), "cdp_port": 9333},
+				"hook": {"profile": "none", "source": "user-supplied", "directory": None},
+				"limits": {"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": 1},
+			},
+			str(tmp_path / "crawl" / "runs" / "crawl-1"),
+			status=status,
+		)
+		assert cache.request_crawl_stop("crawl-1") is True
+		outcome = replace(_crawl_outcome("crawl-1", status), data_dir=tmp_path, error="fixture stop")
+		with pytest.raises(WorkflowActionError) as exc_info:
+			_crawl_outcome_result(outcome, cache)
+
+	assert exc_info.value.code == "WORKFLOW_STOPPED"
+	assert exc_info.value.recoverable is False
+	assert shlex.split(exc_info.value.recovery_action) == [
+		"boss", "--data-dir", str(tmp_path.resolve()), "crawl", "status", "crawl-1",
+	]
+
+
+def test_crawl_outcome_throttle_without_stop_marker_keeps_budget_error(tmp_path):
+	"""无停止标记的节流停止仍按可重试口径恢复（Issue #1556 行为不变）。"""
+	from boss_agent_cli.wizard.actions import _crawl_outcome_result
+
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.create_crawl_run(
+			"crawl-1",
+			{
+				"query": "Python",
+				"city_code": "101010100",
+				"pages": 1,
+				"with_detail": False,
+				"browser": {"profile_path": str(tmp_path / "profile"), "cdp_port": 9333},
+				"hook": {"profile": "none", "source": "user-supplied", "directory": None},
+				"limits": {"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": 1},
+			},
+			str(tmp_path / "crawl" / "runs" / "crawl-1"),
+			status="throttle_stopped",
+		)
+		outcome = replace(_crawl_outcome("crawl-1", "throttle_stopped"), data_dir=tmp_path, error="throttle wait timeout")
+		with pytest.raises(WorkflowActionError) as exc_info:
+			_crawl_outcome_result(outcome, cache)
+
+	assert exc_info.value.code == "REQUEST_BUDGET_EXHAUSTED"
+	assert "crawl resume crawl-1" in exc_info.value.recovery_action
+
+
 def test_crawl_risk_stop_emits_browser_operator_actions():
 	"""风控停止的文案改为由 step 声明数据，而不是 renderer 猜。"""
 	from boss_agent_cli.wizard.actions import _crawl_outcome_result

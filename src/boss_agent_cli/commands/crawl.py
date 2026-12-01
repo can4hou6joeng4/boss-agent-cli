@@ -480,6 +480,21 @@ def _run_stop_pending(ctx: click.Context, run_id: str) -> bool:
 	return bool(control is not None and control["stop_requested"])
 
 
+def _stop_pending_hints(status_command: str) -> dict[str, list[str]]:
+	"""停止标记未被消费时统一只给只读 status。
+
+	``crawl resume`` 默认 ``clear_stop=True``，把它列为机器执行的下一步等于
+	撤销用户刚发出的停止（Issue #1238 / #2482 / #3421）。执行器可能先因
+	节流等待或整体超时自行退出，把未消费的停止标记留在行上。
+	"""
+	return {
+		"next_actions": [status_command],
+		"operator_actions": [
+			"任务已按停止请求结束，未继续采集；如需继续，显式执行 crawl resume（它会清除停止标记）",
+		],
+	}
+
+
 def _run_service(
 	ctx: click.Context,
 	service_call: Any,
@@ -748,34 +763,32 @@ def _run_service(
 		}
 	elif outcome.status == "throttle_stopped":
 		# 本地共享请求预算等待超时：run 自己的预算没有耗尽，也没有发出请求，
-		# 等待后 resume 即可从断点继续（Issue #1556）。
-		hints = {
-			"next_actions": [resume_command],
-			"operator_actions": [
-				"本地请求节流等待超时（共享请求预算正被其他进程使用或平台冷却未结束），"
-				"本次没有发出请求；等待片刻后执行 resume 从断点继续，不需要新建任务。"
-				f"进度可用 {status_command} 查看",
-			],
-		}
+		# 等待后 resume 即可从断点继续（Issue #1556）。执行器可能先因节流超时
+		# 退出、把用户的停止标记留在行上：此时 resume 会先清除标记，不能提示。
+		if _run_stop_pending(ctx, outcome.run_id):
+			hints = _stop_pending_hints(status_command)
+		else:
+			hints = {
+				"next_actions": [resume_command],
+				"operator_actions": [
+					"本地请求节流等待超时（共享请求预算正被其他进程使用或平台冷却未结束），"
+					"本次没有发出请求；等待片刻后执行 resume 从断点继续，不需要新建任务。"
+					f"进度可用 {status_command} 查看",
+				],
+			}
 	elif outcome.status == "workflow_stopped":
-		hints = {
-			"next_actions": [status_command],
-			"operator_actions": [
-				"任务已按停止请求结束，未继续采集；如需继续，显式执行 crawl resume（它会清除停止标记）",
-			],
-		}
+		hints = _stop_pending_hints(status_command)
 	elif outcome.status == "stopped" and _run_stop_pending(ctx, outcome.run_id):
-		# 用户 stop 已被执行器消费，但标记仍在任务行上：crawl resume 默认
-		# clear_stop=True，跟随指引就会撤销用户刚发出的停止（Issue #1238）。
-		# 与 workflow_stopped 同口径，只给只读 status，显式恢复留给操作者。
-		hints = {
-			"next_actions": [status_command],
-			"operator_actions": [
-				"任务已按停止请求结束，未继续采集；如需继续，显式执行 crawl resume（它会清除停止标记）",
-			],
-		}
+		# 用户 stop 已被执行器消费，但标记仍在任务行上：与 workflow_stopped
+		# 同口径，只给只读 status，显式恢复留给操作者（Issue #1238）。
+		hints = _stop_pending_hints(status_command)
 	elif outcome.status != "completed":
-		hints = {"next_actions": [resume_command]}
+		# timeout_stopped（及其他可重试终态）若仍有未消费的停止标记，同样不能
+		# 推 resume：resume 默认清除标记，跟随指引就撤销了用户的停止请求。
+		if _run_stop_pending(ctx, outcome.run_id):
+			hints = _stop_pending_hints(status_command)
+		else:
+			hints = {"next_actions": [resume_command]}
 	else:
 		hints = {
 			# 采集跑完后 output_paths 只是落盘文件；Agent 要继续筛选得先按 run_id 读结果，
