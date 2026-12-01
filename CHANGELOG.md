@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.9.80] - 2026-12-01
+
+### Changed
+
+- 停止标记检查下沉到 `crawler/operations.crawl_stop_pending`：前台 `crawl run` / `crawl resume`、`agent crawl` 与向导共用同一判定与保守兜底，避免三处口径漂移（#3428 的后续重构，无行为变化）。
+
 ## [3.9.79] - 2026-12-01
 
 ### Fixed
