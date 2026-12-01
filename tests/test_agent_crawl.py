@@ -434,6 +434,35 @@ def test_agent_crawl_missing_details_hint_quotes_run_id(tmp_path: Path, monkeypa
 	]
 
 
+def test_agent_crawl_completed_with_pending_stop_marker_does_not_suggest_resume(tmp_path: Path, monkeypatch) -> None:
+	"""completed 行上残留未消费的停止标记时，不能把 resume --with-detail 列为机器下一步。
+
+	停止请求可能在执行器导出最后一页期间到达并写上行，随后任务照常落成 completed：
+	标记没有执行器会消费，而 resume 默认 ``clear_stop=True``，跟随指引就在用户停止后
+	继续发详情请求（Issue #2482 / #3421 / #3428 同口径）。显式补全留给 operator 指引。
+	"""
+	runner = CliRunner()
+	_init_resume(runner, tmp_path)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.create_crawl_run("run-1", _settings(tmp_path).as_dict(), str(tmp_path / "crawl" / "runs" / "run-1"))
+		cache.update_crawl_run("run-1", status="completed", next_page=2, list_finished=True)
+		assert cache.request_crawl_stop("run-1") is True
+	monkeypatch.setattr("boss_agent_cli.commands.agent._create_ai_service", lambda ctx: (_ for _ in ()).throw(AssertionError("AI must not run")))
+
+	result = runner.invoke(
+		cli,
+		["--data-dir", str(tmp_path), "--json", "agent", "crawl", "--run-id", "run-1", "--resume", "test-resume"],
+	)
+
+	assert result.exit_code == 0, result.output
+	payload = json.loads(result.output)
+	next_actions = payload["hints"]["next_actions"]
+	assert any("crawl status run-1" in action for action in next_actions)
+	assert not any("crawl resume" in action for action in next_actions)
+	operator_actions = payload["hints"]["operator_actions"]
+	assert any("crawl resume" in action and "清除停止标记" in action for action in operator_actions)
+
+
 def test_agent_crawl_results_hint_quotes_run_id(tmp_path: Path, monkeypatch) -> None:
 	"""成功后的 ``boss crawl results <run_id>`` 同样要转义 run_id。"""
 	runner = CliRunner()
