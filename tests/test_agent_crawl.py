@@ -294,6 +294,31 @@ def test_agent_crawl_does_not_process_risk_stopped_runs(tmp_path: Path, monkeypa
 	assert str(tmp_path.resolve()) in resume_action
 
 
+def test_agent_crawl_stopped_by_user_does_not_recover_with_resume(tmp_path: Path, monkeypatch) -> None:
+	"""用户 stop 后 agent crawl 的恢复命令不能是会清标记的 resume（Issue #3421）。"""
+	runner = CliRunner()
+	_init_resume(runner, tmp_path)
+	_complete_run(tmp_path)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.update_crawl_run("run-1", status="stopped", next_page=2, error="stop requested")
+		assert cache.request_crawl_stop("run-1") is True
+	monkeypatch.setattr("boss_agent_cli.commands.agent._create_ai_service", lambda ctx: (_ for _ in ()).throw(AssertionError("AI must not run")))
+
+	result = runner.invoke(
+		cli,
+		["--data-dir", str(tmp_path), "--json", "agent", "crawl", "--run-id", "run-1", "--resume", "test-resume"],
+	)
+
+	assert result.exit_code == 1
+	payload = json.loads(result.output)
+	assert payload["error"]["code"] == "CRAWL_NOT_COMPLETED"
+	recovery = payload["error"]["recovery_action"]
+	assert "crawl status run-1" in recovery
+	assert "crawl resume" not in recovery, "跟随恢复命令会清除用户刚发出的停止标记"
+	operator_actions = payload["hints"]["operator_actions"]
+	assert any("清除停止标记" in action for action in operator_actions)
+
+
 def test_agent_crawl_missing_details_hint_quotes_run_id(tmp_path: Path, monkeypatch) -> None:
 	"""run_id 是自由文本，拼进 ``boss crawl resume`` 提示前必须按 shell 参数转义。"""
 	runner = CliRunner()
