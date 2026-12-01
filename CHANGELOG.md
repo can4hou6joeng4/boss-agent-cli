@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- `CACHE_RECORD_INVALID` 的 `next_actions` 只保留新建任务：损坏的本地记录不会自愈，`crawl status` / `results` / `resume` 读同一批行会稳定复现同一错误，此前把 status 列入下一步会让 Agent 重试确定性失败；损坏详情与「不要反复重试」改由 `operator_actions` 说明（Issue #3418）。
 - `crawl status` 与向导 `crawl_status` 在 `throttle_stopped`（本地共享请求预算等待超时）时把 `crawl resume --background` 加入下一步指引，与文档「等待后从断点继续」一致，不再只给 `crawl results` 让 Agent 误以为任务结束并重建；存在未消费的停止标记时不给 resume 提示，避免静默清除用户已受理的停止请求（Issue #3416）。
 
 ## [3.9.75] - 2026-11-30

@@ -352,21 +352,30 @@ class _LazySeededTransportFactory:
 
 
 def _report_corrupt_run(ctx: click.Context, command: str, run_id: str | None, exc: CacheRecordInvalid) -> None:
-	"""本地 run 记录写坏：断点读不出来，给「重新创建任务」指引而不是 traceback。
+	"""本地 run / 结果行写坏：断点读不出来，给「重新创建任务」指引而不是 traceback。
 
-	``run_id`` 未知（损坏的是结果行而调用方不知道所属任务）时不给 status 指引：
+	损坏的记录不会自愈：``crawl status`` / ``crawl results`` / ``crawl resume``
+	读同一批行会稳定复现同一个 ``CACHE_RECORD_INVALID``。把 status 放进
+	next_actions 等于让 Agent 重试确定性失败（Issue #3418，与 #2567 同口径）；
+	只保留新建任务这一可执行动作，损坏详情交给 operator_actions 说明。
+	``run_id`` 未知（损坏的是结果行而调用方不知道所属任务）时说明里不带任务名：
 	异常里的 ``record_id`` 可能是 job_key，拼进 `crawl status` 只会得到
 	``CRAWL_RUN_NOT_FOUND``（Issue #1773）。
 	"""
+	record = f"任务 {run_id} 的本地记录" if run_id is not None else "本地记录"
 	next_actions = [boss_command_for_ctx(ctx, "crawl start <关键词> --city <城市>", include_data_dir=True)]
-	if run_id is not None:
-		next_actions.append(boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id)}", include_data_dir=True))
 	handle_error_output(
 		ctx,
 		command,
 		code="CACHE_RECORD_INVALID",
 		message=str(exc),
-		hints={"next_actions": next_actions},
+		hints={
+			"next_actions": next_actions,
+			"operator_actions": [
+				f"{record}已损坏且无法通过重试修复：crawl status / results / resume 都会报告同一错误，不要反复重试。",
+				"已导出的文件不会自动删除；需要继续采集时按 next_actions 新建任务。",
+			],
+		},
 	)
 
 
