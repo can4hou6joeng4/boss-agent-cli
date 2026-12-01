@@ -71,6 +71,9 @@ def test_parameter_dependent_write_tools_are_not_marked_read_only() -> None:
 		"boss_resume_import",
 		"boss_resume_edit",
 		"boss_hr_download_resume",
+		# hr resume 查看简历的 boss_view_geek 声明 effect: unknown，
+		# 重复查看会再次消耗查看额度（Issue #3443）。
+		"boss_hr_resume",
 	):
 		tool = _tool_by_name(name)
 		assert tool.annotations is not None

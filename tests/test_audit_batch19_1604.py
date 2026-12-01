@@ -126,7 +126,13 @@ def test_resume_exchange_unknown_is_not_retryable(mock_auth_cls, mock_platform_c
 
 @patch("boss_agent_cli.commands.recruiter.resume.get_recruiter_platform_instance")
 @patch("boss_agent_cli.commands.recruiter.resume.AuthManager")
-def test_resume_read_unknown_remains_retryable(mock_auth_cls, mock_platform_cls) -> None:
+def test_resume_read_unknown_is_not_retryable(mock_auth_cls, mock_platform_cls) -> None:
+	"""查看简历同样是 effect: unknown 的写语义（Issue #3443）。
+
+	``boss_view_geek`` 端点声明 ``effect: unknown`` / ``replay_safe: false``，向导侧
+	按写动作派发；CLI 查看分支此前只按命令名命中只读集合，把未识别响应归一成
+	可重试的 ``NETWORK_ERROR``，Agent 会重放一次可能已消耗查看额度的请求。
+	"""
 	instance = mock_platform_cls.return_value
 	instance.__enter__ = lambda self: self
 	instance.__exit__ = lambda self, *a: None
@@ -138,9 +144,11 @@ def test_resume_read_unknown_remains_retryable(mock_auth_cls, mock_platform_cls)
 		cli, ["--role", "recruiter", "hr", "resume", "geek-1", "--job-id", "job-1", "--security-id", "sec-1"]
 	)
 
+	assert result.exit_code == 1
 	payload = json.loads(result.output)
-	assert payload["error"]["code"] == "NETWORK_ERROR"
-	assert payload["error"]["recoverable"] is True
+	assert payload["error"]["code"] == "UNKNOWN"
+	assert payload["error"]["recoverable"] is False
+	assert "不要自动重试" in payload["error"]["recovery_action"]
 
 
 # ── #1606–#1608：MCP schema 与实际入口一致 ──────────────────────────

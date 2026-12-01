@@ -285,6 +285,16 @@ _DRY_RUN_DEFAULT_TOOL_NAMES = frozenset({"boss_agent_run", "boss_agent_train"})
 
 _WRITE_INTERRUPT_RECOVERY = "检查本地 checkpoint 与平台实际结果，再显式恢复；未确认的写操作不要直接重试"
 _READ_INTERRUPT_RECOVERY = "只读命令已中断，不产生平台写入；如仍需结果，可按原参数重新调用"
+#: ``hr resume`` 没有本地 checkpoint 可核对，且 ``boss_view_geek`` 声明
+#: ``effect: unknown`` / ``replay_safe: false``：重复查看会再次消耗查看额度，
+#: 不能按通用只读文案让 Agent 直接按原参数重新调用（Issue #3443）。
+_HR_RESUME_VIEW_INTERRUPT_RECOVERY = (
+	"简历查看已中断；boss_view_geek 声明 effect: unknown，重复查看会再次消耗查看额度。"
+	"先在官方页面确认该简历是否已打开，再决定是否重新查看"
+)
+_HR_RESUME_EXCHANGE_INTERRUPT_RECOVERY = (
+	"联系方式交换已中断；先在会话中核对是否已出现交换请求，再决定是否重试"
+)
 _EXPORT_READ_INTERRUPT_RECOVERY = "导出已中断，不产生平台写入；可减少 count 或收窄筛选范围后重试"
 _FILTER_READ_INTERRUPT_RECOVERY = (
 	"只读命令已中断，不产生平台写入；福利 / 活跃度筛选可能逐条查详情，可缩小筛选范围后重试。"
@@ -372,6 +382,13 @@ def _write_interrupt_recovery(args: tuple[str, ...]) -> str:
 	if args[:2] == ("hr", "download-resume"):
 		# 只做平台读取 + 本地落盘，与 resume export 同形。
 		return _LOCAL_RESUME_EXPORT_INTERRUPT_RECOVERY
+	if args[:2] == ("hr", "resume"):
+		# 查看与 --exchange 都按写处理：view_geek 的 effect 是 unknown。
+		return (
+			_HR_RESUME_EXCHANGE_INTERRUPT_RECOVERY
+			if "--exchange" in args
+			else _HR_RESUME_VIEW_INTERRUPT_RECOVERY
+		)
 	if args[:2] == ("agent", "stop"):
 		return _LOCAL_AGENT_STOP_INTERRUPT_RECOVERY
 	if args[:3] in {("agent", "review", "approve"), ("agent", "review", "reject")}:

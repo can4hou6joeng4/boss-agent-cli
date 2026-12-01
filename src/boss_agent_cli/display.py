@@ -758,6 +758,9 @@ def handle_not_supported(ctx: Any, command: str, exc: Exception, *, fallback_mes
 #: 不产生平台写入的命令（``handle_platform_error_output`` 的 ``command`` 取值）。
 #: 只用于区分未识别响应的恢复语义：在集合内按 ``NETWORK_ERROR`` 允许重试；
 #: 不在集合内（包括未来新增命令）一律按写处理，绝不告诉 Agent 重放可能已生效的写操作。
+#: ``recruiter-resume`` 不在集合内：查看简历的 ``boss_view_geek`` 端点声明
+#: ``effect: unknown`` / ``replay_safe: false``，重复查看会再次消耗查看额度，
+#: 与向导侧按写动作派发的口径一致（Issue #3443）。
 _READ_ONLY_COMMANDS = frozenset(
 	{
 		"chat",
@@ -781,7 +784,6 @@ _READ_ONLY_COMMANDS = frozenset(
 		"recruiter-jobs-list",
 		"recruiter-last-messages",
 		"recruiter-recommendations",
-		"recruiter-resume",
 		"recruiter-whoami",
 		"search",
 		"show",
