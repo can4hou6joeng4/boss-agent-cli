@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `hr resume` 查看简历的重放语义与端点声明对齐：`boss_view_geek` 声明 `effect: unknown` / `replay_safe: false`，向导侧一直按写动作派发，但 CLI 查看分支按命令名命中只读集合，把平台未识别错误归一成可重试的 `NETWORK_ERROR`，MCP `boss_hr_resume` 也在静态只读白名单里、超时后建议「按原参数重新调用」。现在查看分支显式按写处理（`error.code=UNKNOWN`、`recoverable=false`、`details.replay_safe=false`），`boss_hr_resume` 移出只读白名单，超时 / 取消返回 `outcome_unknown=true` 并提示重复查看会再次消耗查看额度；CLI / 向导 / MCP 三个入口对同一端点给出同一重放判定（Issue #3443）。
+
 ## [3.9.84] - 2026-12-01
 
 ### Fixed

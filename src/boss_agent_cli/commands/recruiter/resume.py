@@ -131,7 +131,14 @@ def resume_cmd(ctx: click.Context, geek_id: str | None, job_id: str, security_id
 		elif geek_id and geek_id.strip() and security_id and security_id.strip() and job_id.strip():
 			result = platform.view_geek(geek_id, job_id, security_id=security_id)
 			if not platform.is_success(result):
-				handle_platform_error_output(ctx, "recruiter-resume", platform, result, fallback_message="候选人简历获取失败")
+				# boss_view_geek 声明 effect: unknown、replay_safe: false，向导侧同样按写
+				# 动作派发：未识别响应不能归一成可重试的 NETWORK_ERROR，否则 Agent 会重放
+				# 一次可能已消耗查看额度、结果未知的请求（Issue #3443，与 #1605 同口径）。
+				handle_platform_error_output(
+					ctx, "recruiter-resume", platform, result,
+					fallback_message="候选人简历获取失败",
+					read_only_operation=False,
+				)
 				return
 			data = result if show_raw else parse_resume(result)
 		else:

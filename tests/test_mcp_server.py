@@ -1621,6 +1621,8 @@ def test_read_only_tool_classification_covers_real_tools_only():
 		"boss_preset_add", "boss_preset_remove", "boss_watch_add", "boss_watch_remove",
 		"boss_hr_greet", "boss_hr_location", "boss_hr_reply", "boss_hr_request_resume",
 		"boss_hr_accept_resume", "boss_hr_exchange",
+		# boss_view_geek 声明 effect: unknown：查看简历同样不能承诺超时后可重放。
+		"boss_hr_resume",
 	}
 	# boss_wizard 只有 status 只读，写模式按 action 单独登记（Issue #2552）。
 	assert not (mcp_server._READ_ONLY_TOOL_NAMES & write_tools)

@@ -63,6 +63,8 @@ def test_static_read_only_rules_reject_parameter_dependent_writes() -> None:
 		"boss_resume_export",
 		"boss_resume_import",
 		"boss_resume_edit",
+		# boss_view_geek 声明 effect: unknown，查看简历不是静态只读（Issue #3443）。
+		"boss_hr_resume",
 	):
 		assert read_only(name) is False, name
 	# 未列入白名单的工具（含未来新增）一律保守按写处理。

@@ -54,9 +54,11 @@ READ_ONLY_TOOL_NAMES = frozenset({
 	"boss_hr_chat",
 	"boss_hr_chatmsg",
 	"boss_hr_last_messages",
-	"boss_hr_resume",
 	"boss_hr_jobs",
 	"boss_hr_jobs_detail",
+	# ``boss_hr_resume`` 不在这里：``boss_view_geek`` 端点声明 ``effect: unknown``、
+	# ``replay_safe: false``，超时 / 取消后不能承诺重放没有副作用（重复查看会
+	# 再次消耗查看额度）；与 CLI 查看分支和向导写标记同口径（Issue #3443）。
 	# wizard 只有 status 是纯读取，其余 action 按写操作处理（Issue #2552）。
 	"boss_wizard",
 })
