@@ -17,6 +17,7 @@ from boss_agent_cli.display import (
 	error_contract_for_code,
 	handle_error_output,
 	handle_output,
+	is_json_mode,
 	render_action_result,
 )
 from boss_agent_cli.output import is_local_io_error
@@ -47,13 +48,16 @@ def _read_curl_command(curl_file: TextIO) -> str:
 	return text
 
 
-def _confirm_chrome_connection(endpoint: str | None) -> str:
+def _confirm_chrome_connection(ctx: click.Context, endpoint: str | None) -> str:
 	if endpoint is None:
 		raise ChromeSessionImportError("INVALID_PARAM", "--existing-chrome 需要显式指定 --chrome-cdp-url")
 	if not is_chrome_loopback_endpoint(endpoint):
 		raise ChromeSessionImportError("INVALID_PARAM", "--chrome-cdp-url 必须是本机 Chrome 的浏览器 WebSocket 地址")
-	if not (sys.stdin.isatty() and sys.stderr.isatty()):
-		raise ChromeSessionImportError("CONFIRMATION_REQUIRED", "导入 Chrome 登录态需要在交互终端中确认")
+	if is_json_mode(ctx) or not (sys.stdin.isatty() and sys.stderr.isatty()):
+		raise ChromeSessionImportError(
+			"INVALID_PARAM", "导入 Chrome 登录态需要在交互终端中确认",
+			details={"reason": "interactive_terminal_required"},
+		)
 	try:
 		approved = click.confirm("允许 boss 连接你指定的本机 Chrome 并导入 BOSS 登录态？", default=False, err=True)
 	except click.Abort:
@@ -162,13 +166,15 @@ def login_cmd(
 		existing_chrome=existing_chrome, chrome_cdp_url=chrome_cdp_url, keep_open_on_risk=keep_open_on_risk,
 	)
 	try:
-		# 构造也放进 try：--data-dir 不可写等本地 IO 失败要走 LOCAL_IO_ERROR，
-		# 而不是逃出命令层被兜成 INTERNAL_ERROR（Issue #2311）。
-		auth = AuthManager(data_dir, logger=logger, platform=platform_name)
+		endpoint = None
 		if existing_chrome:
 			if platform_name != "zhipin":
 				raise ChromeSessionImportError("INVALID_PARAM", "Chrome 登录态导入目前仅支持 BOSS 直聘")
-			endpoint = _confirm_chrome_connection(chrome_cdp_url)
+			endpoint = _confirm_chrome_connection(ctx, chrome_cdp_url)
+		# 构造也放进 try：--data-dir 不可写等本地 IO 失败要走 LOCAL_IO_ERROR，
+		# 而不是逃出命令层被兜成 INTERNAL_ERROR（Issue #2311）。
+		auth = AuthManager(data_dir, logger=logger, platform=platform_name)
+		if endpoint is not None:
 			token = auth.import_existing_chrome(endpoint=endpoint, timeout=timeout)
 		elif curl_file is not None:
 			token = auth.import_curl(_read_curl_command(curl_file))

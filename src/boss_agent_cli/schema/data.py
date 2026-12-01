@@ -19,7 +19,8 @@ SCHEMA_DATA = {
 					"type": "bool",
 					"default": False,
 					"description": "在交互终端确认后导入一个已打开的 BOSS 标签页；须显式提供 --chrome-cdp-url，"
-					"不能与 --cdp / --force / --cookie-source / --curl-file / 非零 --keep-open-on-risk 混用",
+					"不能与 --cdp / --force / --cookie-source / --curl-file / 非零 --keep-open-on-risk 混用；"
+					"--json 或非 TTY 调用返回 INVALID_PARAM",
 				},
 				"--chrome-cdp-url": {
 					"type": "string",

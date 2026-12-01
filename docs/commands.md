@@ -85,7 +85,9 @@ BOSS 的 code `31`（IP/环境限制）/ `32`（账号限制）/ `35` / `36`、�
 
 ### 从常用 Chrome 导入登录态
 
-`boss login --existing-chrome --chrome-cdp-url "<本机 WebSocket 地址>"` 是独立的交互入口。连接前须在终端确认。出现平台风险时停止并保留用户原有窗口。参见[Chrome 导入步骤](getting-started.md#复用常用-chrome-的登录态)。
+先在自己的 Chrome 中启用远程调试，并保留一个已登录的 BOSS 官网标签页。用 `boss login --existing-chrome --chrome-cdp-url "<本机 WebSocket 地址>"` 指定连接地址，再在终端亲自确认。Chrome 如显示调试连接确认框，由用户在浏览器中确认。
+
+此入口仅用于交互 CLI。`--json` 或非 TTY 调用在连接前返回 `INVALID_PARAM`。命中平台风控时停止，保留原有 Chrome 窗口和标签页。`--keep-open-on-risk` 仅用于 CLI 自建的扫码窗口。参见 [Chrome 导入步骤](getting-started.md#复用常用-chrome-的登录态)。
 
 ### 从浏览器 cURL 导入登录态
 

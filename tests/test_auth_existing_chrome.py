@@ -4,7 +4,7 @@ import json
 from threading import Thread
 import time
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 from click.testing import CliRunner, _NamedTextIOWrapper
 from greenlet import getcurrent, greenlet
@@ -27,7 +27,7 @@ _RISK_URL = "https://www.zhipin.com/web/passport/zp/security.html"
 
 @pytest.fixture
 def chrome(monkeypatch):
-	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda stream: stream.name != "<stdout>")
+	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda _: True)
 	page = Mock()
 	page.url = _BOSS_URL
 	page.is_closed.return_value = False
@@ -75,12 +75,13 @@ def chrome(monkeypatch):
 
 def run_login(tmp_path, *options, endpoint=_ENDPOINT, confirmation="y\n", json_output=True):
 	args = ["--data-dir", str(tmp_path)]
-	if json_output:
-		args.append("--json")
 	args.extend(["login", "--existing-chrome"])
 	if endpoint is not None:
 		args.extend(["--chrome-cdp-url", endpoint])
-	result = CliRunner().invoke(cli, [*args, *options], input=confirmation)
+	# Inspect the envelope without changing how the login gate sees the terminal.
+	output_mode = patch("boss_agent_cli.display.is_json_mode", return_value=True) if json_output else nullcontext()
+	with output_mode:
+		result = CliRunner().invoke(cli, [*args, *options], input=confirmation)
 	return (result, json.loads(result.stdout)) if json_output else result
 
 
@@ -347,14 +348,46 @@ def test_cli_confirmation_declined_before_browser_connection(tmp_path, chrome, a
 	chrome.driver.__enter__.assert_not_called()
 
 
-def test_tty_confirmation_uses_the_human_error_output(tmp_path, chrome, monkeypatch):
-	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda _: True)
+def test_tty_confirmation_uses_the_human_error_output(tmp_path, chrome):
 	result = run_login(tmp_path, confirmation="n\n", json_output=False)
 	assert result.exit_code == 1
 	assert result.stdout == ""
 	assert "CONFIRMATION_REQUIRED" in result.stderr
 	assert "交互终端重新运行" in result.stderr
 	chrome.playwright.chromium.connect_over_cdp.assert_not_called()
+
+
+def test_json_rejects_chrome_import_even_in_a_tty(tmp_path, chrome, monkeypatch):
+	prompt = Mock(side_effect=AssertionError("JSON invocation tried to prompt"))
+	monkeypatch.setattr("boss_agent_cli.commands.login.click.confirm", prompt)
+	auth = Mock(side_effect=AssertionError("JSON invocation constructed the auth manager"))
+	monkeypatch.setattr("boss_agent_cli.commands.login.AuthManager", auth)
+	result = CliRunner().invoke(cli, [
+		"--data-dir", str(tmp_path), "--json", "login", "--existing-chrome", "--chrome-cdp-url", _ENDPOINT,
+	], input="y\n")
+	assert result.exit_code == 1, result.output
+	body = json.loads(result.stdout)
+	assert body["error"]["code"] == "INVALID_PARAM"
+	assert body["error"]["recoverable"] is False
+	assert body["error"]["details"] == {"reason": "interactive_terminal_required"}
+	assert "--json" in body["error"]["recovery_action"]
+	assert body["hints"]["next_actions"] == []
+	assert result.stderr == ""
+	prompt.assert_not_called()
+	auth.assert_not_called()
+	auth_browser.pin_chrome_cdp.assert_not_called()
+
+
+@pytest.mark.parametrize("redirected_stream", ["<stdin>", "<stdout>", "<stderr>"])
+def test_redirected_stream_rejects_chrome_import_before_prompt(tmp_path, chrome, monkeypatch, redirected_stream):
+	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda stream: stream.name != redirected_stream)
+	prompt = Mock(side_effect=AssertionError("Non-TTY invocation tried to prompt"))
+	monkeypatch.setattr("boss_agent_cli.commands.login.click.confirm", prompt)
+	result = run_login(tmp_path, json_output=False)
+	assert result.exit_code == 1, result.output
+	assert "INVALID_PARAM" in result.output
+	prompt.assert_not_called()
+	auth_browser.pin_chrome_cdp.assert_not_called()
 
 
 def test_no_authentication_request_takes_no_credentials(tmp_path, chrome, monkeypatch):
@@ -395,7 +428,7 @@ def test_no_credentials_if_verified_page_hits_rate_limit_or_waits_for_navigation
 
 @pytest.mark.parametrize("redirect", [False, True])
 def test_chrome_cdp_accepts_only_a_direct_upgrade(tmp_path, monkeypatch, redirect):
-	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda stream: stream.name != "<stdout>")
+	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda _: True)
 	paths = []
 	protocol_messages = []
 

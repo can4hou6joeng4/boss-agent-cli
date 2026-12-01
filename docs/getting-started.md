@@ -42,7 +42,7 @@ boss --json wizard --status <run_id>
 
 ### 复用常用 Chrome 的登录态
 
-如果 BOSS 直聘已经在常用 Chrome 中登录，可以在交互终端导入该会话。
+如果 BOSS 直聘已经在常用 Chrome 中登录，可以在交互终端导入该会话。`--json` 或非 TTY 调用在连接前返回 `INVALID_PARAM`。
 
 1. 在你自己的 Chrome 144 或更新版本打开 `chrome://inspect/#remote-debugging` 并启用远程调试。保留一个已登录的 BOSS 官网职位列表标签页。
 2. 把该 Chrome 的本机浏览器 WebSocket 地址传给 `boss login --existing-chrome --chrome-cdp-url "<WebSocket 地址>"`。地址使用 `ws://127.0.0.1:<端口>/devtools/browser` 或同一路径带浏览器 ID 的形式，也支持 IPv6 回环地址 `[::1]`。如需查看端口和路径，可手动查看该 Chrome 用户数据目录中的 `DevToolsActivePort`。CLI 要求显式输入回环地址，握手遇到重定向时会停止。源码入口为 `uv run --locked boss`。

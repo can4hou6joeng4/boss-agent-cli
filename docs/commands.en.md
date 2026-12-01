@@ -89,7 +89,9 @@ When a platform risk-control or security page is hit, the browser window that `b
 
 ### Import a session from Chrome
 
-`boss login --existing-chrome --chrome-cdp-url "<local WebSocket address>"` is a separate interactive command. Confirm in the terminal before it connects. On a platform risk signal, the command stops and leaves your original window open. See the [Chrome import steps](getting-started.en.md#reuse-the-session-in-your-everyday-chrome).
+Enable remote debugging in your own Chrome and leave one signed-in BOSS Zhipin tab open. Run `boss login --existing-chrome --chrome-cdp-url "<local WebSocket address>"` with the address you chose and confirm in the terminal. If Chrome displays a debugging prompt, approve the connection in the browser.
+
+This entry point requires an interactive CLI. Running it with `--json` or without a TTY returns `INVALID_PARAM` before connecting. The command stops on a platform risk signal and leaves your original Chrome window and tab open. The `--keep-open-on-risk` option applies only to QR login windows opened by the CLI. See the [Chrome import steps](getting-started.en.md#reuse-the-session-in-your-everyday-chrome).
 
 ### Import a browser cURL session
 

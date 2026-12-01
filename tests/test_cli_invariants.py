@@ -101,8 +101,9 @@ def test_chrome_login_from_non_tty_has_single_error_envelope(tmp_path: Path) -> 
 	payload = _parse_single_envelope(result)
 	assert payload["command"] == "login"
 	assert payload["ok"] is False
-	assert set(payload["error"]) == ERROR_KEYS
-	assert payload["error"]["code"] == "CONFIRMATION_REQUIRED"
+	assert set(payload["error"]) == ERROR_KEYS | {"details"}
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert payload["error"]["details"] == {"reason": "interactive_terminal_required"}
 	assert payload["hints"]["next_actions"] == []
 	assert result.stderr == ""
 
