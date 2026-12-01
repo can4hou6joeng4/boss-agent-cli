@@ -1044,6 +1044,19 @@ def _unconfirmed_write_recovery(context: ActionContext, check_command: str | Non
 	return f"操作可能已生效：先用 {_hint_command(context, command)} 核对平台记录，不要自动重试"
 
 
+def _is_precheck_response(response: Any) -> bool:
+	"""响应是否标注了「写前只读预检失败」（``__cli_error_stage__: precheck``）。
+
+	招聘者客户端的 :meth:`BossRecruiterClient._chat_friend_lookup_failure` 与
+	``accept_resume_by_friend`` 在真正的写请求派发之前失败时打这条标记
+	（Issue #2597 / #3024 / #3447）。消费端只认精确的字符串值：缺失、其他
+	阶段名与类型漂移都按写语义处理（fail-closed）。
+	"""
+	if not isinstance(response, Mapping):
+		return False
+	return response.get("__cli_error_stage__") == "precheck"
+
+
 def _write_call(
 	context: ActionContext,
 	platform: Any,
@@ -1092,7 +1105,22 @@ def _write_call(
 	if control is not None:
 		control.begin_write(_unconfirmed_write_recovery(context, check_command))
 	try:
-		return _unwrap(platform, call(), fallback, context=context, write=True, check_command=check_command)
+		response = call()
+		# 客户端在写前只读阶段失败时会标注 `__cli_error_stage__: precheck`：
+		# 真正的写请求从未派发，预落的写标记必须撤销，响应按只读语义解包
+		# （限流 / 5xx 可重试），否则预检失败会被钉成「结果未知」且 --resume
+		# 拒绝重试一次从未发生的写（Issue #3449，与 CLI 侧 #3447 同口径）。
+		precheck = _is_precheck_response(response)
+		if precheck and control is not None:
+			control.clear_write()
+		return _unwrap(
+			platform,
+			response,
+			fallback,
+			context=context,
+			write=not precheck,
+			check_command=check_command,
+		)
 	except BaseException as exc:
 		if provably_unsent is not None and provably_unsent(exc) and control is not None:
 			control.clear_write()
