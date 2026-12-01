@@ -344,21 +344,20 @@ def test_run_emits_resume_hint_when_run_stops_early(tmp_path, monkeypatch):
 	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl resume run-stopped")
 
 
-def _stopped_outcome():
-	class _Outcome:
-		run_id = "run-stopped"
-		status = "stopped"
-
-		def as_dict(self):
-			return {"run_id": self.run_id, "status": self.status, "output_paths": {}}
-
-	return _Outcome()
-
-
-def _stub_run_outcome(monkeypatch) -> None:
+def _stub_run_outcome(monkeypatch, run_status: str = "stopped") -> None:
 	from boss_agent_cli.commands import crawl as crawl_module
 
-	monkeypatch.setattr(crawl_module.CrawlService, "create_and_run", lambda self, settings: _stopped_outcome())
+	def _outcome():
+		class _Outcome:
+			run_id = "run-stopped"
+			status = run_status
+
+			def as_dict(self):
+				return {"run_id": self.run_id, "status": self.status, "output_paths": {}}
+
+		return _Outcome()
+
+	monkeypatch.setattr(crawl_module.CrawlService, "create_and_run", lambda self, settings: _outcome())
 
 
 def test_run_stopped_after_user_stop_does_not_suggest_resume(tmp_path, monkeypatch):
@@ -412,6 +411,44 @@ def test_run_stopped_with_corrupt_control_row_does_not_suggest_resume(tmp_path, 
 	assert result.exit_code == 0, result.output
 	payload = _envelope(result)
 	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl status run-stopped")
+
+
+@pytest.mark.parametrize("run_status", ["throttle_stopped", "timeout_stopped"])
+def test_run_retryable_stop_with_pending_stop_marker_does_not_suggest_resume(tmp_path, monkeypatch, run_status):
+	"""可重试终态带未消费停止标记时同样不能推 resume（Issue #2482 同口径）。
+
+	执行器可能先因节流等待超时或整体超时自行退出并落 throttle_stopped /
+	timeout_stopped，用户请求的停止标记仍留在行上；resume 默认
+	clear_stop=True，跟随指引就会撤销用户刚发出的停止。
+	"""
+	_seed_run(tmp_path, "run-stopped", status=run_status, jobs=0)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		assert cache.request_crawl_stop("run-stopped") is True
+
+	_stub_run_outcome(monkeypatch, run_status)
+	runner = CliRunner()
+	_enable_research(runner, tmp_path)
+	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
+
+	assert result.exit_code == 0, result.output
+	payload = _envelope(result)
+	assert payload["data"]["status"] == run_status
+	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl status run-stopped")
+	assert any("清除停止标记" in action for action in payload["hints"]["operator_actions"])
+
+
+def test_run_throttle_stopped_without_stop_marker_keeps_resume_hint(tmp_path, monkeypatch):
+	"""无停止标记的节流停止仍按可重试状态给 resume（Issue #1556 行为不变）。"""
+	_seed_run(tmp_path, "run-stopped", status="throttle_stopped", jobs=0)
+
+	_stub_run_outcome(monkeypatch, "throttle_stopped")
+	runner = CliRunner()
+	_enable_research(runner, tmp_path)
+	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
+
+	assert result.exit_code == 0, result.output
+	payload = _envelope(result)
+	_assert_state_commands(payload["hints"]["next_actions"], tmp_path, "crawl resume run-stopped")
 
 
 def test_run_risk_stopped_warns_when_risk_lock_not_persisted(tmp_path, monkeypatch):

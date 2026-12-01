@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -2483,6 +2484,26 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 		f"crawl status {positional_hint(outcome.run_id)}",
 		data_dir=getattr(outcome, "data_dir", None),
 	)
+	# 执行器可能先因节流等待或整体超时自行退出，把未消费的停止标记留在行上：
+	# timeout_stopped / throttle_stopped 的 resume 指引同样会 clear_stop=True
+	# 撤销用户的停止请求（Issue #2482 / #3421 同口径）。控制行读不出来时按
+	# 有标记保守处理，宁可不给 resume。
+	stop_pending = False
+	if cache is not None and outcome.status in {"stopped", "workflow_stopped", "timeout_stopped", "throttle_stopped"}:
+		try:
+			control = cache.get_crawl_run_control(str(outcome.run_id))
+		except (CacheRecordInvalid, sqlite3.Error, OSError):
+			stop_pending = True
+		else:
+			stop_pending = bool(control is not None and control["stop_requested"])
+	if stop_pending and outcome.status in {"timeout_stopped", "throttle_stopped"}:
+		raise WorkflowActionError(
+			"WORKFLOW_STOPPED",
+			"crawl 已按停止请求结束",
+			recoverable=False,
+			recovery_action=status_command,
+			details=_crawl_partial_details(data),
+		)
 	if outcome.status == "timeout_stopped":
 		raise WorkflowActionError(
 			"WORKFLOW_TIMEOUT",

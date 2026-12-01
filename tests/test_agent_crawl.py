@@ -366,6 +366,51 @@ def test_agent_crawl_workflow_stopped_does_not_suggest_resume(tmp_path: Path, mo
 	assert any("清除停止标记" in action for action in payload["hints"]["operator_actions"])
 
 
+@pytest.mark.parametrize("run_status", ["throttle_stopped", "timeout_stopped"])
+def test_agent_crawl_retryable_stop_with_pending_stop_marker_does_not_suggest_resume(tmp_path: Path, monkeypatch, run_status) -> None:
+	"""停止标记未被消费时，可重试终态也不能推 resume（Issue #2482 同口径）。"""
+	runner = CliRunner()
+	_init_resume(runner, tmp_path)
+	_complete_run(tmp_path)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.update_crawl_run("run-1", status=run_status, next_page=2, error="fixture stop")
+		assert cache.request_crawl_stop("run-1") is True
+	monkeypatch.setattr("boss_agent_cli.commands.agent._create_ai_service", lambda ctx: (_ for _ in ()).throw(AssertionError("AI must not run")))
+
+	result = runner.invoke(
+		cli,
+		["--data-dir", str(tmp_path), "--json", "agent", "crawl", "--run-id", "run-1", "--resume", "test-resume"],
+	)
+
+	assert result.exit_code == 1
+	payload = json.loads(result.output)
+	assert payload["error"]["code"] == "CRAWL_NOT_COMPLETED"
+	recovery = payload["error"]["recovery_action"]
+	assert "crawl status run-1" in recovery
+	assert "crawl resume" not in recovery, "跟随恢复命令会清除用户刚发出的停止标记"
+	assert any("清除停止标记" in action for action in payload["hints"]["operator_actions"])
+
+
+def test_agent_crawl_throttle_stopped_without_stop_marker_keeps_resume_hint(tmp_path: Path, monkeypatch) -> None:
+	"""无停止标记的节流停止仍可重试 resume（Issue #1556 行为不变）。"""
+	runner = CliRunner()
+	_init_resume(runner, tmp_path)
+	_complete_run(tmp_path)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.update_crawl_run("run-1", status="throttle_stopped", next_page=2, error="throttle wait timeout")
+	monkeypatch.setattr("boss_agent_cli.commands.agent._create_ai_service", lambda ctx: (_ for _ in ()).throw(AssertionError("AI must not run")))
+
+	result = runner.invoke(
+		cli,
+		["--data-dir", str(tmp_path), "--json", "agent", "crawl", "--run-id", "run-1", "--resume", "test-resume"],
+	)
+
+	assert result.exit_code == 1
+	payload = json.loads(result.output)
+	recovery = payload["error"]["recovery_action"]
+	assert "crawl resume run-1" in recovery
+
+
 def test_agent_crawl_missing_details_hint_quotes_run_id(tmp_path: Path, monkeypatch) -> None:
 	"""run_id 是自由文本，拼进 ``boss crawl resume`` 提示前必须按 shell 参数转义。"""
 	runner = CliRunner()

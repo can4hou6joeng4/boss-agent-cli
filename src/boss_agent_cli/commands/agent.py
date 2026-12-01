@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, NoReturn
@@ -347,10 +348,17 @@ def crawl_cmd(
 				# 终态不回显 stop_requested（_with_executor_state）：用户 stop 后
 				# stop_requested 保留在任务行上，checkpoint.resume_command 会先清除
 				# 标记再继续采集，不能作为错误信封的恢复命令（Issue #1238 / #3421）。
+				# 执行器也可能先因节流超时 / 整体超时自行退出，把未消费的标记留在
+				# 行上：这些「本可重试」的终态同样要先确认标记（Issue #2482 同口径）。
 				stop_pending = False
-				if status["status"] == "stopped" and run_id:
-					control = cache.get_crawl_run_control(run_id)
-					stop_pending = bool(control is not None and control["stop_requested"])
+				if run_id and status["status"] in ("stopped", "timeout_stopped", "throttle_stopped"):
+					try:
+						control = cache.get_crawl_run_control(run_id)
+					except (CacheRecordInvalid, sqlite3.Error, OSError):
+						# 控制行读不出来时按有标记保守处理：宁可不给 resume。
+						stop_pending = True
+					else:
+						stop_pending = bool(control is not None and control["stop_requested"])
 				status_command = boss_command_for_ctx(
 					ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True
 				)
