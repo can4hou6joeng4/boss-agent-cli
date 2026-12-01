@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.79] - 2026-12-01
+
 ### Fixed
 
 - 前台 `crawl run` / `crawl resume` 与 `agent crawl` 在 `throttle_stopped` / `timeout_stopped` 带未消费停止标记时不再推 `crawl resume`：执行器可能先因节流等待或整体超时自行退出，把用户刚发出的停止标记留在任务行上，而 resume 默认 `clear_stop=True`，跟随指引会静默撤销停止并继续采集。现在与 `crawl status` / 向导同口径，只给只读 `crawl status`；控制行读不出来时同样保守处理，无标记的可重试终态仍保留 resume 指引（Issue #2482 同口径）。
