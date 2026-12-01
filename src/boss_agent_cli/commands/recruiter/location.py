@@ -156,6 +156,11 @@ def _has_explicit_failure_code(response: Any) -> bool:
 	`code` 为 `null` / 布尔 / 空白串时，`parse_error()` 会兜成 `UNKNOWN`，但
 	这不能证明请求没有发出；此时必须保留预约（Issue #3279）。数字与数字串
 	（含 `code=1`）按既有契约视为明确业务失败，可以继续释放预约。
+
+	HTTP 5xx（`code` / `status` / `status_code` 任一）不是业务失败：服务端已收到
+	请求但没能处理完，无法证明卡片没有发出。此前 `{"code": 500}` 被当成明确
+	失败：释放预约 + 「重试」，跟随就会重发一次可能已生效的地点卡
+	（Issue #3450，与 #3446 的写响应升级、#3279 的保留 pending 同口径）。
 	"""
 	if not isinstance(response, dict):
 		return False
@@ -163,9 +168,13 @@ def _has_explicit_failure_code(response: Any) -> bool:
 	if raw is None or isinstance(raw, bool):
 		return False
 	if isinstance(raw, int):
-		return raw != 0
+		return raw != 0 and not 500 <= raw < 600
 	if isinstance(raw, str):
-		return bool(raw.strip())
+		# 数字串形态的 5xx（"500" / "502"）同样是服务端错误，不按业务失败处理。
+		text = raw.strip()
+		if not text:
+			return False
+		return not (text.isdecimal() and 500 <= int(text) < 600)
 	return False
 
 
