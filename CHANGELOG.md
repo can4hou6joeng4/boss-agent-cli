@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.77] - 2026-12-01
+
 ### Fixed
 
 - 前台 `crawl run` / `crawl resume` 期间用户执行 `crawl stop` 后，成功信封不再把 `crawl resume`（默认清除停止标记）列入 `next_actions`：执行器消费停止后 `stop_requested` 仍保留在任务行上，跟随旧指引会撤销用户刚发出的停止并继续采集；现在按控制行标记只给只读 `crawl status`，显式恢复留给操作者，控制行读不出来时同样保守处理，无标记的意外中断仍保留 resume 指引。`agent crawl` 的错误信封同口径：任务因用户停止而 `stopped` 时 `recovery_action` 改为只读 status（Issue #3421）。
