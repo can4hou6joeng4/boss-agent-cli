@@ -678,3 +678,31 @@ def test_batch_greet_unknown_response_stops_without_resending(tmp_path):
 	assert "hr chatmsg" not in body["error"]["recovery_action"]
 	# 一次未知就地停批：sleep 后重发就是重复写操作。
 	assert client.greet_calls == 1
+
+
+def test_batch_greet_embedded_5xx_reports_action_unconfirmed(tmp_path):
+	"""内嵌 5xx 归出的 ``NETWORK_ERROR`` 不能在顶层原样收尾（Issue #3463）。
+
+	``NETWORK_ERROR`` 登记为 ``recoverable=true`` + 「重试」，而结果未知分支的
+	信封写死 ``recoverable=false``：Agent 按错误码查登记表就会重放一次结果未知
+	的批次。与单次 greet 的 #2316、写命令家族的 #3446 / #3458 / #3460 同口径，
+	顶层归一为 ``ACTION_UNCONFIRMED``，原始平台码保留在 details 里供诊断。
+	"""
+	embedded_5xx = {"code": 500, "message": "服务器开小差了", "zpData": {}}
+	result, client = _invoke_batch_with_real_platform(tmp_path, embedded_5xx)
+
+	assert result.exit_code == 1
+	body = json.loads(result.stdout)
+	assert body["ok"] is False
+	assert body["error"]["code"] == "ACTION_UNCONFIRMED"
+	assert body["error"]["recoverable"] is False
+	details = body["error"]["details"]
+	# 诊断信息不丢：停批原因与未知项各自的原始平台码仍在。
+	assert details["stopped_reason"] == "NETWORK_ERROR"
+	assert details["unconfirmed"]["error"] == "NETWORK_ERROR"
+	assert details["outcome_unknown"] is True
+	assert details["replay_safe"] is False
+	recovery = body["error"]["recovery_action"]
+	assert "不要" in recovery and "重试" in recovery
+	# 未确认即停批，客户端只被调用一次。
+	assert client.greet_calls == 1

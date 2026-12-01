@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `batch-greet` 结果未知时不再用可重试的错误码收尾：平台在 HTTP 200 信封里回传内嵌 5xx（`{"code": 500}` / `{"status": 502}`）时，`parse_error` 只把它归成 `NETWORK_ERROR`（登记表 `recoverable=true` + 「重试」），批量循环记入 `unconfirmed` 后收尾分支却把该码原样放在顶层、同时写死 `recoverable=false` —— code 说可重试、信封说不可恢复，Agent 按错误码查登记表就会重放一次结果未知的批次。现在顶层统一归一为 `ACTION_UNCONFIRMED`（与单次 `greet` 的 #2316 及 #3446 / #3458 / #3460 同口径），原始平台码保留在 `details.stopped_reason` 与 `details.unconfirmed.error` 供诊断；带严格 `request_sent=False` 证据的响应本就按可重试路径处理，不受影响（Issue #3463）。
+
 ## [3.9.87] - 2026-12-01
 
 ### Fixed

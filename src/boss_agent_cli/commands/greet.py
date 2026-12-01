@@ -896,8 +896,13 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 				# 结果未知的招呼不能以 ok:true 回报：Agent 会当成普通失败重发（Issue #984）。
 				# UNKNOWN / NETWORK_ERROR 与 ACTION_UNCONFIRMED 同义——响应无法证明
 				# 招呼没发出去（Issue #990、#2316）。NETWORK_ERROR 登记表本身标可重试，
-				# 这里必须按结果未知统一覆盖为不可重试。
+				# 若把它原样留在顶层，就是「code 说可重试、信封说不可恢复」的矛盾，
+				# Agent 按 code 查登记表会重放结果未知的批次（Issue #3463，与 #3446 /
+				# #3458 / #3460 同口径）。顶层统一归一为 ACTION_UNCONFIRMED，原始平台码
+				# 保留在 details.stopped_reason 与 unconfirmed.error 供诊断。
 				unconfirmed_code = str(unconfirmed.get("error") or "ACTION_UNCONFIRMED")
+				if error_contract_for_code(unconfirmed_code)[0]:
+					unconfirmed_code = "ACTION_UNCONFIRMED"
 				recoverable = False
 				chat_cmd = _hint_command(ctx, "chat")
 				recovery_action = f"动作可能已生效：先用 {chat_cmd} 核对会话，不要自动重试"
