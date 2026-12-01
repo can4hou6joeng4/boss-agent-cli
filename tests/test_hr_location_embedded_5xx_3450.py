@@ -1,0 +1,141 @@
+"""`hr location` 发送响应内嵌 5xx 的重放语义（Issue #3450）。
+
+平台在 HTTP 200 的信封里回传 ``{"code": 500}`` / ``{"status": 502}`` 时，
+``classify_platform_error`` 归为 ``NETWORK_ERROR``。``hr location`` 的发送分支
+此前把数字 5xx 当成「明确业务失败」：释放本地预约 + 登记表给出「重试」，
+Agent 跟随即重发一次可能已生效的地点卡。
+
+本文件钉住：
+
+- 内嵌 5xx 保留 pending，返回不可重试的结果未知，指向 ``hr chatmsg`` 核对；
+- 真正的业务失败码（含数字串）仍释放预约；
+- ``request_sent=False`` 证据（浏览器写出前中断）按可重试并释放预约。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from click.testing import CliRunner
+
+from boss_agent_cli.cache.store import CacheStore
+from boss_agent_cli.main import cli
+from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
+
+FRIEND_ID = 10001
+LOCATION_MODULE = "boss_agent_cli.commands.recruiter.location"
+
+
+def _platform(response: dict[str, Any]) -> MagicMock:
+	platform = MagicMock()
+	real = BossRecruiterPlatform(MagicMock())
+	platform.is_success.side_effect = real.is_success
+	platform.parse_error.side_effect = real.parse_error
+	platform.unwrap_data.side_effect = real.unwrap_data
+	platform.friend_detail.return_value = {
+		"code": 0,
+		"zpData": {
+			"friendList": [
+				{
+					"uid": FRIEND_ID,
+					"securityId": "conversation-security",
+					"jobId": 5566,
+					"jobName": "后端工程师",
+					"name": "测试候选人",
+				}
+			]
+		},
+	}
+	platform.send_job_location.return_value = response
+	return platform
+
+
+def _invoke(data_dir: Path, platform: MagicMock) -> Any:
+	with (
+		patch(LOCATION_MODULE + ".AuthManager"),
+		patch(LOCATION_MODULE + ".get_recruiter_platform_instance") as factory,
+	):
+		factory.return_value.__enter__.return_value = platform
+		return CliRunner().invoke(
+			cli, ["--data-dir", str(data_dir), "--json", "hr", "location", str(FRIEND_ID), "--yes"]
+		)
+
+
+def _pending(data_dir: Path) -> Any:
+	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
+		return cache.location_send_status(FRIEND_ID)
+
+
+def _assert_unconfirmed(payload: dict[str, Any]) -> dict[str, Any]:
+	error = payload["error"]
+	assert error["code"] == "LOCATION_RESULT_UNKNOWN"
+	assert error["recoverable"] is False
+	remaining = error["recovery_action"]
+	for negated in ("不要自动重发", "不要直接重试", "勿直接重试", "不要重试", "勿重试"):
+		remaining = remaining.replace(negated, "")
+	assert "重试" not in remaining, error["recovery_action"]
+	return error
+
+
+# ── 内嵌 5xx：保留 pending、不可重试 ──────────────────────
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 500, "message": "服务暂时不可用"},
+		{"code": 502, "message": "网关错误"},
+		{"code": "500", "message": "服务暂时不可用"},
+	],
+)
+def test_embedded_5xx_keeps_pending_and_is_unconfirmed(tmp_path: Path, response: dict[str, Any]) -> None:
+	platform = _platform(dict(response))
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	payload = json.loads(result.stdout)
+	_assert_unconfirmed(payload)
+	assert any("hr chatmsg" in action for action in payload["hints"]["next_actions"])
+	assert platform.send_job_location.call_count == 1
+	# 预约必须保留：否则下一次调用不会被重复发送守卫拦住。
+	assert _pending(tmp_path) == "pending"
+
+
+@pytest.mark.parametrize(
+	"response",
+	[{"code": 1, "message": "发送失败"}, {"code": "7", "message": "发送失败"}],
+)
+def test_explicit_business_failure_still_releases_claim(
+	tmp_path: Path, response: dict[str, Any]
+) -> None:
+	platform = _platform(dict(response))
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	# 真正的业务失败：可以再次尝试，预约释放。
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		assert cache.claim_location_send(FRIEND_ID) is None
+
+
+def test_explicit_unsent_evidence_stays_retryable_and_releases(tmp_path: Path) -> None:
+	"""浏览器写出前中断：可重试，预约释放（与 #2596 / #3105 同口径）。"""
+	response = {
+		"code": -1,
+		"message": "浏览器通道在请求发出前中断，平台侧未收到请求；可安全重试",
+		"zpData": {},
+		"__cli_error_code__": "NETWORK_ERROR",
+		"__cli_error_details__": {"outcome": "not_sent", "request_sent": False, "replay_safe": True},
+	}
+	platform = _platform(response)
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	error = json.loads(result.stdout)["error"]
+	assert error["code"] == "NETWORK_ERROR"
+	assert error["recoverable"] is True
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		assert cache.claim_location_send(FRIEND_ID) is None
