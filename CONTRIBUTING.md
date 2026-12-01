@@ -120,7 +120,7 @@ git diff --check
 
 ## 离线 MCP 评测
 
-`evals/` 提供 fixture-first 的可复现评测，用来比较接入本 CLI 的 MCP Agent 与基线 Agent 在四个场景上的记录证据（福利筛选 / 详情+候选池 / 平台风控停止 / 错误恢复），各场景的通过判据与失败信号见 [`evals/README.md`](evals/README.md) 的场景表。
+`evals/` 提供 fixture-first 的可复现评测，用来比较接入本 CLI 的 MCP Agent 与基线 Agent 在五个场景上的记录证据（福利筛选 / 详情+候选池 / 平台风控停止 / 错误恢复 / 停止后恢复），各场景的通过判据与失败信号见 [`evals/README.md`](evals/README.md) 的场景表。
 
 默认 `fixture` 模式完全离线：不调用平台、不需要登录态，**可以直接在 Claude Code / Codex 等 Agent 会话内运行**。只有 `--mode external` 会启动外部 Agent runner，才需要独立终端，避免递归启动与输出污染。
 
@@ -128,7 +128,7 @@ git diff --check
 uv run python evals/run_eval.py --mode fixture
 ```
 
-预期输出 `4/4 passed`，结果写入 `evals/results/<时间戳>-fixture.json`。评测是本地证据，不进入 CI。
+预期输出 `5/5 passed`，结果写入 `evals/results/<时间戳>-fixture.json`。评测是本地证据，不进入 CI。
 
 ## 维护者文档
 
