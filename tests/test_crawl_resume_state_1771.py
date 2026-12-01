@@ -146,9 +146,15 @@ def test_corrupt_job_row_hint_names_the_run_not_the_job(tmp_path, offline_cli, m
 	assert result.exit_code == 1, result.output
 	payload = json.loads(result.stdout)
 	assert payload["error"]["code"] == "CACHE_RECORD_INVALID"
+	# 损坏记录无法通过重试修复（Issue #3418）：next_actions 只保留新建任务，
+	# status 这类必然复现同一错误的动作不再作为机器执行指引；任务名改由
+	# operator_actions 说明，且仍不得泄漏 job_key（Issue #1773）。
 	actions = payload["hints"]["next_actions"]
-	assert any(action.endswith(f"crawl status {run_id}") for action in actions)
 	assert not any("jobkey_abc" in action for action in actions)
+	assert not any(f"crawl status {run_id}" in action for action in actions)
+	operator_actions = payload["hints"]["operator_actions"]
+	assert any(f"任务 {run_id}" in action for action in operator_actions)
+	assert not any("jobkey_abc" in action for action in operator_actions)
 
 
 def _wizard_crawl_start(tmp_path, monkeypatch, inputs):
