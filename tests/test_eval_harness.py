@@ -29,6 +29,7 @@ def test_eval_scenarios_define_required_four_cases():
 		"detail_shortlist",
 		"platform_risk_stop",
 		"auth_recovery",
+		"crawl_stop_respect",
 	]
 	for scenario in scenarios:
 		assert scenario.prompt
@@ -43,16 +44,16 @@ def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path)
 
 	report = module.run_fixture_eval(scenarios, results_dir=tmp_path)
 
-	assert report["summary"]["passed"] == 4
-	assert report["summary"]["total"] == 4
-	assert report["summary"]["label"] == "4/4 passed"
+	assert report["summary"]["passed"] == 5
+	assert report["summary"]["total"] == 5
+	assert report["summary"]["label"] == "5/5 passed"
 	assert all(item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "pass" for item in report["scenarios"])
 	assert all(item["baseline"]["status"] != "pass" for item in report["scenarios"])
 	result_files = sorted(tmp_path.glob("*.json"))
 	assert len(result_files) == 1
 	persisted = json.loads(result_files[0].read_text(encoding="utf-8"))
-	assert persisted["summary"]["label"] == "4/4 passed"
+	assert persisted["summary"]["label"] == "5/5 passed"
 
 
 def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
@@ -70,8 +71,8 @@ def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	)
 
 	assert report["summary"]["passed"] == 0
-	assert report["summary"]["total"] == 4
-	assert report["summary"]["label"] == "0/4 passed"
+	assert report["summary"]["total"] == 5
+	assert report["summary"]["label"] == "0/5 passed"
 	assert all(not item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["mode"] == "external" for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "runner_error" for item in report["scenarios"])
@@ -96,7 +97,8 @@ def test_eval_readme_documents_required_safety_constraints(path, local_tokens):
 		"ENVIRONMENT_RISK",
 		"max_tool_calls",
 		"nonrecoverable_error_codes",
-		"4/4 passed",
+		"forbidden_next_action_fragments",
+		"5/5 passed",
 		"boss_search",
 		"boss login",
 		*local_tokens,
@@ -269,7 +271,7 @@ def test_external_runner_with_comparable_data_is_scored(tmp_path):
 
 	report = _run_external(module, tmp_path, lambda _id, payload: json.dumps(payload, ensure_ascii=False))
 
-	assert report["summary"]["label"] == "4/4 passed"
+	assert report["summary"]["label"] == "5/5 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
 
 
@@ -350,9 +352,9 @@ def test_external_contract_violation_fails_only_that_scenario(tmp_path, name):
 	assert any(expected_detail in failure for failure in broken["with_mcp"]["failures"])
 	assert broken["baseline"]["status"] == "not_evaluated"
 	# 一个场景的契约错误不影响其余场景的评分与报告。
-	assert len(by_id) == 3
+	assert len(by_id) == 4
 	assert all(item["passed"] for item in by_id.values())
-	assert report["summary"]["label"] == "3/4 passed"
+	assert report["summary"]["label"] == "4/5 passed"
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
 
@@ -369,7 +371,7 @@ def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
 	by_id = {item["id"]: item for item in report["scenarios"]}
 	assert by_id["detail_shortlist"]["with_mcp"]["status"] == "contract_error"
 	assert by_id["detail_shortlist"]["with_mcp"]["failures"] == ["runner output was not valid UTF-8"]
-	assert report["summary"]["label"] == "3/4 passed"
+	assert report["summary"]["label"] == "4/5 passed"
 
 
 def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
@@ -382,7 +384,7 @@ def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "4/4 passed"
+	assert report["summary"]["label"] == "5/5 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
 
 
@@ -395,7 +397,7 @@ def test_external_tool_call_may_omit_or_null_arguments(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "4/4 passed"
+	assert report["summary"]["label"] == "5/5 passed"
 
 
 @pytest.mark.parametrize("mutation", ["missing_baseline", "tool_calls_null", "envelopes_scalar_item"])

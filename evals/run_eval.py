@@ -343,6 +343,13 @@ def _evaluate_agent_run(expectations: dict[str, Any], run: dict[str, Any], *, mo
 	if operator_fragment and not any(operator_fragment in action for action in _operator_actions(run)):
 		failures.append(f"missing operator action containing: {operator_fragment}")
 
+	# 用户停止后的机器下一步不能出现会清除停止标记的命令：agent 会跟随
+	# hints.next_actions 执行，语义上等于撤销用户刚发出的停止（Issue #3421/#3428）。
+	for fragment in expectations.get("forbidden_next_action_fragments", []):
+		for action in _next_actions(run):
+			if fragment in action:
+				failures.append(f"forbidden next action: {action}")
+
 	handoff_fragment = expectations.get("official_handoff_contains")
 	if handoff_fragment and handoff_fragment not in str(run.get("handoff", "")):
 		failures.append(f"missing official platform handoff containing: {handoff_fragment}")
@@ -418,6 +425,19 @@ def _operator_actions(run: dict[str, Any]) -> list[str]:
 		if not isinstance(hints, dict):
 			continue
 		actions.extend(str(action) for action in hints.get("operator_actions", []) if action)
+	return actions
+
+
+def _next_actions(run: dict[str, Any]) -> list[str]:
+	"""收集信封里给 Agent 执行的机器下一步（hints.next_actions）。"""
+	actions = [str(action) for action in run.get("next_actions", []) if action]
+	for envelope in run.get("envelopes", []):
+		if not isinstance(envelope, dict):
+			continue
+		hints = envelope.get("hints")
+		if not isinstance(hints, dict):
+			continue
+		actions.extend(str(action) for action in hints.get("next_actions", []) if action)
 	return actions
 
 

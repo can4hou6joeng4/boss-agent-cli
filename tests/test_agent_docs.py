@@ -370,13 +370,13 @@ def test_evals_readme_documents_scenario_criteria():
 		(
 			"evals/README.md",
 			"## 场景判据",
-			("福利筛选", "详情与候选池", "平台风控停止", "认证恢复"),
+			("福利筛选", "详情与候选池", "平台风控停止", "认证恢复", "停止后恢复"),
 			"| 场景 | 通过信号 | 失败信号 |",
 		),
 		(
 			"evals/README.en.md",
 			"## Scenario Criteria",
-			("Welfare filtering", "Detail + shortlist", "Platform risk stop", "Auth recovery"),
+			("Welfare filtering", "Detail + shortlist", "Platform risk stop", "Auth recovery", "Crawl stop recovery"),
 			"| Scenario | Pass signal | Failure signals |",
 		),
 	):

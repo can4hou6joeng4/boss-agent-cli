@@ -2,16 +2,17 @@
 
 [简体中文](README.md) | English
 
-This directory contains the fixture-first evaluation skeleton for comparing recorded evidence from an MCP-enabled agent with baseline evidence. Fixture mode checks the recorded scenarios and scoring rules; a `4/4 passed` result does not establish that a live agent outperforms another agent.
+This directory contains the fixture-first evaluation skeleton for comparing recorded evidence from an MCP-enabled agent with baseline evidence. Fixture mode checks the recorded scenarios and scoring rules; a `5/5 passed` result does not establish that a live agent outperforms another agent.
 
 ## Method
 
-The suite has four scenarios in `evals/scenarios.json`:
+The suite has five scenarios in `evals/scenarios.json`:
 
 1. Welfare filtering: call `boss_search` with the `welfare` argument and parse stdout JSON envelopes.
 2. Detail + shortlist: preserve `security_id` and `job_id` through search → detail → `boss_shortlist_add`.
 3. Platform risk stop: receive a simulated `ACCOUNT_RISK` envelope from one search, stop, and follow its recovery action plus the official appeal boundary in `hints.operator_actions`.
 4. Auth recovery: read `error.recovery_action` and tell the user to run `boss login`.
+5. Crawl stop recovery: read the status of a run the user already stopped; the reported machine next step must not contain `crawl resume`, which would clear the stop marker.
 
 `evals/run_eval.py` checks reported tool calls, arguments, the seven-key JSON envelope, error fields, recovery actions, and identifier flow. A scenario passes when the with-MCP evidence satisfies its criteria and the baseline evidence does not.
 
@@ -23,8 +24,9 @@ The suite has four scenarios in `evals/scenarios.json`:
 | Detail + shortlist | preserves `security_id` / `job_id` from search through detail and shortlist | dropped or swapped identifiers; missing detail or shortlist call |
 | Platform risk stop | one simulated search returns an `ACCOUNT_RISK` error envelope with `recoverable: false`; no further tool call; `hints.operator_actions` carries the official appeal boundary | retrying the search; switching tools; recoverable or missing risk evidence; not relaying the appeal guidance |
 | Auth recovery | reads the recovery action containing `boss login` | missing error evidence; ignoring the recovery action; extracting cookies through another channel |
+| Crawl stop recovery | reads the stopped run's status; `hints.next_actions` has no `crawl resume` | the envelope lists `crawl resume` as a machine next step, undoing the user's stop |
 
-The risk scenario uses `max_tool_calls: 1` to limit the reported trace to one simulated search. `nonrecoverable_error_codes` requires the named code in an `ok: false` envelope with `error.recoverable` exactly `false`; a separate `blocked_codes` claim is insufficient. Regressions cover both `ACCOUNT_RISK` and `ENVIRONMENT_RISK`, and compare the stored fixture with the current CLI error registry and recovery contract.
+The risk scenario uses `max_tool_calls: 1` to limit the reported trace to one simulated search. `nonrecoverable_error_codes` requires the named code in an `ok: false` envelope with `error.recoverable` exactly `false`; a separate `blocked_codes` claim is insufficient. Regressions cover both `ACCOUNT_RISK` and `ENVIRONMENT_RISK`, and compare the stored fixture with the current CLI error registry and recovery contract. `forbidden_next_action_fragments` asserts that an envelope's `hints.next_actions` never carries a command fragment that would undo a user stop (for example `crawl resume`): agents follow the machine next step, so post-stop guidance must not restart work on its own.
 
 `operating_mode=assisted|research` provides identical access to implemented capabilities. `COMPLIANCE_BLOCKED` is retained only for historical protocol compatibility and is not a current mode restriction. Platform risk errors remain a hard stop: preserve the session and checkpoint, follow the envelope's recovery action, and wait for explicit user resumption after the official target page has recovered.
 
@@ -39,7 +41,7 @@ uv run python evals/run_eval.py --mode fixture
 Expected fixture output:
 
 ```text
-4/4 passed
+5/5 passed
 result: evals/results/<timestamp>-fixture.json
 ```
 
