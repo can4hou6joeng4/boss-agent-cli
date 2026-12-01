@@ -35,6 +35,7 @@ REQUEST_RESUME_MODULE = "boss_agent_cli.commands.recruiter.request_resume"
 JOBS_MODULE = "boss_agent_cli.commands.recruiter.jobs"
 EXCHANGE_MODULE = "boss_agent_cli.commands.exchange"
 MARK_MODULE = "boss_agent_cli.commands.mark"
+ACCEPT_RESUME_MODULE = "boss_agent_cli.commands.recruiter.accept_resume"
 
 _EMBEDDED_5XX = {"code": 500, "message": "服务暂时不可用"}
 _EMBEDDED_5XX_STATUS = {"status": 502, "message": "网关错误"}
@@ -201,6 +202,56 @@ def test_mark_embedded_5xx_uses_candidate_side_unconfirmed(tmp_path: Path) -> No
 	assert "hr chatmsg" not in error["recovery_action"]
 
 
+def _assert_resume_accept_result_unknown(payload: dict[str, Any]) -> dict[str, Any]:
+	error = payload["error"]
+	assert error["code"] == "RESUME_ACCEPT_RESULT_UNKNOWN", error
+	assert error["recoverable"] is False
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
+	assert error["details"]["accepted"] is None
+	remaining = error["recovery_action"]
+	for negated in ("不要自动重试", "不要直接重试", "勿直接重试", "不要重试", "勿重试"):
+		remaining = remaining.replace(negated, "")
+	assert "重试" not in remaining, error["recovery_action"]
+	assert payload["command"] == "recruiter-accept-resume"
+	return error
+
+
+@pytest.mark.parametrize("response", [dict(_EMBEDDED_5XX), dict(_EMBEDDED_5XX_STATUS)])
+def test_hr_accept_resume_embedded_5xx_is_result_unknown(tmp_path: Path, response: dict[str, Any]) -> None:
+	"""同意附件简历的写端点内嵌 5xx：结果是「未知」，不是可重试的网络错误。
+
+	#3446 修了同族写命令，唯一漏下 ``hr accept-resume``：它的信封曾出现
+	``code=NETWORK_ERROR`` + ``recoverable=false`` + 「不要自动重试」且缺
+	``replay_safe`` / ``outcome_unknown``——Agent 按错误码重试就是重放
+	（Issue #3458）。
+	"""
+	with (
+		patch(ACCEPT_RESUME_MODULE + ".AuthManager"),
+		patch(ACCEPT_RESUME_MODULE + ".get_recruiter_platform_instance") as mock_platform,
+	):
+		instance = _platform(mock_platform)
+		instance.accept_resume_by_friend.return_value = response
+		result = _invoke(tmp_path, "hr", "accept-resume", "123", "--message-id", "456", "--yes")
+
+	assert result.exit_code == 1, result.output
+	_assert_resume_accept_result_unknown(_payload(result))
+
+
+def test_hr_accept_resume_unrecognized_response_is_result_unknown(tmp_path: Path) -> None:
+	with (
+		patch(ACCEPT_RESUME_MODULE + ".AuthManager"),
+		patch(ACCEPT_RESUME_MODULE + ".get_recruiter_platform_instance") as mock_platform,
+	):
+		instance = _platform(mock_platform)
+		instance.parse_error.return_value = ("UNKNOWN", "未知失败")
+		instance.accept_resume_by_friend.return_value = {"code": -1, "message": "未知失败"}
+		result = _invoke(tmp_path, "hr", "accept-resume", "123", "--message-id", "456", "--yes")
+
+	assert result.exit_code == 1, result.output
+	_assert_resume_accept_result_unknown(_payload(result))
+
+
 # ── 未发出证据：保持可重试 ────────────────────────────────
 
 
@@ -226,6 +277,30 @@ def test_hr_reply_not_sent_evidence_stays_retryable(tmp_path: Path) -> None:
 	assert error["code"] == "NETWORK_ERROR"
 	assert error["recoverable"] is True
 	assert error.get("details", {}).get("request_sent") is False
+
+
+def test_hr_accept_resume_not_sent_evidence_stays_retryable(tmp_path: Path) -> None:
+	"""浏览器在写出前中断（request_sent=False）：不能报成结果未知。"""
+	response = {
+		"code": -1,
+		"message": "浏览器通道在请求发出前中断，平台侧未收到请求；可安全重试",
+		"zpData": {},
+		"__cli_error_code__": "NETWORK_ERROR",
+		"__cli_error_details__": {"outcome": "not_sent", "request_sent": False, "replay_safe": True},
+	}
+	with (
+		patch(ACCEPT_RESUME_MODULE + ".AuthManager"),
+		patch(ACCEPT_RESUME_MODULE + ".get_recruiter_platform_instance") as mock_platform,
+	):
+		instance = _platform(mock_platform)
+		instance.accept_resume_by_friend.return_value = response
+		result = _invoke(tmp_path, "hr", "accept-resume", "123", "--message-id", "456", "--yes")
+
+	assert result.exit_code == 1, result.output
+	error = _payload(result)["error"]
+	assert error["code"] == "NETWORK_ERROR"
+	assert error["recoverable"] is True
+	assert "outcome_unknown" not in (error.get("details") or {})
 
 
 # ── 写前只读预检：按只读契约（可重试 / 不报结果未知）────────────
