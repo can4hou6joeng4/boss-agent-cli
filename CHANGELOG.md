@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `hr accept-resume` 写端点响应体内嵌 5xx 不再输出自相矛盾的信封：平台在 HTTP 200 信封里回传 `{"code": 500}` / `{"status": 502}` 时，命令层把 `parse_error` 的 `NETWORK_ERROR` 原样保留，却写死 `recoverable=false` + 「不要自动重试」，`details` 也缺 `replay_safe` / `outcome_unknown` —— code 说可重试、信封说不可恢复，Agent 按错误码跟随就会重放一次可能已生效的同意操作。这是 #3446 写命令家族里唯一漏掉的入口（它不走 `handle_platform_error_output`，而是手工拼装信封）。现在未识别响应与内嵌 5xx 统一映射为 `RESUME_ACCEPT_RESULT_UNKNOWN`（登记表声明 `replay_safe=false` / `outcome_unknown=true`，由 `envelope_error` 补齐）；客户端留下严格 `request_sent=False` 证据（浏览器写出前中断）时仍按可重试的 `NETWORK_ERROR` 输出（Issue #3458，与 #3446 / #3450 同口径）。
+
 ## [3.9.86] - 2026-12-01
 
 ### Fixed
