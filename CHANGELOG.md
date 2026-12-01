@@ -7,6 +7,7 @@
 ### Fixed
 
 - `agent crawl --run-id` 对 `completed` 但残留未消费停止标记的任务不再把 `crawl resume --with-detail` 列为机器下一步：停止请求可能在执行器导出最后一页期间到达，任务随后照常完成，标记没有执行器会消费，而 resume 默认 `clear_stop=True`，跟随指引就在用户停止后继续发详情请求。现在与停止分支同口径只给只读 `crawl status`，显式补全详情留给 `operator_actions`（Issue #2482 / #3428 同口径）。
+- `hr request-resume` / `hr location` 被停止开关拦住时不再把会关闭熔断的 `agent run --resume` 列为机器下一步：`next_actions` 只保留只读的 `agent stats`，`agent run --resume` 移入 `operator_actions` 作为人工指引，与 `display.py` 的 `CIRCUIT_BREAKER_OPEN` 分支同口径（Issue #1520）；恢复文案仍保留 `--role recruiter`（#3058）。
 
 ## [3.9.82] - 2026-12-01
 

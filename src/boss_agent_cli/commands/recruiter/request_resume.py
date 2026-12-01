@@ -48,6 +48,7 @@ def request_resume_cmd(ctx: click.Context, friend_id: int) -> None:
 	if stop is not None:
 		recoverable, recovery_action = error_contract_for_code("CIRCUIT_BREAKER_OPEN")
 		resume_cmd = hint_command(ctx, "agent run --resume", role="recruiter")
+		stats_cmd = hint_command(ctx, "agent stats", role="recruiter")
 		handle_error_output(
 			ctx,
 			"recruiter-request-resume",
@@ -56,7 +57,15 @@ def request_resume_cmd(ctx: click.Context, friend_id: int) -> None:
 			recoverable=recoverable,
 			recovery_action=f"核对未确认动作后执行 {resume_cmd} 关闭熔断，再由操作者显式重试；不要自动请求",
 			details=base,
-			hints={"operator_actions": ["停止开关打开时不要请求附件简历"], "next_actions": [resume_cmd]},
+			hints={
+				# 会关闭熔断的 resume 只给操作者：机器下一步跟随它就撤销了停止开关
+				# （与 display.py 的 CIRCUIT_BREAKER_OPEN 分支同口径，Issue #1520）。
+				"next_actions": [stats_cmd],
+				"operator_actions": [
+					"停止开关打开时不要请求附件简历",
+					f"先到官方页面核实未确认动作；确认后执行 {resume_cmd} 显式恢复",
+				],
+			},
 		)
 		return
 

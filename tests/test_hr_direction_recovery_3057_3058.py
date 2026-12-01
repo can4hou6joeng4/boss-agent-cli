@@ -94,6 +94,11 @@ def test_recruiter_breaker_recovery_carries_recruiter_role(
 	recovery = error["recovery_action"]
 	assert "--role recruiter" in recovery, command
 	assert "agent run --resume" in recovery, command
+	# 机器下一步不得包含会关闭熔断的 --resume：与 display.py 的
+	# CIRCUIT_BREAKER_OPEN 分支同口径，只给只读命令（Issue #1520）。
 	next_actions = payload["hints"]["next_actions"]
-	assert any("--role recruiter" in item and "agent run --resume" in item for item in next_actions)
+	assert next_actions
 	assert all("--role recruiter" in item for item in next_actions)
+	assert not any("agent run --resume" in item for item in next_actions)
+	operator_actions = payload["hints"]["operator_actions"]
+	assert any("--role recruiter" in item and "agent run --resume" in item for item in operator_actions)
