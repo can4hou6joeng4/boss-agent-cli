@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.76] - 2026-11-30
+
 ### Fixed
 
 - `CACHE_RECORD_INVALID` 的 `next_actions` 只保留新建任务：损坏的本地记录不会自愈，`crawl status` / `results` / `resume` 读同一批行会稳定复现同一错误，此前把 status 列入下一步会让 Agent 重试确定性失败；损坏详情与「不要反复重试」改由 `operator_actions` 说明（Issue #3418）。
