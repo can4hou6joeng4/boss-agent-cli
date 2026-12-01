@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions, raise_if_l
 from boss_agent_cli.api.egress import EgressContradictionError
 from boss_agent_cli.api.endpoints import CITY_CODES
 from boss_agent_cli.auth.manager import AuthManager, AuthRequired
+from boss_agent_cli.cache.store import CacheBusyError as CacheStoreBusyError
 from boss_agent_cli.cache.store import CacheRecordInvalid, CacheStore
 from boss_agent_cli.compliance import operating_mode, require_compliance_allowed
 from boss_agent_cli.config import DEFAULTS
@@ -461,6 +463,23 @@ def _report_egress_contradiction(
 	)
 
 
+def _run_stop_pending(ctx: click.Context, run_id: str) -> bool:
+	"""前台 run / resume 结束时任务行上是否仍有未消费的停止标记。
+
+	用户在采集运行期间执行 ``crawl stop`` 时，执行器消费标记后以 ``stopped``
+	结束，标记本身保留在行上。此时不能把 ``crawl resume``（默认
+	``clear_stop=True``）作为机器执行的下一步：跟随它等于撤销用户刚发出的
+	停止（与向导侧 Issue #1238 / #3303 同口径）。控制行读不出来时按有标记
+	保守处理，宁可不给 resume。
+	"""
+	try:
+		with CacheStore(Path(ctx.obj["data_dir"]) / "cache" / "boss_agent.db") as cache:
+			control = cache.get_crawl_run_control(run_id)
+	except (CacheRecordInvalid, CacheStoreBusyError, sqlite3.Error, OSError):
+		return True
+	return bool(control is not None and control["stop_requested"])
+
+
 def _run_service(
 	ctx: click.Context,
 	service_call: Any,
@@ -739,6 +758,16 @@ def _run_service(
 			],
 		}
 	elif outcome.status == "workflow_stopped":
+		hints = {
+			"next_actions": [status_command],
+			"operator_actions": [
+				"任务已按停止请求结束，未继续采集；如需继续，显式执行 crawl resume（它会清除停止标记）",
+			],
+		}
+	elif outcome.status == "stopped" and _run_stop_pending(ctx, outcome.run_id):
+		# 用户 stop 已被执行器消费，但标记仍在任务行上：crawl resume 默认
+		# clear_stop=True，跟随指引就会撤销用户刚发出的停止（Issue #1238）。
+		# 与 workflow_stopped 同口径，只给只读 status，显式恢复留给操作者。
 		hints = {
 			"next_actions": [status_command],
 			"operator_actions": [
