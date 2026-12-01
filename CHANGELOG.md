@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `agent crawl` 对 `budget_stopped` 任务不再把 `crawl resume` 作为错误恢复命令：预算计数随断点持久化，resume 会在 `claim_request` 立即再次耗尽、一个请求也不发，Agent 跟随指引会原地循环重试确定性失败。现在与 `crawl run` / 向导同口径，只给只读 `crawl status`，`operator_actions` 说明预算已用完、可读取已有结果、继续需要新建任务；`workflow_stopped`（按停止请求结束）同样改为只读 status，避免恢复命令清除停止标记（Issue #3425）。
+
 ## [3.9.77] - 2026-12-01
 
 ### Fixed
