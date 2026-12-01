@@ -351,21 +351,37 @@ def crawl_cmd(
 				if status["status"] == "stopped" and run_id:
 					control = cache.get_crawl_run_control(run_id)
 					stop_pending = bool(control is not None and control["stop_requested"])
+				status_command = boss_command_for_ctx(
+					ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True
+				)
 				hints: dict[str, list[str]] | None
-				if stop_pending:
-					status_command = boss_command_for_ctx(
-						ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True
-					)
+				if stop_pending or status["status"] == "workflow_stopped":
+					# 停止已生效：只给只读 status，显式恢复留给操作者。
 					recovery_action = status_command
 					hints = {"operator_actions": [
 						"任务已按停止请求结束，未继续采集；如需继续，显式执行 "
 						f"{status['checkpoint']['resume_command']}（它会清除停止标记）",
 					]}
-				else:
-					recovery_action = "；".join(unlock_actions) if is_risk_stopped else status["checkpoint"]["resume_command"]
+				elif status["status"] == "budget_stopped":
+					# 预算计数随断点持久化：resume 会在 claim_request 立即再次
+					# budget_stopped，一个请求也不发，不能作为恢复命令（Issue #1238 / #3425）。
+					results_command = boss_command_for_ctx(
+						ctx, f"crawl results {positional_hint(run_id or '')}", include_data_dir=True
+					)
+					recovery_action = status_command
+					hints = {"operator_actions": [
+						f"该任务的预算已用完或不足以到达断点。可用 {results_command} 读取已采集的数据。"
+						"如需继续采集，请按所需预算配置并新建任务。",
+					]}
+				elif is_risk_stopped:
+					recovery_action = "；".join(unlock_actions)
 					hints = {"operator_actions": [*unlock_actions,
 						f"完成人工恢复后，显式执行 {status['checkpoint']['resume_command']} 从原断点继续",
-					]} if is_risk_stopped else None
+					]}
+				else:
+					# timeout_stopped / throttle_stopped / 无停止标记的意外 stopped 可重试。
+					recovery_action = status["checkpoint"]["resume_command"]
+					hints = None
 				handle_error_output(
 					ctx,
 					"agent.crawl",
