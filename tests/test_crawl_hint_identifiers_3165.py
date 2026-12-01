@@ -86,10 +86,10 @@ def test_crawl_stop_settled_hint_keeps_option_before_run_id(tmp_path: Path) -> N
 	payload = _envelope(_invoke(tmp_path, "crawl", "stop", "--", _RUN_ID))
 
 	assert payload["data"]["status"] == "stopped"
-	assert payload["hints"]["next_actions"] == [
-		_hint("crawl status -- -dash", tmp_path),
-		_hint("crawl resume --background -- -dash", tmp_path),
-	]
+	# 结算写入的停止标记没有执行器会消费：与前台 run / resume 同口径，不再把
+	# 会清除标记的 resume 列为机器下一步（Issue #2482 / #3421 / #3428）；只读
+	# status 指引仍要保护前导减号的 run_id（Issue #3165）。
+	assert payload["hints"]["next_actions"] == [_hint("crawl status -- -dash", tmp_path)]
 
 
 def test_crawl_results_shortlist_hint_puts_options_first(tmp_path: Path) -> None:
