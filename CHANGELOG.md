@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 写端点响应体内嵌 5xx 不再报成可重试的 `NETWORK_ERROR`：平台在 HTTP 200 信封里回传 `{"code": 500}` / `{"status": 502}` 时，CLI 出口缺少向导 `_classify_action_error` 自 #2316 起的「写 + `NETWORK_ERROR` → `ACTION_UNCONFIRMED`」规则，`hr resume`（查看与 `--exchange`）、`hr reply`、`hr request-resume`、`hr jobs online|offline`、求职者 `exchange` / `mark` 都拿到 `recoverable=true` + 「重试」，跟随就会重放一次可能已生效的写。现在 `handle_platform_error_output` 新增显式 `write_response` 标记：写响应内嵌 5xx 一律返回 `ACTION_UNCONFIRMED`（`recoverable=false`、`details.replay_safe=false`），`hr resume` 查看分支额外提示重复查看会再次消耗查看额度，职位上下线指向 `hr jobs list` 核对而不是不存在的会话；客户端留下严格 `request_sent=False` 证据（浏览器写出前中断）时不升级（Issue #3446）。
+- 写前只读预检失败不再被误报成写语义：招聘者聊天页动作、`hr location`、求职者 `exchange` / `mark` 的 `friend_detail` / 沟通列表预检失败此前未声明只读，未识别响应会被改写成「结果未知」，让 Agent 去核对一次从未发生的写。现在 `_chat_friend_lookup_failure` 带 `__cli_error_stage__: precheck`，命令层按只读契约输出（限流 / 5xx 可重试），`recruiter-location` 的发送前详情读取、`_contact_lookup` 的沟通列表失败和 `batch-greet` 的搜索阶段同样显式 `read_only_operation=True`（Issue #3446）。
+- MCP 扫描 `hr resume` 的 `--exchange` 开关时不再把选项取值与关键词位置参数误读成交换分支：`--security-id --exchange` 与 `-- ... --exchange` 此前都被当成交换请求，超时 / 取消后给出与实际调用不符的恢复指引；现在按选项区扫描并跳过 `--job-id` / `--security-id` / `--type` 等取值（Issue #3446）。
+
 ## [3.9.85] - 2026-12-01
 
 ### Fixed

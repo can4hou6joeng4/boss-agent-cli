@@ -384,6 +384,9 @@ def test_send_message_by_friend_no_friend_returns_error():
 		assert result["zpData"]["friendId"] == 99999
 		assert result["zpData"]["ok"] is False
 		assert result["zpData"]["ws_evidence"]["matched_ws_count"] == 0
+		# 写前的 friend_detail 读取失败必须带阶段标记：命令层按只读契约输出，
+		# 不能把这次从未发出的回复报成「结果未知」（Issue #3446）。
+		assert result["__cli_error_stage__"] == "precheck"
 	client.close()
 
 

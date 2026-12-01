@@ -1051,12 +1051,18 @@ class BossRecruiterClient(_BaseHttpClient):
 			and not isinstance(raw_code, bool)
 			and str(raw_code) != "0"
 		)
-		return self._chat_action_failure_response(
+		response = self._chat_action_failure_response(
 			message=str(exc),
 			payload=payload,
 			error_code=exc.error_code,
 			platform_response=exc.response if platform_failure else None,
 		)
+		# 写前的 friend_detail 读取失败：真正的聊天页写动作尚未派发，命令层
+		# 必须按只读契约输出（限流 / 5xx 可重试）。没有这条标记时，内嵌 5xx
+		# 会被写语义升级成「结果未知」，Agent 去核对一次从未发生的写
+		# （Issue #3446，与 accept_resume_by_friend 的 precheck 标记同口径）。
+		response["__cli_error_stage__"] = "precheck"
+		return response
 
 	# ── Public API ───────────────────────────────────────────────────
 

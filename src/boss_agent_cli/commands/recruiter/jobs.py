@@ -11,6 +11,7 @@ from boss_agent_cli.commands.recruiter._hints import hint_command, positional_hi
 from boss_agent_cli.commands.recruiter._render import render_job_list
 from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
+	error_contract_for_code,
 	handle_auth_errors,
 	handle_error_output,
 	handle_output,
@@ -19,6 +20,7 @@ from boss_agent_cli.display import (
 	render_message_panel,
 	render_next_steps,
 )
+from boss_agent_cli.services.candidate_actions import response_provably_unsent
 from boss_agent_cli.services.pagination import MAX_TRUSTED_PAGE, dict_rows_from, page_can_advance
 
 
@@ -115,6 +117,39 @@ def jobs_list_cmd(ctx: click.Context, page: int) -> None:
 		)
 
 
+def _emit_jobs_write_failure(
+	ctx: click.Context, platform: Any, result: Any, *, command: str, job_id: str
+) -> bool:
+	"""职位上下线的「结果未知」出口；返回 True 表示已经输出信封。
+
+	平台响应体内嵌 5xx 时服务端已收到请求，无法证明状态变更没有生效；
+	通用 `ACTION_UNCONFIRMED` 文案会指向 `hr chatmsg <friend_id>`，对职位上下线
+	不存在那个会话。这里给出可执行的核对入口（`hr jobs list`）（Issue #3446）。
+	客户端已留下严格 `request_sent=False` 证据时保持可重试。
+	"""
+	code, _message = platform.parse_error(result)
+	if code not in ("ACTION_UNCONFIRMED", "NETWORK_ERROR"):
+		return False
+	if response_provably_unsent(result):
+		return False
+	list_cmd = hint_command(ctx, "hr jobs list")
+	recoverable, _registered = error_contract_for_code("ACTION_UNCONFIRMED")
+	handle_error_output(
+		ctx,
+		command,
+		code="ACTION_UNCONFIRMED",
+		message="职位上下线结果未确认；请求可能已生效，请先核对，勿直接重试",
+		recoverable=recoverable,
+		recovery_action=f"动作可能已生效：先用 {list_cmd} 核对职位状态，不要直接重试",
+		details={"job_id": job_id, "outcome_unknown": True, "replay_safe": False},
+		hints={
+			"next_actions": [list_cmd],
+			"operator_actions": ["先在 BOSS 直聘职位管理页核对这个职位当前的上线状态；不要自动重试本次变更"],
+		},
+	)
+	return True
+
+
 @jobs_group.command("offline")
 @click.argument("job_id")
 @click.pass_context
@@ -155,7 +190,11 @@ def jobs_offline_cmd(ctx: click.Context, job_id: str) -> None:
 	with get_recruiter_platform_instance(ctx, auth) as platform:
 		result = platform.job_offline(job_id)
 		if not platform.is_success(result):
-			handle_platform_error_output(ctx, "recruiter-jobs-offline", platform, result, fallback_message="职位下线失败")
+			if _emit_jobs_write_failure(ctx, platform, result, command="recruiter-jobs-offline", job_id=job_id):
+				return
+			handle_platform_error_output(
+				ctx, "recruiter-jobs-offline", platform, result, fallback_message="职位下线失败"
+			)
 			return
 		data = {"job_id": job_id, "message": "职位已下线"}
 		# 上下线是成对动作：下线后 Agent 要能核对状态、或把职位重新上架；
@@ -212,7 +251,11 @@ def jobs_online_cmd(ctx: click.Context, job_id: str) -> None:
 	with get_recruiter_platform_instance(ctx, auth) as platform:
 		result = platform.job_online(job_id)
 		if not platform.is_success(result):
-			handle_platform_error_output(ctx, "recruiter-jobs-online", platform, result, fallback_message="职位上线失败")
+			if _emit_jobs_write_failure(ctx, platform, result, command="recruiter-jobs-online", job_id=job_id):
+				return
+			handle_platform_error_output(
+				ctx, "recruiter-jobs-online", platform, result, fallback_message="职位上线失败"
+			)
 			return
 		data = {"job_id": job_id, "message": "职位已上线"}
 		next_actions = [
