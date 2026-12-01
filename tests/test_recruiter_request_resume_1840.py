@@ -37,8 +37,15 @@ def test_request_resume_blocked_by_stop_latch(tmp_path: Path) -> None:
 	assert error["code"] == "CIRCUIT_BREAKER_OPEN"
 	assert "manual-stop" in error["message"]
 	assert error["details"]["requested"] is False
-	assert any("agent run --resume" in item for item in payload["hints"]["next_actions"])
-	assert any("停止开关" in item for item in payload["hints"]["operator_actions"])
+	# 会关闭熔断的 resume 只给操作者；机器下一步只放只读命令（与 display.py 的
+	# CIRCUIT_BREAKER_OPEN 分支同口径，Issue #1520）。
+	next_actions = payload["hints"]["next_actions"]
+	assert next_actions
+	assert not any("agent run --resume" in item for item in next_actions)
+	assert any("agent stats" in item for item in next_actions)
+	operator_actions = payload["hints"]["operator_actions"]
+	assert any("停止开关" in item for item in operator_actions)
+	assert any("agent run --resume" in item for item in operator_actions)
 	factory.assert_not_called()
 
 

@@ -339,6 +339,12 @@ def crawl_cmd(
 				).create_and_run(settings)
 				run_id = outcome.run_id
 			status = crawl_status(cache, run_id or "", data_dir=data_dir)
+			# 停止请求可能在执行器导出最后一页期间到达并写上行，随后任务照常落成
+			# completed：标记留在行上且没有执行器会消费，而 resume 默认清除它，
+			# 不能作为「补全详情」的机器下一步（Issue #2482 / #3428 同口径）。
+			completed_stop_pending = (
+				crawl_stop_pending(cache, run_id or "") if status["status"] == "completed" else False
+			)
 			if status["status"] != "completed":
 				is_risk_stopped = status["status"] == "risk_stopped"
 				unlock_actions = unlock_operator_actions(
@@ -530,6 +536,18 @@ def crawl_cmd(
 
 	if not jobs:
 		resume_command = boss_command_for_ctx(ctx, f"crawl resume --with-detail {positional_hint(run_id or '')}", include_data_dir=True)
+		if completed_stop_pending:
+			# 完成时的停止标记没有执行器会消费：与停止分支同口径只给只读 status，
+			# 显式补全详情作为 operator 指引，避免 Agent 跟随机器下一步撤销停止。
+			status_command = boss_command_for_ctx(ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True)
+			hints = {
+				"next_actions": [status_command],
+				"operator_actions": [
+					f"任务完成时仍有未消费的停止请求；如需补全详情，显式执行 {resume_command}（它会清除停止标记）",
+				],
+			}
+		else:
+			hints = {"next_actions": [resume_command]}
 		handle_output(
 			ctx,
 			"agent.crawl",
@@ -541,8 +559,8 @@ def crawl_cmd(
 				"missing": missing,
 				"summary": {"analyzed": 0, "missing_details": len(missing)},
 			},
-			render=lambda d: render_record_result(d, title="agent crawl", next_steps=[resume_command]),
-			hints={"next_actions": [resume_command]},
+			render=lambda d: render_record_result(d, title="agent crawl", next_steps=hints["next_actions"]),
+			hints=hints,
 		)
 		return
 
