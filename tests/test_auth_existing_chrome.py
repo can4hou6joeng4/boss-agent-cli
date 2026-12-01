@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 from click.testing import CliRunner, _NamedTextIOWrapper
+from greenlet import getcurrent, greenlet
 from patchright.sync_api import Error as PlaywrightError
 import pytest
 from websockets.exceptions import ConnectionClosed
@@ -53,14 +54,17 @@ def chrome(monkeypatch):
 	monkeypatch.setattr("boss_agent_cli.auth.manager.login_via_browser", Mock(side_effect=AssertionError("QR fallback")))
 	monkeypatch.setattr("boss_agent_cli.auth.manager.extract_cookies", Mock(side_effect=AssertionError("disk fallback")))
 
-	def respond(*, url=endpoints.USER_INFO_URL, status=200, payload=None, method="GET"):
+	def respond(*, url=endpoints.USER_INFO_URL, status=200, payload=None, method="GET", main_frame=True):
 		response = Mock()
 		response.url = url
 		response.status = status
 		response.headers = {"content-type": "application/json"}
-		response.frame = page.main_frame
+		response.frame = page.main_frame if main_frame else Mock()
 		response.request.method = method
-		response.json.return_value = {"code": 0, "zpData": {"name": "fixture"}} if payload is None else payload
+		if isinstance(payload, Exception) or callable(payload):
+			response.json.side_effect = payload
+		else:
+			response.json.return_value = {"code": 0, "zpData": {"name": "fixture"}} if payload is None else payload
 		callback = next(call.args[1] for call in page.on.call_args_list if call.args[0] == "response")
 		callback(response)
 		return response
@@ -147,6 +151,98 @@ def test_failed_native_response_preserves_existing_session(tmp_path, chrome, pay
 		assert body["error"]["details"] == {"http_status": http_status, "platform_code": payload["code"]}
 	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
 	chrome.context.cookies.assert_not_called()
+
+
+@pytest.mark.parametrize(("status", "payload"), [
+	(429, ValueError("body unavailable")),
+	(200, {"code": str(endpoints.CODE_RATE_LIMITED)}),
+])
+def test_business_rate_limit_blocks_import_even_when_auth_succeeds(tmp_path, chrome, status, payload):
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def observe(_):
+		chrome.respond(url=endpoints.SEARCH_URL, status=status, payload=payload, method="POST")
+		chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "RATE_LIMITED"
+	assert cdp_risk_lock.read_lock(tmp_path) is None
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+@pytest.mark.parametrize(("url", "status", "payload", "reason", "platform_code"), [
+	(endpoints.USER_INFO_URL, 403, {"code": 31}, "ENVIRONMENT_RISK", 31),
+	(endpoints.SEARCH_URL, 403, {"code": "31"}, "ENVIRONMENT_RISK", 31),
+	(endpoints.SEARCH_URL, 200, {"code": 32}, "ACCOUNT_RISK", 32),
+	(endpoints.USER_INFO_URL, 403, ValueError("body unavailable"), "ACCOUNT_RISK", None),
+	(endpoints.USER_INFO_URL, 403, PlaywrightError("body unavailable"), "ACCOUNT_RISK", None),
+	(endpoints.USER_INFO_URL, 403, None, "ACCOUNT_RISK", None),
+])
+def test_business_restrictions_block_import_and_keep_the_platform_code(
+	tmp_path, chrome, url, status, payload, reason, platform_code,
+):
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def observe(_):
+		chrome.respond(url=url, status=status, payload=payload)
+		chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == reason
+	assert body["error"]["details"]["platform_code"] == platform_code
+	lock = cdp_risk_lock.read_lock(tmp_path)
+	assert lock is not None
+	assert (lock.reason, lock.platform_code) == (reason, platform_code)
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+@pytest.mark.parametrize("body_available", [True, False])
+def test_pending_403_body_cannot_be_outrun_by_auth_success(tmp_path, chrome, monkeypatch, body_available):
+	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 0, 2])))
+
+	def read_body():
+		# Simulate the response callback yielding to the CLI while Patchright reads the body.
+		getcurrent().parent.switch()
+		return {"code": endpoints.CODE_IP_RESTRICTED}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=403, payload=read_body))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond()
+		elif body_available:
+			pending.switch()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path, "--timeout", "1")
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == ("ENVIRONMENT_RISK" if body_available else "ACCOUNT_RISK")
+	assert chrome.page.wait_for_timeout.call_count == 2
+	chrome.context.cookies.assert_not_called()
+
+
+def test_only_main_frame_business_responses_affect_import(tmp_path, chrome):
+	def observe(_):
+		chrome.respond(url=endpoints.SEARCH_URL, status=429, main_frame=False)
+		chrome.respond(url="https://www.zhipin.com/assets/site.css", status=429)
+		chrome.respond(url="https://unrelated.example/wapi/search", status=429)
+		chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 0, result.output
+	assert body["ok"]
 
 
 def test_import_does_not_replace_the_existing_session_with_a_partial_one(tmp_path, chrome):
@@ -263,7 +359,7 @@ def test_tty_confirmation_uses_the_human_error_output(tmp_path, chrome, monkeypa
 
 def test_no_authentication_request_takes_no_credentials(tmp_path, chrome, monkeypatch):
 	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 2])))
-	chrome.page.wait_for_timeout.side_effect = None
+	chrome.page.wait_for_timeout.side_effect = lambda _: chrome.respond(url=endpoints.SEARCH_URL)
 	result, body = run_login(tmp_path, "--timeout", "1")
 	assert result.exit_code == 1
 	assert body["error"]["code"] == "AUTH_REQUIRED"

@@ -367,11 +367,14 @@ def _read_existing_chrome_session(
 ) -> dict[str, Any]:
 	from boss_agent_cli.api import endpoints
 	from boss_agent_cli.api.client import AccountRiskError, PlatformRateLimitError, PlatformRiskError
-	from boss_agent_cli.api.zhipin_errors import is_platform_success_code, platform_risk_page_response, raise_platform_risk_response
+	from boss_agent_cli.api.zhipin_errors import (
+		is_platform_success_code, platform_risk_page_response, raise_platform_risk_response, response_message,
+	)
 
 	identity = PageIdentityCapture(page, origin=HOME_URL.rstrip("/"))
 	auth_paths = {urlsplit(url).path for url in (endpoints.USER_INFO_URL, endpoints.RESUME_BASEINFO_URL)}
 	response_risk: PlatformRiskError | None = None
+	pending_forbidden: dict[Response, AccountRiskError] = {}
 	verified = False
 	limited = False
 	last_status: dict[str, int | str] = {}
@@ -384,43 +387,64 @@ def _read_existing_chrome_session(
 			risk = platform_risk_page_response(url=response.url)
 			if risk is not None:
 				raise_platform_risk_response(risk, is_cdp=True)
-			if (
-				urlsplit(response.url).path not in auth_paths
-				or response.request.method != "GET"
-				or response.frame != page.main_frame
-			):
+			path = urlsplit(response.url).path
+			is_auth = path in auth_paths and response.request.method == "GET"
+			# Any main-frame business response can halt import. Only auth GETs can prove a session.
+			if (not is_auth and not path.startswith("/wapi/")) or response.frame != page.main_frame:
 				return
-			if response.status == 403:
-				raise AccountRiskError("官网会话验证请求返回访问限制", is_cdp=True)
-			if response.status == 429:
+			status = response.status
+			if status == 429:
 				limited = True
 				return
-			last_status = {"http_status": response.status}
-			content_type = response.headers.get("content-type", "")
-			if "html" in content_type.lower():
-				risk = platform_risk_page_response(url=response.url, content_type=content_type, body=response.text())
-				if risk is not None:
-					raise_platform_risk_response(risk, is_cdp=True)
-				return
-			data = response.json()
+			if status == 403:
+				pending_forbidden[response] = AccountRiskError(
+					"官网业务请求返回访问限制", is_cdp=True, details={
+						"platform_code": None,
+						"login_diagnostic": login_diagnostic(page, stage="probe_session", response=response),
+					},
+				)
+			if is_auth:
+				last_status = {"http_status": status}
+			content_type = response.headers.get("content-type", "").lower()
+			data: Any = None
+			# A refresh can interrupt body reads. A 403 still requires a stop if its body is unreadable.
+			with suppress(PlaywrightError, ValueError):
+				if "html" in content_type:
+					risk = platform_risk_page_response(url=response.url, content_type=content_type, body=response.text())
+				elif is_auth or status == 403 or "json" in content_type:
+					data = response.json()
+					if isinstance(data, dict):
+						risk = {"code": data.get("code"), "message": response_message(data)}
+			if risk is not None:
+				raise_platform_risk_response(risk, is_cdp=True)
+			if status == 403:
+				raise pending_forbidden[response]
 			if not isinstance(data, dict):
 				return
-			raise_platform_risk_response(data, is_cdp=True)
 			code = data.get("code")
-			if type(code) is int:
-				last_status["platform_code"] = code
+			if is_auth and type(code) is int:
+				last_status = {"http_status": status, "platform_code": code}
 			if code in (endpoints.CODE_RATE_LIMITED, str(endpoints.CODE_RATE_LIMITED)):
 				limited = True
-			elif 200 <= response.status < 300 and is_platform_success_code(code) and data.get("zpData"):
+			elif is_auth and 200 <= status < 300 and is_platform_success_code(code) and data.get("zpData"):
 				verified = True
-		except (PlaywrightError, ValueError):
-			# 页面刷新可能中断旧响应的正文读取，继续等待新页面自己的请求。
+		except PlaywrightError:
+			# A request can lose its frame during navigation.
 			return
 		except PlatformRiskError as error:
-			error.details["login_diagnostic"] = login_diagnostic(page, stage="probe_session", response=response)
-			response_risk = error
+			if response_risk is None:
+				error.details["login_diagnostic"] = login_diagnostic(page, stage="probe_session", response=response)
+				response_risk = error
+		finally:
+			pending_forbidden.pop(response, None)
 
 	def check_page() -> str:
+		# Body reads in Playwright event handlers can outlive the wait that delivered the headers.
+		while response_risk is None and pending_forbidden:
+			remaining_ms = (deadline - time.monotonic()) * 1000
+			if remaining_ms <= 0:
+				raise next(iter(pending_forbidden.values()))
+			page.wait_for_timeout(min(250, remaining_ms))
 		if response_risk is not None:
 			raise response_risk
 		if page.is_closed():
@@ -472,6 +496,8 @@ def _read_existing_chrome_session(
 	except PlaywrightError:
 		if response_risk is not None:
 			raise response_risk
+		if pending_forbidden:
+			raise next(iter(pending_forbidden.values())) from None
 		raise
 	finally:
 		identity.close()
