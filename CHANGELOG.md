@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `hr reply` / `hr greet` / `hr accept-resume` / `hr resume`（查看简历与 `--exchange`）/ `hr jobs online|offline` 在停止开关或持久化熔断打开时现在与 `hr location` / `hr request-resume` 一样于派发前返回 `CIRCUIT_BREAKER_OPEN`：此前只有两条命令检查闩锁，文档承诺的「所有招聘写入口（含 wizard / MCP 写动作）都拦截」在这些命令和对应的 MCP 工具上是 fail-open。拦截判定下沉到 `commands/recruiter/_stop_latch.py` 与向导 `_write_call` 共用同一停止状态读取；`next_actions` 只给只读 `agent stats`，会关闭熔断的 `agent run --resume` 只作为 `operator_actions`（Issue #2612 / #1520 / #3058）。
+
 ## [3.9.83] - 2026-12-01
 
 ### Fixed

@@ -13,6 +13,7 @@ from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshF
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands.recruiter._hints import hint_command
+from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
 	error_contract_for_code,
 	handle_auth_errors,
@@ -34,11 +35,24 @@ from boss_agent_cli.services.candidate_actions import exception_reports_request_
 @click.pass_context
 @handle_auth_errors("recruiter-accept-resume")
 def accept_resume_cmd(ctx: click.Context, friend_id: int, message_id: int, yes: bool, dry_run: bool) -> None:
-	"""同意接收指定附件简历请求，不主动索要、不下载附件。"""
+	"""同意接收指定附件简历请求，不主动索要、不下载附件。
+
+	``boss agent stop`` 打开的停止开关会拦住本命令（``--dry-run`` 预览同样拦下）。
+	"""
 	if not require_compliance_allowed(ctx, "recruiter-accept-resume"):
 		return
 	command = "recruiter-accept-resume"
 	data: dict[str, Any] = {"friend_id": friend_id, "message_id": message_id, "accepted": False}
+	# 同意附件简历请求会向平台写状态：停止开关打开时直接返回，--dry-run 预览
+	# 同样不例外（与 hr location 同口径，Issue #2612）。
+	if blocked_by_recruiter_stop(
+		ctx,
+		command,
+		action="本次不会同意附件简历请求",
+		operator_note="停止开关打开时不要同意附件简历请求",
+		details=data,
+	):
+		return
 	if dry_run:
 		handle_output(
 			ctx,

@@ -9,6 +9,7 @@ from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_i
 from boss_agent_cli.commands._text_guard import reject_unencodable_params
 from boss_agent_cli.commands.recruiter._hints import hint_command, positional_hint
 from boss_agent_cli.commands.recruiter._render import render_job_list
+from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
 	handle_auth_errors,
 	handle_error_output,
@@ -119,7 +120,20 @@ def jobs_list_cmd(ctx: click.Context, page: int) -> None:
 @click.pass_context
 @handle_auth_errors("recruiter-jobs-offline")
 def jobs_offline_cmd(ctx: click.Context, job_id: str) -> None:
-	"""下线职位"""
+	"""下线职位
+
+	``boss agent stop`` 打开的停止开关会在请求平台之前拦住本命令。
+	"""
+	# 上下线是平台状态变更：停止开关打开时与向导 recruiter_jobs_offline 一样
+	# 在派发前返回 CIRCUIT_BREAKER_OPEN（Issue #2612）。
+	if blocked_by_recruiter_stop(
+		ctx,
+		"recruiter-jobs-offline",
+		action="本次不会下线该职位",
+		operator_note="停止开关打开时不要变更职位上下线状态",
+		details={"job_id": job_id},
+	):
+		return
 	# 空 job_id 无法命中任何职位，却会带着空参数发出一次上线状态变更请求。
 	if not job_id.strip():
 		list_cmd = hint_command(ctx, "hr jobs list")
@@ -164,7 +178,19 @@ def jobs_offline_cmd(ctx: click.Context, job_id: str) -> None:
 @click.pass_context
 @handle_auth_errors("recruiter-jobs-online")
 def jobs_online_cmd(ctx: click.Context, job_id: str) -> None:
-	"""上线职位"""
+	"""上线职位
+
+	``boss agent stop`` 打开的停止开关会在请求平台之前拦住本命令。
+	"""
+	# 与 offline 同理，与向导 recruiter_jobs_online 同口径（Issue #2612）。
+	if blocked_by_recruiter_stop(
+		ctx,
+		"recruiter-jobs-online",
+		action="本次不会上线该职位",
+		operator_note="停止开关打开时不要变更职位上下线状态",
+		details={"job_id": job_id},
+	):
+		return
 	# 与 offline 同理：空 job_id 的「上线」请求只会换来一次无意义的平台往返。
 	if not job_id.strip():
 		list_cmd = hint_command(ctx, "hr jobs list")
