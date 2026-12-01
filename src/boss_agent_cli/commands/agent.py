@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, NoReturn
@@ -57,7 +56,7 @@ from boss_agent_cli.crawler.controls import (
 	CrawlSessionAuthError,
 )
 from boss_agent_cli.crawler.hooks import HookRegistrationError
-from boss_agent_cli.crawler.operations import crawl_status, import_crawl_shortlist
+from boss_agent_cli.crawler.operations import crawl_status, crawl_stop_pending, import_crawl_shortlist
 from boss_agent_cli.crawler.service import CrawlBusyError, CrawlService
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
@@ -352,13 +351,7 @@ def crawl_cmd(
 				# 行上：这些「本可重试」的终态同样要先确认标记（Issue #2482 同口径）。
 				stop_pending = False
 				if run_id and status["status"] in ("stopped", "timeout_stopped", "throttle_stopped"):
-					try:
-						control = cache.get_crawl_run_control(run_id)
-					except (CacheRecordInvalid, sqlite3.Error, OSError):
-						# 控制行读不出来时按有标记保守处理：宁可不给 resume。
-						stop_pending = True
-					else:
-						stop_pending = bool(control is not None and control["stop_requested"])
+					stop_pending = crawl_stop_pending(cache, run_id)
 				status_command = boss_command_for_ctx(
 					ctx, f"crawl status {positional_hint(run_id or '')}", include_data_dir=True
 				)

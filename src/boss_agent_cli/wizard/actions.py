@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -69,7 +68,7 @@ from boss_agent_cli.services.pagination import (
 	export_page_budget,
 	list_pagination,
 )
-from boss_agent_cli.crawler.operations import crawl_status
+from boss_agent_cli.crawler.operations import crawl_status, crawl_stop_pending
 from boss_agent_cli.crawler.service import (
 	CrawlBudget,
 	CrawlBusyError,
@@ -2490,12 +2489,7 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 	# 有标记保守处理，宁可不给 resume。
 	stop_pending = False
 	if cache is not None and outcome.status in {"stopped", "workflow_stopped", "timeout_stopped", "throttle_stopped"}:
-		try:
-			control = cache.get_crawl_run_control(str(outcome.run_id))
-		except (CacheRecordInvalid, sqlite3.Error, OSError):
-			stop_pending = True
-		else:
-			stop_pending = bool(control is not None and control["stop_requested"])
+		stop_pending = crawl_stop_pending(cache, str(outcome.run_id))
 	if stop_pending and outcome.status in {"timeout_stopped", "throttle_stopped"}:
 		raise WorkflowActionError(
 			"WORKFLOW_STOPPED",

@@ -21,7 +21,12 @@ from boss_agent_cli.cache.store import CacheBusyError as CacheStoreBusyError
 from boss_agent_cli.cache.store import CacheRecordInvalid, CacheStore
 from boss_agent_cli.compliance import operating_mode, require_compliance_allowed
 from boss_agent_cli.config import DEFAULTS
-from boss_agent_cli.crawler.operations import crawl_results, crawl_status_from_run, import_crawl_shortlist
+from boss_agent_cli.crawler.operations import (
+	crawl_results,
+	crawl_status_from_run,
+	crawl_stop_pending,
+	import_crawl_shortlist,
+)
 from boss_agent_cli.crawler.service import (
 	CrawlBusyError,
 	CrawlService,
@@ -474,10 +479,9 @@ def _run_stop_pending(ctx: click.Context, run_id: str) -> bool:
 	"""
 	try:
 		with CacheStore(Path(ctx.obj["data_dir"]) / "cache" / "boss_agent.db") as cache:
-			control = cache.get_crawl_run_control(run_id)
-	except (CacheRecordInvalid, CacheStoreBusyError, sqlite3.Error, OSError):
+			return crawl_stop_pending(cache, run_id)
+	except (CacheStoreBusyError, sqlite3.Error, OSError):
 		return True
-	return bool(control is not None and control["stop_requested"])
 
 
 def _stop_pending_hints(status_command: str) -> dict[str, list[str]]:
