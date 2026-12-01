@@ -9,7 +9,7 @@ from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.commands._contact_lookup import current_friend_security_id_or_emit, current_friend_uid_or_emit, resolve_friend_or_emit
 from boss_agent_cli.display import boss_command_for_ctx, error_contract_for_code, handle_auth_errors, handle_error_output, handle_not_supported, handle_output, handle_platform_error_output, positional_hint, render_message_panel
-from boss_agent_cli.services.candidate_actions import cli_error_details, was_provably_unsent
+from boss_agent_cli.services.candidate_actions import cli_error_details, response_provably_unsent, was_provably_unsent
 from boss_agent_cli.services.contact_lookup import friend_display_name
 
 
@@ -94,7 +94,10 @@ def exchange_cmd(ctx: click.Context, security_id: str, exchange_type: str) -> No
 			return
 		if not platform.is_success(resp):
 			error_code, _ = platform.parse_error(resp)
-			if error_code == "ACTION_UNCONFIRMED":
+			# NETWORK_ERROR 覆盖平台响应体内嵌的 5xx：服务端已收到交换请求，结果
+			# 未知，不能给「重试」指引（Issue #3446，与 #2316 同口径）。客户端证明
+			# 请求未发出时仍回到可重试契约。
+			if error_code in ("ACTION_UNCONFIRMED", "NETWORK_ERROR") and not response_provably_unsent(resp):
 				_emit_exchange_unconfirmed(
 					ctx,
 					"exchange",

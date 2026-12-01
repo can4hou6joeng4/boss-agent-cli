@@ -92,7 +92,22 @@ def reply_cmd(ctx: click.Context, friend_id: int, message: str) -> None:
 			)
 			return
 		if not platform.is_success(result):
-			handle_platform_error_output(ctx, "recruiter-reply", platform, result, fallback_message="消息发送失败")
+			if isinstance(result, dict) and result.get("__cli_error_stage__") == "precheck":
+				# 聊天页写动作之前的 friend_detail 读取失败：回复根本没有发出，按只读
+				# 契约输出，限流 / 5xx 可重试（Issue #3446）。
+				handle_platform_error_output(
+					ctx, "recruiter-reply", platform, result,
+					fallback_message="读取会话失败，未发送回复",
+					read_only_operation=True,
+				)
+				return
+			# 写端点响应体内嵌 5xx：服务端已收到请求，结果未知，不能给「重试」指引
+			# （Issue #3446）；客户端证明未发出时仍按可重试输出。
+			handle_platform_error_output(
+				ctx, "recruiter-reply", platform, result,
+				fallback_message="消息发送失败",
+				write_response=True,
+			)
 			return
 		data = {
 			"friend_id": friend_id,

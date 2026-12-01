@@ -436,12 +436,16 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 			)
 			if not platform.is_success(raw):
 				# 搜索阶段就命中风控时同样要走风险契约：不可恢复、不提示重试。
+				# 搜索是只读预检，此时一条招呼都还没发：5xx / 未识别响应必须按
+				# 可重试的只读错误输出，不能被写语义升级成「结果未知」
+				# （Issue #3446）。
 				handle_platform_error_output(
 					ctx,
 					"batch-greet",
 					platform,
 					raw,
 					fallback_message="搜索结果获取失败",
+					read_only_operation=True,
 				)
 				return
 			platform_data = platform.unwrap_data(raw) or {}

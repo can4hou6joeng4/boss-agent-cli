@@ -53,6 +53,7 @@ from boss_agent_cli.services.browser_runtime import (
 	patchright_headless_shell_command,
 	patchright_install_command,
 )
+from boss_agent_cli.services.candidate_actions import response_provably_unsent
 from boss_agent_cli.services.saved_searches import configured_search_params
 from boss_agent_cli.services.text_files import sanitize_surrogates
 
@@ -812,6 +813,7 @@ def handle_platform_error_output(
 	fallback_message: str,
 	extra_hints: dict[str, Any] | None = None,
 	read_only_operation: bool | None = None,
+	write_response: bool = False,
 ) -> None:
 	"""Emit a schema-backed error envelope for an unsuccessful platform response.
 
@@ -822,6 +824,14 @@ def handle_platform_error_output(
 	（Issue #990）。
 	``read_only_operation`` 供同一命令同时包含读写分支时覆盖按命令名的默认值：
 	`hr resume --exchange` 是写操作，不能被只读命令名误判成可重试（Issue #1605）。
+	``write_response`` 标记产生该响应的平台调用是一次**写请求**：平台在响应体内
+	回传 5xx（``{"code": 500}`` / ``{"status": 502}``）时，``parse_error`` 只能
+	按 ``NETWORK_ERROR`` 分类，登记表会给出「重试」——但服务端已收到请求、无法
+	证明动作没有生效，重试就是重放。命令层在响应来自写端点时必须显式传入，
+	不能按命令名推断：同一命令的写前只读预检（联系人列表、详情读取）失败仍是
+	可重试的只读错误（Issue #3446，与向导 `_classify_action_error` 的
+	写 + ``NETWORK_ERROR`` 规则同口径，#2316）。客户端已留下严格
+	``request_sent=False`` 证据（浏览器在写出前中断）时不升级。
 	"""
 	code, message = platform.parse_error(response)
 	read_only = command in _READ_ONLY_COMMANDS if read_only_operation is None else read_only_operation
@@ -830,6 +840,17 @@ def handle_platform_error_output(
 	# 自相矛盾信封（Issue #1900）。
 	if read_only and code == "UNKNOWN":
 		code = "NETWORK_ERROR"
+	# 写端点响应体内嵌 5xx：请求已送达服务端，结果未知，不能保留「重试」文案。
+	# 只认客户端显式的 request_sent=False 证据降回可重试（Issue #3446）。
+	upgraded_to_unconfirmed = (
+		write_response
+		and not read_only
+		and code == "NETWORK_ERROR"
+		and not response_provably_unsent(response)
+	)
+	if upgraded_to_unconfirmed:
+		code = "ACTION_UNCONFIRMED"
+		message = "请求结果未确认；操作可能已生效，请先核对平台记录，勿直接重试"
 	recoverable, recovery_action, risk_hints = platform_error_contract(
 		code, ctx=ctx, read_only=read_only, command=command
 	)

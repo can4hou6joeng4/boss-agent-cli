@@ -92,8 +92,21 @@ def request_resume_cmd(ctx: click.Context, friend_id: int) -> None:
 			)
 			return
 		if not platform.is_success(result):
+			if isinstance(result, dict) and result.get("__cli_error_stage__") == "precheck":
+				# friend_detail 前置读取失败：附件简历请求根本没有发出，按只读
+				# 契约输出（Issue #3446）。
+				handle_platform_error_output(
+					ctx, "recruiter-request-resume", platform, result,
+					fallback_message="读取会话失败，未发送附件简历请求",
+					read_only_operation=True,
+				)
+				return
+			# 写端点响应体内嵌 5xx：服务端已收到请求，结果未知，不能给「重试」指引
+			# （Issue #3446）；客户端证明未发出时仍按可重试输出。
 			handle_platform_error_output(
-				ctx, "recruiter-request-resume", platform, result, fallback_message="附件简历请求失败"
+				ctx, "recruiter-request-resume", platform, result,
+				fallback_message="附件简历请求失败",
+				write_response=True,
 			)
 			return
 		data = {

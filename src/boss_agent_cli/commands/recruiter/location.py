@@ -321,12 +321,16 @@ def location_cmd(ctx: click.Context, friend_id: int, yes: bool, dry_run: bool) -
 		if not platform.is_success(detail):
 			if not _release(ctx, cache, friend_id, cause_code=platform.parse_error(detail)[0]):
 				return
+			# friend_detail 是发送前唯一的只读预检，且预约已释放：地点卡请求没有
+			# 发出。必须按只读契约输出，否则未识别响应 / 5xx 会被写语义改写成
+			# 「结果未知」，让 Agent 去核对一个从未发生的发送（Issue #3446）。
 			handle_platform_error_output(
 				ctx,
 				"recruiter-location",
 				platform,
 				detail,
 				fallback_message="读取会话失败，未发送工作地点",
+				read_only_operation=True,
 			)
 			return
 		try:

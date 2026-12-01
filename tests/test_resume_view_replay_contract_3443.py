@@ -73,8 +73,7 @@ def test_view_resume_risk_code_is_unchanged(tmp_path: Path) -> None:
 
 
 def test_recruiter_resume_is_not_a_read_only_command() -> None:
-	assert "recruiter-resume" not in _READ_ONLY_COMMANDS
-	# 同命令的 exchange 分支此前已显式 read_only_operation=False，查看分支现在同口径。
+	# 同命令的 exchange 分支已显式 read_only_operation=False，查看分支同口径。
 	assert "recruiter-resume" not in _READ_ONLY_COMMANDS
 
 

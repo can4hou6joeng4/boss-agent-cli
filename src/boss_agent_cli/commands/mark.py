@@ -5,7 +5,7 @@ from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.commands._contact_lookup import current_friend_uid_or_emit, resolve_friend_or_emit
 from boss_agent_cli.display import boss_command_for_ctx, handle_auth_errors, handle_error_output, handle_not_supported, handle_output, handle_platform_error_output, render_message_panel
-from boss_agent_cli.services.candidate_actions import cli_error_details
+from boss_agent_cli.services.candidate_actions import cli_error_details, response_provably_unsent
 from boss_agent_cli.services.contact_lookup import friend_display_name, friend_security_id
 from boss_agent_cli.services.labels import (
 	LABEL_MAP as _LABEL_MAP,
@@ -96,7 +96,10 @@ def mark_cmd(ctx: click.Context, security_id: str, label: str, remove: bool) -> 
 			return
 		if not platform.is_success(resp):
 			error_code, _ = platform.parse_error(resp)
-			if error_code == "ACTION_UNCONFIRMED":
+			# ACTION_UNCONFIRMED 与内嵌 5xx 归一的 NETWORK_ERROR 同属「结果未知」：
+			# 服务端已收到标签写请求，重试会重复执行（Issue #3446）。客户端证明
+			# 请求未发出时仍回到可重试契约。
+			if error_code in ("ACTION_UNCONFIRMED", "NETWORK_ERROR") and not response_provably_unsent(resp):
 				# 与 greet / apply / exchange 同口径：求职者侧结果未知时用
 				# `boss chat` 核对，不能用登记表里的招聘者命令 `boss hr chatmsg`
 				# 与 `<friend_id>`（Issue #990、#2849）。

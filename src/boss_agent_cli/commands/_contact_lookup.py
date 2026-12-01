@@ -151,7 +151,14 @@ def resolve_friend_or_emit(
 		)
 		return None
 	if friends_error is not None:
-		handle_platform_error_output(ctx, command, platform, friends_error, fallback_message="沟通列表获取失败")
+		# 沟通列表是 GET 只读请求，也是求职者写动作（exchange / mark）之前的
+		# 定位预检：此时写请求根本没有发出，不能按写语义报「结果未知」
+		# （Issue #3446）。
+		handle_platform_error_output(
+			ctx, command, platform, friends_error,
+			fallback_message="沟通列表获取失败",
+			read_only_operation=True,
+		)
 		return None
 	if friend_item is None:
 		chat_cmd = boss_command_for_ctx(ctx, "chat", include_data_dir=True)
