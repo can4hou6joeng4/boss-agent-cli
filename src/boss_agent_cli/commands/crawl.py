@@ -1477,6 +1477,12 @@ def status_cmd(ctx: click.Context, run_id: str) -> None:
 		# 排队过久多半是后台进程没活下来：只轮询 status 永远等不到结果。后台恢复
 		# 会先探测执行锁，仍有执行器时只回报 running，不会重复启动（Issue #1045）。
 		next_steps.append(resume_command)
+	if payload["status"] == "throttle_stopped" and not bool(run.get("stop_requested")):
+		# 本地共享请求预算等待超时：run 自身预算没有耗尽，等待后 resume 从断点
+		# 继续（docs/commands.md）。只给 results 会让 Agent 误以为任务已结束并
+		# 新建任务、丢掉可恢复进度。有未消费的停止标记时不能提示 resume——它会
+		# 先清除标记，跟随指引就等于撤销用户已受理的停止请求（Issue #2482 同口径）。
+		next_steps.append(resume_command)
 	if payload["status"] == "risk_stopped":
 		# 风险锁会先于浏览器构造阻断 resume：直接照 checkpoint.resume_command
 		# 重试只会再次撞锁。解锁必须由用户确认官方页面恢复后显式执行。

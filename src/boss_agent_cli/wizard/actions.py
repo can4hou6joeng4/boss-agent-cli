@@ -2982,6 +2982,12 @@ def _crawl_status(context: ActionContext, inputs: Mapping[str, Any], prior: Mapp
 					f"或用 {_hint_command(context, 'crawl start <query>')} 新建任务"
 				),
 			) from exc
+		# 终结态的状态数据不回显 stop_requested（_with_executor_state 提前返回）：
+		# throttle_stopped 的 resume 提示要用轻量读取确认没有未消费的停止标记。
+		stop_pending = False
+		if data.get("status") == "throttle_stopped":
+			control = cache.get_crawl_run_control(run_id)
+			stop_pending = bool(control is not None and control["stop_requested"])
 	# 风控暂停时 CLI `boss crawl status` 只给人工解锁步骤，不放 resume 到
 	# next_actions：风险锁会先于浏览器构造阻断恢复，直接照 resume 重试只会
 	# 再次撞锁（Issue #3053，与 #1405 同口径）。
@@ -3002,6 +3008,12 @@ def _crawl_status(context: ActionContext, inputs: Mapping[str, Any], prior: Mapp
 			next_action = _hint_command(context, f"crawl stop {positional_hint(run_id)}")
 		else:
 			next_action = _hint_command(context, f"crawl resume --background {positional_hint(run_id)}")
+	if data.get("status") == "throttle_stopped" and not stop_pending:
+		# 与 CLI `crawl status` 同口径：共享请求预算等待超时后 resume 可从断点
+		# 继续。有未消费的停止标记时不能提示 resume——它会先清除标记，跟随指引
+		# 就等于撤销用户已受理的停止请求（Issue #2482 同口径）。后台恢复与上面
+		# 的 stale / 排队超时分支一致，调用方用 crawl status 跟进进度。
+		next_action = _hint_command(context, f"crawl resume --background {positional_hint(run_id)}")
 	return StepResult(data, next_action=next_action)
 
 

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `crawl status` 与向导 `crawl_status` 在 `throttle_stopped`（本地共享请求预算等待超时）时把 `crawl resume --background` 加入下一步指引，与文档「等待后从断点继续」一致，不再只给 `crawl results` 让 Agent 误以为任务结束并重建；存在未消费的停止标记时不给 resume 提示，避免静默清除用户已受理的停止请求（Issue #3416）。
+
 ## [3.9.75] - 2026-11-30
 
 ### Fixed
