@@ -1649,16 +1649,20 @@ def stop_cmd(ctx: click.Context, run_id: str) -> None:
 		)
 		return
 	payload: dict[str, Any] = {"run_id": run_id, "status": "stop_requested"}
-	next_steps = [status_command]
+	hints: dict[str, list[str]] = {"next_actions": [status_command]}
 	if settle_reason is not None:
 		payload = {"run_id": run_id, "status": "stopped", "stale_recovered": True}
-		next_steps.append(boss_command_for_ctx(ctx, f"crawl resume --background {positional_hint(run_id)}", include_data_dir=True))
+		# 结算写入的停止标记没有执行器会消费；resume 默认清除标记，把它列为
+		# 机器下一步等于让 Agent 在停止后自动恢复采集。与前台 run / resume 的
+		# 停止分支同口径：只给只读 status，显式恢复留给 operator_actions
+		# （Issue #2482 / #3421 / #3428）。
+		hints = _stop_pending_hints(status_command)
 	handle_output(
 		ctx,
 		"crawl.stop",
 		payload,
-		render=lambda d: render_action_result(d, title="crawl stop", next_steps=next_steps),
-		hints={"next_actions": next_steps},
+		render=lambda d: render_action_result(d, title="crawl stop", next_steps=hints["next_actions"]),
+		hints=hints,
 	)
 
 

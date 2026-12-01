@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `crawl stop` 在无执行器、按断点结算 `stopped`（`stale_recovered`）时不再把 `crawl resume --background` 列入 `next_actions`：结算写入的停止标记没有执行器会消费，而 resume 默认 `clear_stop=True`，Agent 跟随机器下一步会在用户停止后自动恢复采集。现在与前台 `crawl run` / `crawl resume`、`agent crawl` 和向导 `crawl_stop` 同口径，只给只读 `crawl status`，显式恢复留给 `operator_actions`（Issue #2482 / #3421 / #3428 同口径）。
+
 ## [3.9.81] - 2026-12-01
 
 ### Added

@@ -163,7 +163,16 @@ def test_stop_recovers_stale_running_run_and_status_stops_claiming_running(tmp_p
 	assert run["stop_requested"] is True
 	assert run["next_page"] == 1
 	assert "resume" in run["error"]
-	assert any("crawl resume --background run-1" in action for action in payload["hints"]["next_actions"])
+	# 结算后停止标记仍未被执行器消费：resume 默认清除标记，把它列为机器
+	# 下一步等于让 Agent 在「停止」之后自动恢复采集（Issue #2482 / #3421 /
+	# #3428 同口径）。显式恢复只作为给真人的 operator 指引给出。
+	next_actions = payload["hints"]["next_actions"]
+	assert any("crawl status run-1" in action for action in next_actions)
+	assert not any("crawl resume" in action for action in next_actions)
+	assert any(
+		"crawl resume" in action and "清除停止标记" in action
+		for action in payload["hints"]["operator_actions"]
+	)
 
 	# 落盘后 status 不再谎报运行中，也不再提示 stop。
 	after = _envelope(_invoke(tmp_path, "status", "run-1"))
