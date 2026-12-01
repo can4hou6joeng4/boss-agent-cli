@@ -1,5 +1,4 @@
 import os
-import re
 import stat
 import sys
 from typing import TextIO
@@ -8,6 +7,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
+from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint
 from boss_agent_cli.auth.browser import ChromeSessionImportError
 from boss_agent_cli.auth.manager import MAX_KEEP_OPEN_SECONDS, MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
 from boss_agent_cli.commands._login_errors import classify_login_error
@@ -24,7 +24,6 @@ from boss_agent_cli.output import is_local_io_error
 #: ``--curl-file`` 的读取上限（字符数）：粘贴的 cURL 文本远小于此值；``/dev/zero``、
 #: FIFO 或不结束的 stdin 不能把登录命令拖成无界读取（Issue #2310）。
 _MAX_CURL_FILE_CHARS = 1024 * 1024
-_CHROME_CDP_URL = re.compile(r"ws://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})/devtools/browser(?:/[A-Za-z0-9_-]{1,80})?")
 
 
 def _read_curl_command(curl_file: TextIO) -> str:
@@ -51,8 +50,7 @@ def _read_curl_command(curl_file: TextIO) -> str:
 def _confirm_chrome_connection(endpoint: str | None) -> str:
 	if endpoint is None:
 		raise ChromeSessionImportError("INVALID_PARAM", "--existing-chrome 需要显式指定 --chrome-cdp-url")
-	match = _CHROME_CDP_URL.fullmatch(endpoint)
-	if match is None or int(match[1]) > 65535:
+	if not is_chrome_loopback_endpoint(endpoint):
 		raise ChromeSessionImportError("INVALID_PARAM", "--chrome-cdp-url 必须是本机 Chrome 的浏览器 WebSocket 地址")
 	if not (sys.stdin.isatty() and sys.stderr.isatty()):
 		raise ChromeSessionImportError("CONFIRMATION_REQUIRED", "导入 Chrome 登录态需要在交互终端中确认")

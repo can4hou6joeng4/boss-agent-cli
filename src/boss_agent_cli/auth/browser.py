@@ -19,6 +19,7 @@ from patchright.sync_api import (
 from boss_agent_cli.api.browser_source import CHANNEL_CDP, BrowserSourcePolicy, BrowserSourceUnavailable
 from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
 from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, resolve_proxy
+from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
@@ -485,12 +486,13 @@ def login_via_existing_chrome(
 	print("[boss] 如 Chrome 显示本次调试连接的授权弹窗，请选择「允许」。", file=sys.stderr)
 	deadline = time.monotonic() + timeout
 	stage = "start_driver"
+	bridge = None
 	try:
 		# Exit the driver to detach the client. Do not close the user's browser or tab.
-		with sync_playwright() as playwright:
+		with pin_chrome_cdp(endpoint, timeout=timeout) as bridge, sync_playwright() as playwright:
 			check_risk_lock()
 			stage = "connect"
-			browser = playwright.chromium.connect_over_cdp(endpoint, no_defaults=True, timeout=timeout * 1000)
+			browser = playwright.chromium.connect_over_cdp(bridge.url, no_defaults=True, timeout=timeout * 1000)
 			stage = "select_tab"
 			check_risk_lock()
 			tabs = [(context, page) for context in browser.contexts for page in context.pages if _is_boss_origin(page.url)]
@@ -509,6 +511,11 @@ def login_via_existing_chrome(
 			stage = "detach"
 	except (PlaywrightError, OSError) as error:
 		if stage == "connect":
+			if bridge is not None and bridge.redirect_blocked:
+				raise ChromeSessionImportError(
+					"CDP_UNAVAILABLE", "Chrome 调试地址返回了重定向，连接已停止",
+					details={"stage": stage, "reason": "redirect_blocked"},
+				) from None
 			reason = "timeout" if isinstance(error, (PlaywrightTimeoutError, TimeoutError)) else "connection_failed"
 			raise ChromeSessionImportError(
 				"CDP_UNAVAILABLE", "Chrome 调试连接被拒绝、超时或无法建立",

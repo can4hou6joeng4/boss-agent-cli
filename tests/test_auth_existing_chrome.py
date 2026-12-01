@@ -1,4 +1,7 @@
+from contextlib import nullcontext, suppress
+from http import HTTPStatus
 import json
+from threading import Thread
 import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
@@ -6,6 +9,8 @@ from unittest.mock import MagicMock, Mock
 from click.testing import CliRunner, _NamedTextIOWrapper
 from patchright.sync_api import Error as PlaywrightError
 import pytest
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.server import serve
 
 from boss_agent_cli.api import cdp_risk_lock, endpoints
 from boss_agent_cli.auth import browser as auth_browser
@@ -15,6 +20,7 @@ from boss_agent_cli.main import cli
 
 _BOSS_URL = "https://www.zhipin.com/web/geek/jobs"
 _ENDPOINT = "ws://127.0.0.1:9222/devtools/browser/approved-id"
+_PINNED_ENDPOINT = "ws://127.0.0.1:56321/private-path"
 _RISK_URL = "https://www.zhipin.com/web/passport/zp/security.html"
 
 
@@ -41,6 +47,8 @@ def chrome(monkeypatch):
 	driver = MagicMock()
 	driver.__enter__.return_value = playwright
 	monkeypatch.setattr(auth_browser, "sync_playwright", Mock(return_value=driver))
+	pin = Mock(side_effect=lambda *args, **kwargs: nullcontext(SimpleNamespace(url=_PINNED_ENDPOINT, redirect_blocked=False)))
+	monkeypatch.setattr(auth_browser, "pin_chrome_cdp", pin)
 	monkeypatch.setattr("boss_agent_cli.auth.manager.login_via_cdp", Mock(side_effect=AssertionError("CDP fallback")))
 	monkeypatch.setattr("boss_agent_cli.auth.manager.login_via_browser", Mock(side_effect=AssertionError("QR fallback")))
 	monkeypatch.setattr("boss_agent_cli.auth.manager.extract_cookies", Mock(side_effect=AssertionError("disk fallback")))
@@ -77,7 +85,8 @@ def test_login_imports_verified_full_session_and_keeps_the_browser_open(tmp_path
 	assert result.exit_code == 0, result.output
 	assert body["ok"] and "常用 Chrome" in body["data"]["message"]
 	assert "fake-wt2" not in result.output and "fake-stoken" not in result.output
-	chrome.playwright.chromium.connect_over_cdp.assert_called_once_with(_ENDPOINT, no_defaults=True, timeout=17000)
+	auth_browser.pin_chrome_cdp.assert_called_once_with(_ENDPOINT, timeout=17)
+	chrome.playwright.chromium.connect_over_cdp.assert_called_once_with(_PINNED_ENDPOINT, no_defaults=True, timeout=17000)
 	chrome.page.evaluate.assert_called_once_with("navigator.userAgent")
 	chrome.context.cookies.assert_called_once_with([_BOSS_URL, endpoints.USER_INFO_URL])
 	chrome.browser.close.assert_not_called()
@@ -286,3 +295,53 @@ def test_no_credentials_if_verified_page_hits_rate_limit_or_waits_for_navigation
 	assert not (tmp_path / "auth" / "session.enc").exists()
 	chrome.context.cookies.assert_not_called()
 	chrome.page.evaluate.assert_not_called()
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+def test_chrome_cdp_accepts_only_a_direct_upgrade(tmp_path, monkeypatch, redirect):
+	monkeypatch.setattr(_NamedTextIOWrapper, "isatty", lambda stream: stream.name != "<stdout>")
+	paths = []
+	protocol_messages = []
+
+	def handshake(connection, request):
+		paths.append(request.path)
+		if redirect:
+			response = connection.respond(HTTPStatus.TEMPORARY_REDIRECT, "Redirect fixture")
+			response.headers["Location"] = "/unexpected-second-path"
+			return response
+		return None
+
+	def mock_browser(connection):
+		with suppress(ConnectionClosed):
+			for wire in connection:
+				request = json.loads(wire)
+				method = request["method"]
+				protocol_messages.append(method)
+				info = {"product": "Chrome/158.0.0.0", "userAgent": "Synthetic Chrome"}
+				connection.send(json.dumps({
+					"id": request["id"],
+					"result": info if method == "Browser.getVersion" else {},
+				}))
+
+	with serve(mock_browser, "127.0.0.1", 0, process_request=handshake, close_timeout=1) as server:
+		thread = Thread(target=server.serve_forever, daemon=True)
+		thread.start()
+		try:
+			port = server.socket.getsockname()[1]
+			endpoint = f"ws://127.0.0.1:{port}/devtools/browser"
+			result, body = run_login(tmp_path, "--timeout", "10", endpoint=endpoint)
+		finally:
+			server.shutdown()
+			thread.join(2)
+
+	assert result.exit_code == 1
+	assert paths == ["/devtools/browser"]
+	assert endpoint not in result.output
+	assert not (tmp_path / "auth" / "session.enc").exists()
+	if redirect:
+		assert body["error"]["code"] == "CDP_UNAVAILABLE"
+		assert body["error"]["details"] == {"stage": "connect", "reason": "redirect_blocked"}
+		assert protocol_messages == []
+	else:
+		assert body["error"]["code"] == "BROWSER_SESSION_NOT_FOUND"
+		assert protocol_messages[0] == "Browser.getVersion"

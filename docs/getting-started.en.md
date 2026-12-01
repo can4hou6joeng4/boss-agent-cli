@@ -46,7 +46,7 @@ boss --json wizard --status <run_id>
 If you are signed in to BOSS Zhipin in your regular Chrome browser, you can import that session from an interactive terminal.
 
 1. In your own Chrome (144 or later), open `chrome://inspect/#remote-debugging` and enable remote debugging. Keep one signed-in BOSS Zhipin job list tab open.
-2. Run `boss login --existing-chrome --chrome-cdp-url "<WebSocket address>"` with that browser's local WebSocket address. Use `ws://127.0.0.1:<port>/devtools/browser`, optionally with a browser ID after the path, or the IPv6 loopback address `[::1]`. You can look up the port and path in `DevToolsActivePort` in that browser's user data directory. The CLI requires an explicit loopback address. From the repository, use the `uv run --locked boss` entry point.
+2. Run `boss login --existing-chrome --chrome-cdp-url "<WebSocket address>"` with that browser's local WebSocket address. Use `ws://127.0.0.1:<port>/devtools/browser`, optionally with a browser ID after the path, or the IPv6 loopback address `[::1]`. You can look up the port and path in `DevToolsActivePort` in that browser's user data directory. The CLI requires an explicit loopback address and stops if the handshake redirects. From the repository, use the `uv run --locked boss` entry point.
 3. Confirm the connection in the terminal. If Chrome shows a debugging connection prompt, select **Allow** for this connection. When the terminal asks, refresh the original BOSS tab or open your own résumé in that tab.
 4. Run `boss status` to check the saved session. The CLI waits for the tab's own authentication response and encrypts the verified credentials locally.
 
