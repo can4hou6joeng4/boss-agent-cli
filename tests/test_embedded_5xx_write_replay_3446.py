@@ -36,6 +36,7 @@ JOBS_MODULE = "boss_agent_cli.commands.recruiter.jobs"
 EXCHANGE_MODULE = "boss_agent_cli.commands.exchange"
 MARK_MODULE = "boss_agent_cli.commands.mark"
 ACCEPT_RESUME_MODULE = "boss_agent_cli.commands.recruiter.accept_resume"
+RECOMMENDATIONS_MODULE = "boss_agent_cli.commands.recruiter.recommendations"
 
 _EMBEDDED_5XX = {"code": 500, "message": "服务暂时不可用"}
 _EMBEDDED_5XX_STATUS = {"status": 502, "message": "网关错误"}
@@ -428,3 +429,103 @@ def test_mcp_estimated_requests_ignores_exchange_as_option_value() -> None:
 	assert mcp_server._estimated_requests(view) is None
 	exchange = ("hr", "resume", "--exchange", "--friend-id", "42")
 	assert mcp_server._estimated_requests(exchange) == mcp_server._HR_CHAT_ACTION_REQUESTS
+
+
+# ── hr greet：内嵌 5xx 结果未知，未发出保持可重试（Issue #3460）──
+
+
+_GREET_ARGS = (
+	"hr",
+	"greet",
+	"--geek-id",
+	"g",
+	"--job-id",
+	"j",
+	"--expect-id",
+	"e",
+	"--lid",
+	"l",
+	"--security-id",
+	"s",
+	"--message",
+	"你好",
+)
+
+
+_NOT_SENT_GREET_RESPONSE = {
+	"code": -1,
+	"message": "浏览器通道在请求发出前中断，平台侧未收到请求；可安全重试",
+	"zpData": {},
+	"__cli_error_code__": "NETWORK_ERROR",
+	"__cli_error_details__": {"outcome": "not_sent", "request_sent": False, "replay_safe": True},
+}
+
+
+@pytest.mark.parametrize(
+	("response", "code"),
+	[
+		(dict(_EMBEDDED_5XX), "NETWORK_ERROR"),
+		(dict(_EMBEDDED_5XX_STATUS), "NETWORK_ERROR"),
+		({"code": 12345, "message": "未识别"}, "UNKNOWN"),
+	],
+)
+def test_hr_greet_result_unknown_is_never_retry_safe(
+	tmp_path: Path, response: dict[str, Any], code: str
+) -> None:
+	"""内嵌 5xx 与未识别响应都是结果未知：信封不能告诉 Agent「可重试」同时拒绝重放。"""
+	with (
+		patch(RECOMMENDATIONS_MODULE + ".AuthManager"),
+		patch(RECOMMENDATIONS_MODULE + ".get_recruiter_platform_instance") as mock_platform,
+	):
+		instance = _platform(mock_platform)
+		instance.parse_error.return_value = (code, "failed")
+		instance.start_chat.return_value = dict(response)
+		result = CliRunner().invoke(
+			cli, ["--data-dir", str(tmp_path), "--json", "--role", "recruiter", *_GREET_ARGS, "--yes"]
+		)
+
+	assert result.exit_code == 1, result.output
+	payload = _payload(result)
+	error = payload["error"]
+	assert error["code"] == "GREET_RESULT_UNKNOWN", error
+	assert error["recoverable"] is False
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
+	# 恢复文案不能直接启发重试：出现「重试 / 重发」时必须是否定形式。
+	remaining = error["recovery_action"]
+	for negated in ("不要自动重发", "不要自动重试", "不要直接重试", "勿重试"):
+		remaining = remaining.replace(negated, "")
+	assert "重试" not in remaining, error["recovery_action"]
+	assert "重发" not in remaining, error["recovery_action"]
+	assert payload["command"] == "recruiter-greet"
+
+
+
+def test_hr_greet_not_sent_response_stays_retryable(tmp_path: Path) -> None:
+	"""浏览器写出前中断（request_sent=False）：预约已释放，信封必须报可重试。"""
+	with (
+		patch(RECOMMENDATIONS_MODULE + ".AuthManager"),
+		patch(RECOMMENDATIONS_MODULE + ".get_recruiter_platform_instance") as mock_platform,
+	):
+		instance = _platform(mock_platform)
+		instance.start_chat.side_effect = [dict(_NOT_SENT_GREET_RESPONSE), {"code": 0, "zpData": {}}]
+		# is_success 会在同一命令内被调用多次（分类 + 主分支），不能按调用次数排返回值。
+		instance.is_success.side_effect = lambda response: response.get("code") == 0
+
+		first = CliRunner().invoke(
+			cli, ["--data-dir", str(tmp_path), "--json", "--role", "recruiter", *_GREET_ARGS, "--yes"]
+		)
+		assert first.exit_code == 1, first.output
+		error = _payload(first)["error"]
+		assert error["code"] == "NETWORK_ERROR", error
+		assert error["recoverable"] is True
+		assert error["details"]["request_sent"] is False
+		assert "outcome_unknown" not in error["details"]
+
+		# pending 预约已被释放：通道恢复后重试能正常发出。
+		second = CliRunner().invoke(
+			cli, ["--data-dir", str(tmp_path), "--json", "--role", "recruiter", *_GREET_ARGS, "--yes"]
+		)
+		assert second.exit_code == 0, second.output
+		assert _payload(second)["data"]["sent"] is True
+		assert instance.start_chat.call_count == 2
