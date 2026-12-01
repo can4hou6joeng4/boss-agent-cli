@@ -2,7 +2,7 @@
 
 `stop.json` 与 `state.json` 的 `circuit_breaker.open` 只接受布尔值：任何非布尔值
 都必须 fail-closed 或报状态损坏，不能让 `0` / `null` 关闭停止开关，也不能让两个
-读取器（`SafetyGuard` 的真值判断与 `location` 的 `is not True`）得到相反结论。
+读取器（`SafetyGuard` 与招聘写命令共用的 `AutomationStore.stop_reason_for`）得到相反结论。
 """
 
 import errno
@@ -16,7 +16,6 @@ import pytest
 from boss_agent_cli.automation.config import AutomationConfig
 from boss_agent_cli.automation.safety import SafetyGuard
 from boss_agent_cli.automation.storage import AutomationStateError, AutomationStore
-from boss_agent_cli.commands.recruiter.location import _stop_reason
 
 _MISSING = object()
 
@@ -48,7 +47,7 @@ def test_stop_latch_with_non_boolean_open_fails_closed(tmp_path, value):
 	assert latch["open"] is True
 	assert latch["corrupt"] is True
 	# 两个读取器对同一份损坏标记都按停止处理，不再出现一个放行一个拦截。
-	assert _stop_reason(tmp_path)
+	assert AutomationStore.stop_reason_for(tmp_path)
 	assert _guard(store).stop_reason()
 
 
@@ -57,7 +56,7 @@ def test_stop_latch_with_boolean_open_keeps_meaning(tmp_path, value):
 	store = _store(tmp_path, stop={"open": value, "reason": "manual"})
 
 	assert store.read_stop()["open"] is value
-	assert bool(_stop_reason(tmp_path)) is value
+	assert bool(AutomationStore.stop_reason_for(tmp_path)) is value
 
 
 @pytest.mark.parametrize("value", [0, 1, "true", "false", None])
@@ -88,7 +87,7 @@ def test_resume_clears_a_corrupt_latch_after_explicit_operator_action(tmp_path):
 
 	assert store.resume() is True
 	assert _guard(store).stop_reason() is None
-	assert _stop_reason(tmp_path) is None
+	assert AutomationStore.stop_reason_for(tmp_path) is None
 
 
 @pytest.mark.parametrize("error_number", [errno.EACCES, errno.EIO])
@@ -113,7 +112,7 @@ def test_stop_metadata_error_keeps_latch_open(tmp_path: Path, monkeypatch: pytes
 		assert latch["corrupt"] is True
 		assert "stop.json" in latch["reason"]
 		assert _guard(store).stop_reason() == latch["reason"]
-		assert _stop_reason(tmp_path) == latch["reason"]
+		assert AutomationStore.stop_reason_for(tmp_path) == latch["reason"]
 		with pytest.raises(AutomationStateError) as caught:
 			store.resume()
 		assert caught.value.path == store.stop_path

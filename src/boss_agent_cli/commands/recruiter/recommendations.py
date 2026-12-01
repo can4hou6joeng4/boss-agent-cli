@@ -17,6 +17,7 @@ from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_i
 from boss_agent_cli.commands._text_guard import reject_unencodable_params
 from boss_agent_cli.commands.recruiter._hints import blank_option_names, hint_command
 from boss_agent_cli.commands.recruiter._render import render_candidate_list
+from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
 	RISK_ERROR_CONTRACTS,
 	handle_auth_errors,
@@ -203,10 +204,23 @@ def greet_cmd(
 	yes: bool,
 	dry_run: bool,
 ) -> None:
-	"""建立候选人会话并发送首次招呼。"""
+	"""建立候选人会话并发送首次招呼。
+
+	``boss agent stop`` 打开的停止开关会在建会话和发送之前拦住本命令。
+	"""
 	if not require_compliance_allowed(ctx, "recruiter-greet"):
 		return
 	data: dict[str, Any] = {"geek_id": geek_id, "job_id": job_id, "sent": False}
+	# 首次招呼是自动化里最典型的外呼写请求：停止开关打开时在取凭据、写预约
+	# 记录和任何平台请求之前拦住（与向导 _write_call 同口径，Issue #2612）。
+	if blocked_by_recruiter_stop(
+		ctx,
+		"recruiter-greet",
+		action="本次不会发送首次招呼",
+		operator_note="停止开关打开时不要向候选人发送招呼",
+		details=data,
+	):
+		return
 	# lid 是访问上下文而非目标标识：平台可能给空值，schema 也允许空串（Issue #2789）。
 	blank = blank_option_names(geek_id=geek_id, job_id=job_id, expect_id=expect_id, security_id=security_id)
 	if blank:

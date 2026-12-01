@@ -12,6 +12,7 @@ from boss_agent_cli.services.candidate_actions import was_provably_unsent
 from boss_agent_cli.services.resume_parser import parse_resume
 from boss_agent_cli.commands.recruiter._hints import hint_command
 from boss_agent_cli.commands.recruiter._render import render_resume
+from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
 	error_contract_for_code,
 	handle_auth_errors,
@@ -38,8 +39,21 @@ def resume_cmd(ctx: click.Context, geek_id: str | None, job_id: str, security_id
 
 	在线简历的 geek_id 使用候选人 encryptGeekId（请求参数 uid），
 	--job-id 使用 encryptJobId（请求参数 encryptJid）。
+
+	``boss agent stop`` 打开的停止开关会在查看简历与交换联系方式之前拦住本命令。
 	"""
 	if not require_compliance_allowed(ctx, "recruiter-resume"):
+		return
+
+	# 联系方式交换是写请求；查看简历的 boss_view_geek 端点声明 effect: unknown、
+	# 不可重放，向导侧同样按写动作拦截。两种模式都先过停止闩锁（Issue #2612）。
+	if blocked_by_recruiter_stop(
+		ctx,
+		"recruiter-resume",
+		action="本次不会查看简历或交换联系方式",
+		operator_note="停止开关打开时不要查看候选人简历或发起联系方式交换",
+		details={"friend_id": friend_id} if friend_id is not None else None,
+	):
 		return
 
 	# view_geek 把这些标识原样拼进 httpx 查询参数：不可编码的字符会在发送

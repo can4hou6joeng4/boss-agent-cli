@@ -13,7 +13,6 @@ from click.testing import CliRunner
 import pytest
 
 from boss_agent_cli.automation.storage import AutomationStore
-from boss_agent_cli.commands.recruiter.location import _stop_reason
 from boss_agent_cli.main import cli
 
 FRIEND_ID = 10001
@@ -70,10 +69,11 @@ def test_read_stop_fails_closed_on_non_regular_path(tmp_path: Path, shape: str) 
 
 
 @pytest.mark.parametrize("shape", _SHAPES)
-def test_location_stop_check_matches_read_stop(tmp_path: Path, shape: str) -> None:
+def test_shared_stop_reason_matches_read_stop(tmp_path: Path, shape: str) -> None:
 	_make_stop_path(tmp_path, shape)
 
-	assert _stop_reason(tmp_path) is not None
+	# hr location 与向导写动作共用 AutomationStore.stop_reason_for（Issue #2612）。
+	assert AutomationStore.stop_reason_for(tmp_path) is not None
 
 
 def test_read_stop_follows_symlink_to_regular_file(tmp_path: Path) -> None:
@@ -83,7 +83,7 @@ def test_read_stop_follows_symlink_to_regular_file(tmp_path: Path) -> None:
 	assert latch["open"] is True
 	assert latch["reason"] == "manual-stop"
 	assert "corrupt" not in latch
-	assert _stop_reason(tmp_path) == "manual-stop"
+	assert AutomationStore.stop_reason_for(tmp_path) == "manual-stop"
 
 
 def test_location_preview_is_blocked_by_non_regular_stop_path(tmp_path: Path) -> None:

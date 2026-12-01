@@ -258,6 +258,7 @@ module = [
 	"boss_agent_cli.commands.recruiter",
 	"boss_agent_cli.commands.recruiter._hints",
 	"boss_agent_cli.commands.recruiter._render",
+	"boss_agent_cli.commands.recruiter._stop_latch",
 	"boss_agent_cli.commands.recruiter.applications",
 	"boss_agent_cli.commands.recruiter.candidates",
 	"boss_agent_cli.commands.recruiter.chat",
