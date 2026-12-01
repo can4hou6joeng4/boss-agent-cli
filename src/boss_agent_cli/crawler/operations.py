@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 from boss_agent_cli.api.models import safe_text
-from boss_agent_cli.cache.store import CacheStore
+from boss_agent_cli.cache.store import CacheBusyError, CacheRecordInvalid, CacheStore
 from boss_agent_cli.crawler.service import (
 	CrawlSettings,
 	_detail_id,
@@ -35,6 +36,21 @@ def crawl_status(cache: CacheStore, run_id: str, *, data_dir: Path | None = None
 	if run is None:
 		raise KeyError(run_id)
 	return crawl_status_from_run(cache, run, data_dir=data_dir)
+
+
+def crawl_stop_pending(cache: CacheStore, run_id: str) -> bool:
+	"""任务行上是否仍有未消费的停止标记。
+
+	用户 stop 后执行器可能先因节流等待或整体超时退出，把标记留在行上；
+	``crawl resume`` 默认 ``clear_stop=True``，因此任何恢复指引在标记未消费时
+	都不能推 resume（Issue #1238 / #2482 / #3421）。控制行读不出来时按有标记
+	保守处理：宁可不给 resume，也不能让指引撤销用户的停止请求。
+	"""
+	try:
+		control = cache.get_crawl_run_control(run_id)
+	except (CacheRecordInvalid, CacheBusyError, sqlite3.Error, OSError):
+		return True
+	return bool(control is not None and control["stop_requested"])
 
 
 def crawl_status_from_run(
