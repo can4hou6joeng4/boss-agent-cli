@@ -315,7 +315,6 @@ class AuthManager:
 		try:
 			token = login_via_existing_chrome(
 				endpoint=endpoint, timeout=timeout, check_risk_lock=lambda: self._check_cdp_login_risk_lock(None),
-				data_dir=self._data_dir,
 			)
 		except PlatformRiskError as error:
 			if "risk_lock" not in error.details:

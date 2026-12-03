@@ -2,10 +2,9 @@ from collections.abc import Callable
 from contextlib import suppress
 import logging
 import os
-from pathlib import Path
 import sys
 import time
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse, urlsplit
 
 from patchright.sync_api import (
@@ -24,7 +23,9 @@ from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
-from boss_agent_cli.output import is_local_io_error
+
+if TYPE_CHECKING:
+	from boss_agent_cli.api.client import PlatformRiskError
 
 LOGIN_PAGE_URL = "https://www.zhipin.com/web/user/"
 HOME_URL = "https://www.zhipin.com/"
@@ -370,6 +371,7 @@ def _is_boss_origin(page_url: str) -> bool:
 
 def _read_existing_chrome_session(
 	context: BrowserContext, page: Page, *, deadline: float, check_risk_lock: Callable[[], None],
+	on_risk: Callable[["PlatformRiskError"], None],
 ) -> dict[str, Any]:
 	from boss_agent_cli.api import endpoints
 	from boss_agent_cli.api.client import AccountRiskError, PlatformRateLimitError, PlatformRiskError
@@ -387,11 +389,13 @@ def _read_existing_chrome_session(
 	# 限流码 9 被丢弃（PR #2276 复核）。
 	pending_inspection: set[Response] = set()
 	verified = False
+	auth_rejected = False
+	inspection_incomplete = False
 	limited = False
 	last_status: dict[str, int | str] = {}
 
 	def on_response(response: Response) -> None:
-		nonlocal response_risk, verified, limited, last_status
+		nonlocal response_risk, verified, auth_rejected, inspection_incomplete, limited, last_status
 		if response_risk is not None or not _is_boss_origin(response.url):
 			return
 		try:
@@ -416,19 +420,24 @@ def _read_existing_chrome_session(
 				)
 			if is_auth:
 				last_status = {"http_status": status}
+				if status == 401:
+					auth_rejected = True
+					verified = False
 			content_type = response.headers.get("content-type", "").lower()
 			data: Any = None
 			# 只有会读取正文的响应才需要等待；正文读完（或读取失败）后移出。
 			if is_auth or status == 403 or "html" in content_type or "json" in content_type:
 				pending_inspection.add(response)
-			# A refresh can interrupt body reads. A 403 still requires a stop if its body is unreadable.
-			with suppress(PlaywrightError, ValueError):
+			# 刷新可能中断正文读取；读取失败与尚未读完一样，不能证明风险检查完成。
+			try:
 				if "html" in content_type:
 					risk = platform_risk_page_response(url=response.url, content_type=content_type, body=response.text())
 				elif is_auth or status == 403 or "json" in content_type:
 					data = response.json()
 					if isinstance(data, dict):
 						risk = {"code": data.get("code"), "message": response_message(data)}
+			except (PlaywrightError, ValueError):
+				inspection_incomplete = True
 			if risk is not None:
 				raise_platform_risk_response(risk, is_cdp=True)
 			if status == 403:
@@ -440,15 +449,21 @@ def _read_existing_chrome_session(
 				last_status = {"http_status": status, "platform_code": code}
 			if code in (endpoints.CODE_RATE_LIMITED, str(endpoints.CODE_RATE_LIMITED)):
 				limited = True
-			elif is_auth and 200 <= status < 300 and is_platform_success_code(code) and data.get("zpData"):
+			elif is_auth and code in (5, "5"):
+				# 明确未登录会撤销先前的认证成功；迟到的旧成功响应不能再次放行。
+				auth_rejected = True
+				verified = False
+			elif is_auth and not auth_rejected and 200 <= status < 300 and is_platform_success_code(code) and data.get("zpData"):
 				verified = True
 		except PlaywrightError:
-			# A request can lose its frame during navigation.
+			# 导航中丢失 frame 也无法完成这条业务响应的风险判定。
+			inspection_incomplete = True
 			return
 		except PlatformRiskError as error:
 			if response_risk is None:
 				error.details["login_diagnostic"] = login_diagnostic(page, stage="probe_session", response=response)
 				response_risk = error
+				on_risk(error)
 		finally:
 			pending_inspection.discard(response)
 			pending_forbidden.pop(response, None)
@@ -491,6 +506,13 @@ def _read_existing_chrome_session(
 		_raise_if_security_page(page, is_cdp=True)
 		if limited:
 			raise PlatformRateLimitError()
+		if inspection_incomplete:
+			raise ChromeSessionImportError(
+				"AUTH_REQUIRED", "未能完成 BOSS 业务响应的风险判定，未导入登录态",
+				details={"reason": "risk_check_incomplete"},
+			)
+		if auth_rejected:
+			raise ChromeSessionImportError("AUTH_REQUIRED", "官网页面的账号验证响应表明登录态已失效", details=last_status)
 		return page_url
 
 	try:
@@ -539,6 +561,9 @@ def _read_existing_chrome_session(
 			raise response_risk
 		if pending_forbidden:
 			raise next(iter(pending_forbidden.values())) from None
+		# 凭据提取期间的导航可能同时进入安全页并中断浏览器调用，风险优先于连接错误。
+		with suppress(PlaywrightError):
+			_raise_if_security_page(page, is_cdp=True)
 		raise
 	finally:
 		identity.close()
@@ -546,42 +571,39 @@ def _read_existing_chrome_session(
 			page.remove_listener("response", on_response)
 
 
-def _is_data_dir_io_error(error: BaseException, data_dir: Path | None) -> bool:
-	"""只把可证明落在数据目录内的本地 IO 失败原样上抛。
-
-	Playwright 驱动缺失等异常同样是 `OSError`（`FileNotFoundError`），但文件在
-	解释器安装目录或临时目录；若按 `is_local_io_error` 宽泛归类，会被误报成
-	数据目录权限 / 磁盘问题。没有 `filename` 的异常无法证明来源，也按浏览器
-	连接错误处理，避免把确定性驱动故障说成本地状态故障。
-	"""
-	if data_dir is None or not is_local_io_error(error):
-		return False
-	filename = getattr(error, "filename", None)
-	if filename is None:
-		return False
-	try:
-		path = Path(filename).resolve()
-		return path.is_relative_to(Path(data_dir).resolve())
-	except (OSError, TypeError, RuntimeError, ValueError):
-		return False
-
-
 def login_via_existing_chrome(
-	*, endpoint: str, timeout: int, check_risk_lock: Callable[[], None], data_dir: Path | None = None,
+	*, endpoint: str, timeout: int, check_risk_lock: Callable[[], None],
 ) -> dict[str, Any]:
 	"""Verify the chosen tab after the CLI has obtained the user's consent."""
 	print("[boss] 如 Chrome 显示本次调试连接的授权弹窗，请选择「允许」。", file=sys.stderr)
 	deadline = time.monotonic() + timeout
 	stage = "start_driver"
 	bridge = None
+	local_state_error: OSError | None = None
+	observed_risk: PlatformRiskError | None = None
+
+	def check_local_state() -> None:
+		nonlocal local_state_error
+		try:
+			check_risk_lock()
+		except OSError as error:
+			# 从真实本地状态检查边界识别来源，兼容共享配置和无 filename 的文件错误。
+			local_state_error = error
+			raise
+
+	def record_risk(error: "PlatformRiskError") -> None:
+		nonlocal observed_risk
+		if observed_risk is None:
+			observed_risk = error
+
 	try:
 		# Exit the driver to detach the client. Do not close the user's browser or tab.
 		with pin_chrome_cdp(endpoint, timeout=timeout + _SESSION_FINISH_SECONDS) as bridge, sync_playwright() as playwright:
-			check_risk_lock()
+			check_local_state()
 			stage = "connect"
 			browser = playwright.chromium.connect_over_cdp(bridge.url, no_defaults=True, timeout=timeout * 1000)
 			stage = "select_tab"
-			check_risk_lock()
+			check_local_state()
 			tabs = [(context, page) for context in browser.contexts for page in context.pages if _is_boss_origin(page.url)]
 			for _, page in tabs:
 				_raise_if_security_page(page, is_cdp=True)
@@ -592,17 +614,16 @@ def login_via_existing_chrome(
 				)
 			context, page = tabs[0]
 			stage = "verify_session"
-			token = _read_existing_chrome_session(context, page, deadline=deadline, check_risk_lock=check_risk_lock)
+			token = _read_existing_chrome_session(
+				context, page, deadline=deadline, check_risk_lock=check_local_state, on_risk=record_risk,
+			)
 			if not browser.is_connected():
 				raise ChromeSessionImportError("BROWSER_SESSION_NOT_FOUND", "Chrome 调试连接已断开")
 			stage = "detach"
 	except (PlaywrightError, OSError) as error:
-		# 数据目录内的本地读写失败不是浏览器连接问题：原样上抛，由
-		# commands/_login_errors.py 归类为 LOCAL_IO_ERROR。改写成
-		# BROWSER_SESSION_NOT_FOUND / CDP_UNAVAILABLE 会把确定性的本地 IO 失败
-		# 报成可重试的连接故障（PR #2276 复核）。驱动缺失等数据目录之外的
-		# `OSError` 仍按连接 / 驱动故障处理。
-		if _is_data_dir_io_error(error, data_dir):
+		# 本地状态检查抛出的原始错误直接交给登录出口，不以路径推断异常来源。
+		# 驱动启动等其他 OSError 继续按浏览器故障分类。
+		if error is local_state_error:
 			raise
 		if stage == "connect":
 			if bridge is not None and bridge.redirect_blocked:
@@ -622,6 +643,10 @@ def login_via_existing_chrome(
 		raise ChromeSessionImportError(
 			"CDP_UNAVAILABLE", "本地浏览器驱动启动或断开失败", details={"stage": stage},
 		) from None
+	finally:
+		# 已启动的正文回调可在驱动退出期间完成；最终出口仍须传播确认的风险并落锁。
+		if observed_risk is not None:
+			raise observed_risk
 	return token
 
 

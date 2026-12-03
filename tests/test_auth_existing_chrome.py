@@ -1,6 +1,7 @@
 from contextlib import nullcontext, suppress
 from http import HTTPStatus
 import json
+from pathlib import Path
 from threading import Thread
 import time
 from types import SimpleNamespace
@@ -408,29 +409,60 @@ def test_pending_benign_business_body_completes_before_the_import(tmp_path, chro
 	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "fake-wt2", "__zp_stoken__": "fake-stoken"}
 
 
-def test_local_io_error_inside_data_dir_is_not_masked_as_a_browser_failure(tmp_path, chrome, monkeypatch):
-	"""数据目录内的本地状态读取失败不能被改写为 BROWSER_SESSION_NOT_FOUND。"""
-	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
-	real_check = AuthManager._check_cdp_login_risk_lock
-	calls = []
-	state_path = tmp_path / "config.json"
+@pytest.mark.parametrize("shared_config", [False, True])
+def test_local_config_io_error_is_not_masked_as_a_browser_failure(tmp_path, chrome, monkeypatch, shared_config):
+	"""真实配置读取失败保留本地 IO 分类，配置链接到目录外也一样。"""
+	data_dir = tmp_path / "data"
+	data_dir.mkdir()
+	AuthManager(data_dir)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	state_path = data_dir / "config.json"
+	if shared_config:
+		shared_path = tmp_path / "shared-config.json"
+		shared_path.write_text("{}", encoding="utf-8")
+		state_path.symlink_to(shared_path)
+	else:
+		state_path.write_text("{}", encoding="utf-8")
+	real_read = Path.read_bytes
 
-	def check(self, cdp_url):
-		calls.append(cdp_url)
-		if len(calls) == 3:
-			raise PermissionError(13, "Permission denied", str(state_path))
-		return real_check(self, cdp_url)
+	def read_config(path):
+		if path == state_path and chrome.playwright.chromium.connect_over_cdp.called:
+			raise PermissionError(13, "Permission denied", str(path))
+		return real_read(path)
 
-	monkeypatch.setattr(AuthManager, "_check_cdp_login_risk_lock", check)
-	result, body = run_login(tmp_path)
+	monkeypatch.setattr(Path, "read_bytes", read_config)
+	result, body = run_login(data_dir)
 	assert result.exit_code == 1
 	assert body["error"]["code"] == "LOCAL_IO_ERROR"
 	assert body["error"]["recoverable"] is False
 	assert body["error"].get("details") is None
 	assert _ENDPOINT not in result.output and _PINNED_ENDPOINT not in result.output
 	assert "fake-wt2" not in result.output
-	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	assert AuthManager(data_dir).get_token()["cookies"] == {"wt2": "old"}
 	chrome.page.evaluate.assert_not_called()
+	chrome.context.cookies.assert_not_called()
+
+
+def test_unreadable_risk_lock_fails_closed_before_connecting(tmp_path, chrome, monkeypatch):
+	"""从真实锁文件读取边界注入 EACCES，确认硬停错误码与文档一致。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	lock_path = cdp_risk_lock.lock_paths(tmp_path)[0]
+	lock_path.write_text("{}", encoding="utf-8")
+	real_read = Path.read_text
+
+	def read_lock(path, *args, **kwargs):
+		if path == lock_path:
+			raise PermissionError(13, "Permission denied", str(path))
+		return real_read(path, *args, **kwargs)
+
+	monkeypatch.setattr(Path, "read_text", read_lock)
+	result, body = run_login(tmp_path, "--ignore-risk-lock")
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "ENVIRONMENT_RISK_LOCKED"
+	assert body["error"]["recoverable"] is False
+	assert body["error"]["details"]["request_sent"] is False
+	assert body["error"]["details"]["risk_lock"]["corrupt"] is True
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	auth_browser.pin_chrome_cdp.assert_not_called()
 	chrome.context.cookies.assert_not_called()
 
 
@@ -445,6 +477,81 @@ def test_driver_missing_outside_data_dir_is_not_reported_as_local_io(tmp_path, c
 	assert body["error"]["details"] == {"stage": "start_driver"}
 	assert "/opt/patchright" not in result.output
 	chrome.context.cookies.assert_not_called()
+
+
+def test_failed_business_body_read_prevents_import_after_auth_success(tmp_path, chrome):
+	"""正文读取失败也意味着风险判定未完成，不能因另一条认证成功覆盖旧会话。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def observe(_):
+		chrome.respond(url=endpoints.SEARCH_URL, payload=PlaywrightError("body unavailable"))
+		chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "AUTH_REQUIRED"
+	assert body["error"]["details"] == {"reason": "risk_check_incomplete"}
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+def test_risk_body_completed_during_driver_exit_still_latches_risk(tmp_path, chrome, monkeypatch):
+	"""移除监听器不会终止在途回调，驱动退出期间确认的风险也必须落锁。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 0, 2])))
+
+	def read_body():
+		getcurrent().parent.switch()
+		return {"code": endpoints.CODE_ACCOUNT_RISK}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, payload=read_body))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	chrome.driver.__exit__.side_effect = lambda *args: pending.switch()
+	try:
+		result, body = run_login(tmp_path, "--timeout", "1")
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "ACCOUNT_RISK"
+	lock = cdp_risk_lock.read_lock(tmp_path)
+	assert lock is not None and lock.reason == "ACCOUNT_RISK"
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+@pytest.mark.parametrize("payload", [{"code": 5}, {"code": "5"}])
+def test_auth_rejection_after_success_prevents_saving_credentials(tmp_path, chrome, payload):
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	chrome.page.wait_for_load_state.side_effect = lambda *args, **kwargs: chrome.respond(payload=payload)
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "AUTH_REQUIRED"
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+def test_security_page_during_cookie_read_failure_still_latches_risk(tmp_path, chrome):
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def read_cookies(*args, **kwargs):
+		chrome.page.url = _RISK_URL
+		raise PlaywrightError("navigation interrupted cookie read")
+
+	chrome.context.cookies.side_effect = read_cookies
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "ACCOUNT_RISK"
+	lock = cdp_risk_lock.read_lock(tmp_path)
+	assert lock is not None and lock.reason == "ACCOUNT_RISK"
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
 
 
 def test_only_main_frame_business_responses_affect_import(tmp_path, chrome):

@@ -15,7 +15,8 @@
 - `boss login --existing-chrome` 不再被另一条认证成功响应提前放行：需要读取正文才能判定的业务响应（含 HTTP 200 的风险码 32 / 限流码 9）此前只有 403 被纳入完成判定，正文仍在途时就会导入并覆盖本地会话。现在所有需要读取正文的响应都纳入有界等待，超时或判定未完成时不提交会话、保留旧登录态，也不提供自动重试或降级指引（PR #2276 复核）。
 - `boss login --existing-chrome` 已确认限流后不再为其他在途正文等满 `--timeout`：只多等一个轮询周期，给可能带账号风险码的正文一次完成机会，随后立即按 `RATE_LIMITED` 收口，保留旧登录态（PR #2276 复核）。
 - `boss login --existing-chrome` 在风险判定通过后改用独立的收尾宽限读取页面 UA / Cookie / stoken，中继生命周期同步覆盖这段窗口；验证恰好发生在 `--timeout` 末尾时不再因页面加载或连接到期丢弃有效会话（PR #2276 复核）。
-- `boss login --existing-chrome` 导入期间数据目录内的本地状态读写失败（如 `EACCES`）不再被改写为 `BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE`：这类异常原样上抛，沿登录链路的 `LOCAL_IO_ERROR` 出口输出；数据目录之外的驱动 / 连接异常仍按原分类处理（PR #2276 复核）。
+- `boss login --existing-chrome` 导入期间本地状态检查的文件错误（如 `EACCES`）不再被改写为 `BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE`：按调用边界保留原始 `LOCAL_IO_ERROR`，共享配置符号链接与无文件名异常同样适用；驱动 / 连接异常仍按浏览器故障分类，不可读风险锁仍按 `ENVIRONMENT_RISK_LOCKED` 硬停（PR #2276 复核）。
+- `boss login --existing-chrome` 在业务正文读取失败、后续账号响应明确未登录时拒绝保存会话；驱动退出期间完成的风险回调与凭据提取中跳转到安全页的异常仍优先传播风险并落锁，保留旧登录态（PR #2276 复核）。
 
 ## [3.9.88] - 2026-12-02
 
