@@ -7,6 +7,7 @@
 ### Added
 
 - `boss ai config` 新增 `opendesign-go` OpenAI 兼容 provider 预设（默认端点 `https://amr-link.open-design.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
+- `boss login --existing-chrome` 支持在交互终端明确确认后，连接用户指定的本机 Chrome 并导入已验证的 BOSS 直聘登录态。连接失败或遇到风险信号时停止。
 
 ## [3.9.88] - 2026-12-02
 

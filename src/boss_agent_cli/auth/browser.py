@@ -1,16 +1,25 @@
+from collections.abc import Callable
 from contextlib import suppress
 import logging
 import os
 import sys
 import time
 from typing import Any, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
-from patchright.sync_api import sync_playwright
+from patchright.sync_api import (
+	BrowserContext,
+	Error as PlaywrightError,
+	Page,
+	Response,
+	TimeoutError as PlaywrightTimeoutError,
+	sync_playwright,
+)
 
 from boss_agent_cli.api.browser_source import CHANNEL_CDP, BrowserSourcePolicy, BrowserSourceUnavailable
 from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
 from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, resolve_proxy
+from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
@@ -58,14 +67,14 @@ def _is_cookie_domain(domain: str, expected_domain: str) -> bool:
 	return normalized == expected or normalized.endswith(f".{expected}")
 
 
-def _ensure_page_evaluable(page: Any) -> bool:
+def _ensure_page_evaluable(page: Any, *, timeout_ms: float = _NAV_TIMEOUT_MS) -> bool:
 	"""有界确认页面可对 ``page.evaluate``（停在未完成导航时 evaluate 会永久挂起，#390 规则）。
 
 	返回 True 表示已就绪（可安全 evaluate）；False 表示有界等待超时，调用方须容忍并跳过
 	页面提取。统一三处「有界 wait_for_load_state → 就绪门禁」的重复逻辑。
 	"""
 	try:
-		page.wait_for_load_state("domcontentloaded", timeout=_NAV_TIMEOUT_MS)
+		page.wait_for_load_state("domcontentloaded", timeout=timeout_ms)
 	except Exception:
 		return False
 	return True
@@ -331,6 +340,221 @@ def probe_cdp(cdp_url: str | None = None) -> str | None:
 	# 会让探测异常逃逸、打断登录降级链（Issue #2235）。
 	except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, RecursionError):
 		return None
+
+
+class ChromeSessionImportError(RuntimeError):
+	"""A redacted failure while importing from an explicitly approved Chrome session."""
+
+	def __init__(self, code: str, message: str, *, details: dict[str, int | str] | None = None) -> None:
+		super().__init__(message)
+		self.code = code
+		self.details = details
+
+
+def _is_boss_origin(page_url: str) -> bool:
+	try:
+		url = urlsplit(page_url)
+		return (
+			url.scheme == "https" and url.hostname == "www.zhipin.com"
+			and url.port in (None, 443) and url.username is None and url.password is None
+		)
+	except (AttributeError, ValueError):
+		return False
+
+
+def _read_existing_chrome_session(
+	context: BrowserContext, page: Page, *, deadline: float, check_risk_lock: Callable[[], None],
+) -> dict[str, Any]:
+	from boss_agent_cli.api import endpoints
+	from boss_agent_cli.api.client import AccountRiskError, PlatformRateLimitError, PlatformRiskError
+	from boss_agent_cli.api.zhipin_errors import (
+		is_platform_success_code, platform_risk_page_response, raise_platform_risk_response, response_message,
+	)
+
+	identity = PageIdentityCapture(page, origin=HOME_URL.rstrip("/"))
+	auth_paths = {urlsplit(url).path for url in (endpoints.USER_INFO_URL, endpoints.RESUME_BASEINFO_URL)}
+	response_risk: PlatformRiskError | None = None
+	pending_forbidden: dict[Response, AccountRiskError] = {}
+	verified = False
+	limited = False
+	last_status: dict[str, int | str] = {}
+
+	def on_response(response: Response) -> None:
+		nonlocal response_risk, verified, limited, last_status
+		if response_risk is not None or not _is_boss_origin(response.url):
+			return
+		try:
+			risk = platform_risk_page_response(url=response.url)
+			if risk is not None:
+				raise_platform_risk_response(risk, is_cdp=True)
+			path = urlsplit(response.url).path
+			is_auth = path in auth_paths and response.request.method == "GET"
+			# Any main-frame business response can halt import. Only auth GETs can prove a session.
+			if (not is_auth and not path.startswith("/wapi/")) or response.frame != page.main_frame:
+				return
+			status = response.status
+			if status == 429:
+				limited = True
+				return
+			if status == 403:
+				pending_forbidden[response] = AccountRiskError(
+					"官网业务请求返回访问限制", is_cdp=True, details={
+						"platform_code": None,
+						"login_diagnostic": login_diagnostic(page, stage="probe_session", response=response),
+					},
+				)
+			if is_auth:
+				last_status = {"http_status": status}
+			content_type = response.headers.get("content-type", "").lower()
+			data: Any = None
+			# A refresh can interrupt body reads. A 403 still requires a stop if its body is unreadable.
+			with suppress(PlaywrightError, ValueError):
+				if "html" in content_type:
+					risk = platform_risk_page_response(url=response.url, content_type=content_type, body=response.text())
+				elif is_auth or status == 403 or "json" in content_type:
+					data = response.json()
+					if isinstance(data, dict):
+						risk = {"code": data.get("code"), "message": response_message(data)}
+			if risk is not None:
+				raise_platform_risk_response(risk, is_cdp=True)
+			if status == 403:
+				raise pending_forbidden[response]
+			if not isinstance(data, dict):
+				return
+			code = data.get("code")
+			if is_auth and type(code) is int:
+				last_status = {"http_status": status, "platform_code": code}
+			if code in (endpoints.CODE_RATE_LIMITED, str(endpoints.CODE_RATE_LIMITED)):
+				limited = True
+			elif is_auth and 200 <= status < 300 and is_platform_success_code(code) and data.get("zpData"):
+				verified = True
+		except PlaywrightError:
+			# A request can lose its frame during navigation.
+			return
+		except PlatformRiskError as error:
+			if response_risk is None:
+				error.details["login_diagnostic"] = login_diagnostic(page, stage="probe_session", response=response)
+				response_risk = error
+		finally:
+			pending_forbidden.pop(response, None)
+
+	def check_page() -> str:
+		# Body reads in Playwright event handlers can outlive the wait that delivered the headers.
+		while response_risk is None and pending_forbidden:
+			remaining_ms = (deadline - time.monotonic()) * 1000
+			if remaining_ms <= 0:
+				raise next(iter(pending_forbidden.values()))
+			page.wait_for_timeout(min(250, remaining_ms))
+		if response_risk is not None:
+			raise response_risk
+		if page.is_closed():
+			raise ChromeSessionImportError(
+				"BROWSER_SESSION_NOT_FOUND", "所选 Chrome 标签页已关闭", details={"reason": "tab_closed"},
+			)
+		page_url = page.url
+		if not _is_boss_origin(page_url):
+			raise ChromeSessionImportError("BROWSER_SESSION_NOT_FOUND", "所选标签页已离开 BOSS 直聘官网")
+		_raise_if_security_page(page, is_cdp=True)
+		if limited:
+			raise PlatformRateLimitError()
+		return page_url
+
+	try:
+		check_page()
+		page.on("response", on_response)
+		check_risk_lock()
+		print("[boss] 已连接 Chrome。请在原 BOSS 标签页刷新一次，或在该页打开个人简历。", file=sys.stderr)
+		while not verified and not limited:
+			check_page()
+			remaining_ms = (deadline - time.monotonic()) * 1000
+			if remaining_ms <= 0:
+				raise ChromeSessionImportError(
+					"AUTH_REQUIRED", "等待期间未观察到官网页面成功的账号验证响应", details=last_status or None,
+				)
+			page.wait_for_timeout(min(250, remaining_ms))
+		check_page()
+		check_risk_lock()
+		remaining_ms = (deadline - time.monotonic()) * 1000
+		page_ready = remaining_ms > 0 and _ensure_page_evaluable(page, timeout_ms=min(_NAV_TIMEOUT_MS, remaining_ms))
+		check_page()
+		if not page_ready:
+			raise ChromeSessionImportError("AUTH_REQUIRED", "等待已验证的 BOSS 标签页加载完成超时")
+		ua = _safe_user_agent(page)
+		page_url = check_page()
+		cookies = {
+			item["name"]: item["value"] for item in context.cookies([page_url, endpoints.USER_INFO_URL])
+			if _is_cookie_domain(item["domain"], "zhipin.com")
+		}
+		check_page()
+		if not cookies.get("wt2"):
+			raise ChromeSessionImportError("AUTH_REQUIRED", "已验证的 BOSS 标签页没有可保存的登录 Cookie")
+		stoken = cookies.get("__zp_stoken__") or _extract_stoken(page, origin=HOME_URL.rstrip("/"))
+		check_page()
+		if not stoken:
+			raise ChromeSessionImportError("LOGIN_CREDENTIAL_EXTRACTION_FAILED", "BOSS 标签页尚未生成 __zp_stoken__")
+		return {"cookies": cookies, "stoken": stoken, "user_agent": ua, **identity.captured}
+	except PlaywrightError:
+		if response_risk is not None:
+			raise response_risk
+		if pending_forbidden:
+			raise next(iter(pending_forbidden.values())) from None
+		raise
+	finally:
+		identity.close()
+		with suppress(PlaywrightError):
+			page.remove_listener("response", on_response)
+
+
+def login_via_existing_chrome(
+	*, endpoint: str, timeout: int, check_risk_lock: Callable[[], None],
+) -> dict[str, Any]:
+	"""Verify the chosen tab after the CLI has obtained the user's consent."""
+	print("[boss] 如 Chrome 显示本次调试连接的授权弹窗，请选择「允许」。", file=sys.stderr)
+	deadline = time.monotonic() + timeout
+	stage = "start_driver"
+	bridge = None
+	try:
+		# Exit the driver to detach the client. Do not close the user's browser or tab.
+		with pin_chrome_cdp(endpoint, timeout=timeout) as bridge, sync_playwright() as playwright:
+			check_risk_lock()
+			stage = "connect"
+			browser = playwright.chromium.connect_over_cdp(bridge.url, no_defaults=True, timeout=timeout * 1000)
+			stage = "select_tab"
+			check_risk_lock()
+			tabs = [(context, page) for context in browser.contexts for page in context.pages if _is_boss_origin(page.url)]
+			for _, page in tabs:
+				_raise_if_security_page(page, is_cdp=True)
+			if len(tabs) != 1:
+				raise ChromeSessionImportError(
+					"BROWSER_SESSION_NOT_FOUND", "请只保留一个已登录的 BOSS 直聘官网标签页",
+					details={"stage": stage, "tab_count": len(tabs)},
+				)
+			context, page = tabs[0]
+			stage = "verify_session"
+			token = _read_existing_chrome_session(context, page, deadline=deadline, check_risk_lock=check_risk_lock)
+			if not browser.is_connected():
+				raise ChromeSessionImportError("BROWSER_SESSION_NOT_FOUND", "Chrome 调试连接已断开")
+			stage = "detach"
+	except (PlaywrightError, OSError) as error:
+		if stage == "connect":
+			if bridge is not None and bridge.redirect_blocked:
+				raise ChromeSessionImportError(
+					"CDP_UNAVAILABLE", "Chrome 调试地址返回了重定向，连接已停止",
+					details={"stage": stage, "reason": "redirect_blocked"},
+				) from None
+			reason = "timeout" if isinstance(error, (PlaywrightTimeoutError, TimeoutError)) else "connection_failed"
+			raise ChromeSessionImportError(
+				"CDP_UNAVAILABLE", "Chrome 调试连接被拒绝、超时或无法建立",
+				details={"stage": stage, "reason": reason},
+			) from None
+		if stage in ("select_tab", "verify_session"):
+			raise ChromeSessionImportError(
+				"BROWSER_SESSION_NOT_FOUND", "Chrome 标签页已关闭或连接已断开", details={"stage": stage},
+			) from None
+		raise ChromeSessionImportError(
+			"CDP_UNAVAILABLE", "本地浏览器驱动启动或断开失败", details={"stage": stage},
+		) from None
+	return token
 
 
 def login_via_cdp(
@@ -916,16 +1140,21 @@ def refresh_stoken(cookies: dict[str, Any], user_agent: str) -> str:
 	return stoken
 
 
-def _extract_stoken(page: Any) -> str:
+def _extract_stoken(page: Any, *, origin: str | None = None) -> str:
+	args = (origin,) if origin is not None else ()
 	try:
 		stoken = page.evaluate("""
-			() => {
+			(expectedOrigin) => {
+				if (expectedOrigin && location.origin !== expectedOrigin) return '';
 				const match = document.cookie.match(/__zp_stoken__=([^;]+)/);
 				return match ? match[1] : '';
 			}
-		""")
+		""", *args)
 		if not stoken:
-			stoken = page.evaluate("() => window.__zp_stoken__ || ''")
+			stoken = page.evaluate(
+				"(expectedOrigin) => expectedOrigin && location.origin !== expectedOrigin ? '' : window.__zp_stoken__ || ''",
+				*args,
+			)
 		return cast("str", stoken)
 	except Exception:
 		return ""

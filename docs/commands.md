@@ -83,6 +83,12 @@ BOSS 的 code `31`（IP/环境限制）/ `32`（账号限制）/ `35` / `36`、�
 
 命中平台风控 / 安全页时，CLI 自建的扫码浏览器默认立即关闭。`boss login --keep-open-on-risk <秒>`（0–600，默认 0）可在关闭前保留窗口供本人查看平台提示：只保留窗口，不继续导航、不重试、也不解锁；仅交互终端生效，非交互环境不会等待。CDP 复用你已有的浏览器窗口，不受该参数影响。
 
+### 从常用 Chrome 导入登录态
+
+先在自己的 Chrome 中启用远程调试，并保留一个已登录的 BOSS 官网标签页。用 `boss login --existing-chrome --chrome-cdp-url "<本机 WebSocket 地址>"` 指定连接地址，再在终端亲自确认。Chrome 如显示调试连接确认框，由用户在浏览器中确认。
+
+此入口仅用于交互 CLI。`--json` 或非 TTY 调用在连接前返回 `INVALID_PARAM`。命中平台风控时停止，保留原有 Chrome 窗口和标签页。`--keep-open-on-risk` 仅用于 CLI 自建的扫码窗口。参见 [Chrome 导入步骤](getting-started.md#复用常用-chrome-的登录态)。
+
 ### 从浏览器 cURL 导入登录态
 
 浏览器 Cookie 自动提取不可用时，可将自己已登录的 `https://www.zhipin.com` 请求通过 **Copy as cURL (bash)** 复制为原始文本，保存为仅自己可读的文件：

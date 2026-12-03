@@ -43,6 +43,17 @@ boss doctor --live-probe
 
 ## Login issues
 
+### Import from your everyday Chrome
+
+Chrome's on-disk Cookie encryption on Windows can prevent extraction. Starting with Chrome 144, users already signed in to BOSS Zhipin can use the [browser approval flow](getting-started.en.md#reuse-the-session-in-your-everyday-chrome).
+
+- `CONFIRMATION_REQUIRED` means the terminal did not receive your confirmation. To import, run the command in an interactive terminal and confirm in person.
+- `INVALID_PARAM` with `details.reason=interactive_terminal_required` means the invocation used `--json` or lacked a TTY. Run it directly in an interactive terminal and confirm in person.
+- `CDP_UNAVAILABLE` means the connection failed. Check Chrome's debugging setting and the local WebSocket address you supplied. If Chrome shows an authorization prompt for this connection, select **Allow**.
+- `BROWSER_SESSION_NOT_FOUND` means the CLI could not identify a single target. Keep one BOSS Zhipin tab open in Chrome.
+- `AUTH_REQUIRED` or `LOGIN_CREDENTIAL_EXTRACTION_FAILED` means the session could not be imported. Check the job list and sign-in status in the original tab. The CLI keeps its previous session until it can import complete credentials.
+- If you see `ACCOUNT_RISK`, leave the tab open and follow the official site's instructions. Pause online CLI operations while the risk lock is in effect.
+
 ### Cookie extraction fails
 
 ```bash
