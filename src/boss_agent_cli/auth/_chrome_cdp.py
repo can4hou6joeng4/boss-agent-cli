@@ -13,11 +13,26 @@ from urllib.parse import SplitResult, urlsplit
 
 
 _ENDPOINT = re.compile(r"ws://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})/devtools/browser(?:/[A-Za-z0-9_-]{1,80})?")
+_LOCALHOST_ENDPOINT = re.compile(
+	r"ws://localhost:([1-9][0-9]{0,4})/devtools/browser(?:/[A-Za-z0-9_-]{1,80})?"
+)
 _WS_KEY = re.compile(rb"[A-Za-z0-9+/]{22}==")
 _SEPARATOR = b"\r\n\r\n"
 _MAX_UPGRADE_BYTES = 16384
 _POLL_SECONDS = 0.2
 _IO_TIMEOUT = 1.0
+
+
+def normalize_chrome_loopback_endpoint(endpoint: str) -> str:
+	"""把字面量 ``localhost`` 归一为 ``127.0.0.1``，不做任何 DNS 解析。
+
+	Chrome 的 ``/json/version`` 会返回 ``ws://localhost:<port>/...``；这是用户
+	可直接复制到的本机回环写法。只替换这一种字面量，主机名、userinfo 与其他
+	地址仍由 ``is_chrome_loopback_endpoint`` 拒绝。
+	"""
+	if _LOCALHOST_ENDPOINT.fullmatch(endpoint):
+		return endpoint.replace("//localhost:", "//127.0.0.1:", 1)
+	return endpoint
 
 
 def is_chrome_loopback_endpoint(endpoint: str) -> bool:

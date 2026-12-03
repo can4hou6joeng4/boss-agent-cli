@@ -72,7 +72,7 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 			"LOGIN_CREDENTIAL_EXTRACTION_FAILED": "在原标签页打开 BOSS 职位列表并等待页面加载完成，再重新导入",
 		}[exc.code]
 		if exc.code == "INVALID_PARAM" and exc.details == {"reason": "interactive_terminal_required"}:
-			action = "请在交互终端直接运行命令，去掉 --json，并亲自确认 Chrome 连接"
+			action = "请在交互终端直接运行命令并亲自确认 Chrome 连接；如使用了 --json，请去掉后再运行"
 		result = payload(exc.code, raw_message, [], [action], recovery=action)
 		if exc.details is not None:
 			result["details"] = exc.details

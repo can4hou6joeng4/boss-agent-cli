@@ -20,12 +20,13 @@ SCHEMA_DATA = {
 					"default": False,
 					"description": "在交互终端确认后导入一个已打开的 BOSS 标签页；须显式提供 --chrome-cdp-url，"
 					"不能与 --cdp / --force / --cookie-source / --curl-file / 非零 --keep-open-on-risk 混用；"
-					"--json 或非 TTY 调用返回 INVALID_PARAM",
+					"--json 或非 TTY 调用返回 INVALID_PARAM；本地风险锁始终生效，--ignore-risk-lock 不会跳过导入前的锁检查",
 				},
 				"--chrome-cdp-url": {
 					"type": "string",
 					"default": None,
-					"description": "仅用于 --existing-chrome，由用户显式指定本机 Chrome 的浏览器 WebSocket 地址",
+					"description": "仅用于 --existing-chrome，由用户显式指定本机 Chrome 的浏览器 WebSocket 地址；"
+					"只接受回环地址（127.0.0.1、[::1]，字面量 localhost 会归一为 127.0.0.1）",
 				},
 				"--curl-file": {
 					"type": "string",

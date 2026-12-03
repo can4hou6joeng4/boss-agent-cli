@@ -7,12 +7,14 @@
 ### Added
 
 - `boss ai config` 新增 `opendesign-go` OpenAI 兼容 provider 预设（默认端点 `https://amr-link.open-design.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
-- `boss login --existing-chrome` 支持在交互终端明确确认后，连接用户指定的本机 Chrome 并导入已验证的 BOSS 直聘登录态。连接失败或遇到风险信号时停止。
+- `boss login --existing-chrome` 支持在交互终端明确确认后，连接用户指定的本机 Chrome 并导入已验证的 BOSS 直聘登录态。连接失败或遇到风险信号时停止。本地风险锁始终生效，`--ignore-risk-lock` 不会跳过导入前的锁检查；地址接受回环形式 `127.0.0.1`、`[::1]` 与 Chrome 输出的字面量 `localhost`（归一为 `127.0.0.1`），Python API 入口同样校验地址与超时范围。
 
 ### Fixed
 
 - `boss login --existing-chrome` 不再被另一条认证成功响应提前放行：需要读取正文才能判定的业务响应（含 HTTP 200 的风险码 32 / 限流码 9）此前只有 403 被纳入完成判定，正文仍在途时就会导入并覆盖本地会话。现在所有需要读取正文的响应都纳入有界等待，超时或判定未完成时不提交会话、保留旧登录态，也不提供自动重试或降级指引（PR #2276 复核）。
-- `boss login --existing-chrome` 的风险锁检查遇到本地文件读写失败（如 `EACCES`）时不再被改写为 `BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE`：本地 IO 异常原样上抛，沿登录链路的 `LOCAL_IO_ERROR` 出口输出；连接阶段的传输异常仍按原分类处理（PR #2276 复核）。
+- `boss login --existing-chrome` 已确认限流后不再为其他在途正文等满 `--timeout`：只多等一个轮询周期，给可能带账号风险码的正文一次完成机会，随后立即按 `RATE_LIMITED` 收口，保留旧登录态（PR #2276 复核）。
+- `boss login --existing-chrome` 在风险判定通过后改用独立的收尾宽限读取页面 UA / Cookie / stoken，中继生命周期同步覆盖这段窗口；验证恰好发生在 `--timeout` 末尾时不再因页面加载或连接到期丢弃有效会话（PR #2276 复核）。
+- `boss login --existing-chrome` 导入期间数据目录内的本地状态读写失败（如 `EACCES`）不再被改写为 `BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE`：这类异常原样上抛，沿登录链路的 `LOCAL_IO_ERROR` 出口输出；数据目录之外的驱动 / 连接异常仍按原分类处理（PR #2276 复核）。
 
 ## [3.9.88] - 2026-12-02
 

@@ -7,7 +7,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
-from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint
+from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint, normalize_chrome_loopback_endpoint
 from boss_agent_cli.auth.browser import ChromeSessionImportError
 from boss_agent_cli.auth.manager import MAX_KEEP_OPEN_SECONDS, MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
 from boss_agent_cli.commands._login_errors import classify_login_error
@@ -51,8 +51,12 @@ def _read_curl_command(curl_file: TextIO) -> str:
 def _confirm_chrome_connection(ctx: click.Context, endpoint: str | None) -> str:
 	if endpoint is None:
 		raise ChromeSessionImportError("INVALID_PARAM", "--existing-chrome 需要显式指定 --chrome-cdp-url")
+	endpoint = normalize_chrome_loopback_endpoint(endpoint)
 	if not is_chrome_loopback_endpoint(endpoint):
-		raise ChromeSessionImportError("INVALID_PARAM", "--chrome-cdp-url 必须是本机 Chrome 的浏览器 WebSocket 地址")
+		raise ChromeSessionImportError(
+			"INVALID_PARAM",
+			"--chrome-cdp-url 必须是本机 Chrome 的浏览器 WebSocket 地址（127.0.0.1、[::1] 或 localhost）",
+		)
 	if is_json_mode(ctx) or not (sys.stdin.isatty() and sys.stderr.isatty()):
 		raise ChromeSessionImportError(
 			"INVALID_PARAM", "导入 Chrome 登录态需要在交互终端中确认",
@@ -146,8 +150,11 @@ def _reject_conflicting_options(
 	show_default=True,
 	help=f"命中平台风控 / 安全页时，关闭自建扫码浏览器前保留窗口供查看的秒数（0-{MAX_KEEP_OPEN_SECONDS}）；仅交互终端生效，CDP 复用窗口不受影响",
 )
-@click.option("--existing-chrome", is_flag=True, help="在终端确认后导入一个已打开的 BOSS 标签页的登录态")
-@click.option("--chrome-cdp-url", help="用于 --existing-chrome 的本机 Chrome 浏览器 WebSocket 地址")
+@click.option(
+	"--existing-chrome", is_flag=True,
+	help="在终端确认后导入一个已打开的 BOSS 标签页的登录态；本地风险锁始终生效，--ignore-risk-lock 不会跳过",
+)
+@click.option("--chrome-cdp-url", help="用于 --existing-chrome 的本机 Chrome 浏览器 WebSocket 地址（127.0.0.1、[::1] 或 localhost）")
 @click.option("--curl-file", type=click.File("r", encoding="utf-8"), default=None, help="从 Copy as cURL (bash) 文件导入 BOSS 登录态；- 表示标准输入")
 @click.pass_context
 def login_cmd(

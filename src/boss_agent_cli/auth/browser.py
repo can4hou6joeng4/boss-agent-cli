@@ -2,6 +2,7 @@ from collections.abc import Callable
 from contextlib import suppress
 import logging
 import os
+from pathlib import Path
 import sys
 import time
 from typing import Any, cast
@@ -36,6 +37,10 @@ _NETWORKIDLE_GRACE_MS = 3000  # 首页进入 networkidle 的额外宽限（毫�
 _POST_LOGIN_WAIT = 3  # 登录成功后等待 cookie 传播（秒）
 _PAGE_IDENTITY_WAIT_MS = 5000  # 抓 token/zp_token 时等待页面自己发一条业务请求（毫秒）
 _STOKEN_GENERATION_WAIT = 2  # stoken 生成等待（秒）
+# 验证成功后的收尾宽限（秒）：页面加载判定最长 15s，再留出读取 UA / Cookie /
+# stoken 的余量。中继生命周期也要覆盖这段，否则恰好卡在 deadline 前验证成功
+# 的会话会因连接被中继关闭而丢弃（PR #2276 复核）。
+_SESSION_FINISH_SECONDS = 20
 _HOME_NAV_RETRIES = 2  # 首页导航超时后的重试次数（含首次）
 
 _PLATFORM_BROWSER_CONFIG: dict[str, dict[str, str]] = {
@@ -448,7 +453,10 @@ def _read_existing_chrome_session(
 			pending_inspection.discard(response)
 			pending_forbidden.pop(response, None)
 
+	rate_limit_grace_used = False
+
 	def check_page() -> str:
+		nonlocal rate_limit_grace_used
 		# Body reads in Playwright event handlers can outlive the wait that delivered the headers.
 		while response_risk is None and (pending_forbidden or pending_inspection):
 			remaining_ms = (deadline - time.monotonic()) * 1000
@@ -464,6 +472,12 @@ def _read_existing_chrome_session(
 					"AUTH_REQUIRED", "等待期间未能完成对 BOSS 业务响应的风险判定，未导入登录态",
 					details={"reason": "risk_check_incomplete"},
 				)
+			if limited and not pending_forbidden:
+				# 已经确认限流时不再为其他在途正文等满 --timeout：只多等一个轮询
+				# 周期，给可能带账号风险码的正文一次完成机会，随后立即按限流收口。
+				if rate_limit_grace_used:
+					raise PlatformRateLimitError()
+				rate_limit_grace_used = True
 			page.wait_for_timeout(min(250, remaining_ms))
 		if response_risk is not None:
 			raise response_risk
@@ -494,6 +508,13 @@ def _read_existing_chrome_session(
 			page.wait_for_timeout(min(250, remaining_ms))
 		check_page()
 		check_risk_lock()
+		if verified:
+			# 风险判定已完成后再给收尾（页面可评估、UA、Cookie、stoken）一个有界
+			# 宽限，不再和用户等待争同一个 deadline。仍在途的风险正文不走这条
+			# 路径，避免推迟风控 / 限流结论。
+			now = time.monotonic()
+			if deadline - now < _SESSION_FINISH_SECONDS:
+				deadline = now + _SESSION_FINISH_SECONDS
 		remaining_ms = (deadline - time.monotonic()) * 1000
 		page_ready = remaining_ms > 0 and _ensure_page_evaluable(page, timeout_ms=min(_NAV_TIMEOUT_MS, remaining_ms))
 		check_page()
@@ -525,8 +546,28 @@ def _read_existing_chrome_session(
 			page.remove_listener("response", on_response)
 
 
+def _is_data_dir_io_error(error: BaseException, data_dir: Path | None) -> bool:
+	"""只把可证明落在数据目录内的本地 IO 失败原样上抛。
+
+	Playwright 驱动缺失等异常同样是 `OSError`（`FileNotFoundError`），但文件在
+	解释器安装目录或临时目录；若按 `is_local_io_error` 宽泛归类，会被误报成
+	数据目录权限 / 磁盘问题。没有 `filename` 的异常无法证明来源，也按浏览器
+	连接错误处理，避免把确定性驱动故障说成本地状态故障。
+	"""
+	if data_dir is None or not is_local_io_error(error):
+		return False
+	filename = getattr(error, "filename", None)
+	if filename is None:
+		return False
+	try:
+		path = Path(filename).resolve()
+		return path.is_relative_to(Path(data_dir).resolve())
+	except (OSError, TypeError, RuntimeError, ValueError):
+		return False
+
+
 def login_via_existing_chrome(
-	*, endpoint: str, timeout: int, check_risk_lock: Callable[[], None],
+	*, endpoint: str, timeout: int, check_risk_lock: Callable[[], None], data_dir: Path | None = None,
 ) -> dict[str, Any]:
 	"""Verify the chosen tab after the CLI has obtained the user's consent."""
 	print("[boss] 如 Chrome 显示本次调试连接的授权弹窗，请选择「允许」。", file=sys.stderr)
@@ -535,7 +576,7 @@ def login_via_existing_chrome(
 	bridge = None
 	try:
 		# Exit the driver to detach the client. Do not close the user's browser or tab.
-		with pin_chrome_cdp(endpoint, timeout=timeout) as bridge, sync_playwright() as playwright:
+		with pin_chrome_cdp(endpoint, timeout=timeout + _SESSION_FINISH_SECONDS) as bridge, sync_playwright() as playwright:
 			check_risk_lock()
 			stage = "connect"
 			browser = playwright.chromium.connect_over_cdp(bridge.url, no_defaults=True, timeout=timeout * 1000)
@@ -556,11 +597,12 @@ def login_via_existing_chrome(
 				raise ChromeSessionImportError("BROWSER_SESSION_NOT_FOUND", "Chrome 调试连接已断开")
 			stage = "detach"
 	except (PlaywrightError, OSError) as error:
-		# 风险锁 / 数据目录的本地读写失败不是浏览器连接问题：原样上抛，由
+		# 数据目录内的本地读写失败不是浏览器连接问题：原样上抛，由
 		# commands/_login_errors.py 归类为 LOCAL_IO_ERROR。改写成
 		# BROWSER_SESSION_NOT_FOUND / CDP_UNAVAILABLE 会把确定性的本地 IO 失败
-		# 报成可重试的连接故障（PR #2276 复核）。
-		if is_local_io_error(error):
+		# 报成可重试的连接故障（PR #2276 复核）。驱动缺失等数据目录之外的
+		# `OSError` 仍按连接 / 驱动故障处理。
+		if _is_data_dir_io_error(error, data_dir):
 			raise
 		if stage == "connect":
 			if bridge is not None and bridge.redirect_blocked:

@@ -85,12 +85,36 @@ def run_login(tmp_path, *options, endpoint=_ENDPOINT, confirmation="y\n", json_o
 	return (result, json.loads(result.stdout)) if json_output else result
 
 
+def test_literal_localhost_endpoint_is_normalized_to_loopback(tmp_path, chrome):
+	"""Chrome 的 /json/version 会给出 localhost 形式；归一后再固定中继目标。"""
+	result, body = run_login(tmp_path, endpoint="ws://localhost:9222/devtools/browser")
+	assert result.exit_code == 0, result.output
+	assert body["ok"]
+	auth_browser.pin_chrome_cdp.assert_called_once_with(
+		"ws://127.0.0.1:9222/devtools/browser", timeout=140,
+	)
+
+
+@pytest.mark.parametrize(
+	("endpoint", "timeout", "match"),
+	[
+		("ws://192.168.1.10:9222/devtools/browser", 10, "endpoint"),
+		(_ENDPOINT, 0, "timeout"),
+		(_ENDPOINT, 10**400, "timeout"),
+	],
+)
+def test_python_api_rejects_invalid_endpoint_or_timeout_before_browser(tmp_path, endpoint, timeout, match):
+	"""Python API 不经过 Click 校验，确定性输入错误必须在碰浏览器之前拒绝。"""
+	with pytest.raises(ValueError, match=match):
+		AuthManager(tmp_path).import_existing_chrome(endpoint=endpoint, timeout=timeout)
+
+
 def test_login_imports_verified_full_session_and_keeps_the_browser_open(tmp_path, chrome):
 	result, body = run_login(tmp_path, "--timeout", "17")
 	assert result.exit_code == 0, result.output
 	assert body["ok"] and "常用 Chrome" in body["data"]["message"]
 	assert "fake-wt2" not in result.output and "fake-stoken" not in result.output
-	auth_browser.pin_chrome_cdp.assert_called_once_with(_ENDPOINT, timeout=17)
+	auth_browser.pin_chrome_cdp.assert_called_once_with(_ENDPOINT, timeout=37)
 	chrome.playwright.chromium.connect_over_cdp.assert_called_once_with(_PINNED_ENDPOINT, no_defaults=True, timeout=17000)
 	chrome.page.evaluate.assert_called_once_with("navigator.userAgent")
 	chrome.context.cookies.assert_called_once_with([_BOSS_URL, endpoints.USER_INFO_URL])
@@ -327,6 +351,36 @@ def test_known_rate_limit_is_reported_when_another_body_stays_in_flight(tmp_path
 	chrome.context.cookies.assert_not_called()
 
 
+def test_known_rate_limit_does_not_wait_full_timeout_for_other_bodies(tmp_path, chrome, monkeypatch):
+	"""已知限流时只给在途正文一个轮询周期，不再等满 --timeout。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(return_value=0)))
+
+	def read_body():
+		getcurrent().parent.switch()
+		return {"code": 0, "zpData": {}}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=200, payload=read_body, method="POST"))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond(status=429, payload={"code": -1})
+		elif chrome.page.wait_for_timeout.call_count > 3:
+			raise AssertionError("已知限流不应继续轮询等待")
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path, "--timeout", "60")
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "RATE_LIMITED"
+	assert chrome.page.wait_for_timeout.call_count == 2
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+
+
 def test_pending_benign_business_body_completes_before_the_import(tmp_path, chrome):
 	"""等待在途正文必须是有界的：正文正常返回后，导入照常成功。"""
 
@@ -354,17 +408,17 @@ def test_pending_benign_business_body_completes_before_the_import(tmp_path, chro
 	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "fake-wt2", "__zp_stoken__": "fake-stoken"}
 
 
-def test_local_io_error_from_risk_lock_is_not_masked_as_a_browser_failure(tmp_path, chrome, monkeypatch):
-	"""风险锁检查的本地 EACCES 不能被改写为 BROWSER_SESSION_NOT_FOUND。"""
+def test_local_io_error_inside_data_dir_is_not_masked_as_a_browser_failure(tmp_path, chrome, monkeypatch):
+	"""数据目录内的本地状态读取失败不能被改写为 BROWSER_SESSION_NOT_FOUND。"""
 	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
 	real_check = AuthManager._check_cdp_login_risk_lock
 	calls = []
-	lock_path = tmp_path / "cdp_risk_lock.json"
+	state_path = tmp_path / "config.json"
 
 	def check(self, cdp_url):
 		calls.append(cdp_url)
 		if len(calls) == 3:
-			raise PermissionError(13, "Permission denied", str(lock_path))
+			raise PermissionError(13, "Permission denied", str(state_path))
 		return real_check(self, cdp_url)
 
 	monkeypatch.setattr(AuthManager, "_check_cdp_login_risk_lock", check)
@@ -377,6 +431,19 @@ def test_local_io_error_from_risk_lock_is_not_masked_as_a_browser_failure(tmp_pa
 	assert "fake-wt2" not in result.output
 	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
 	chrome.page.evaluate.assert_not_called()
+	chrome.context.cookies.assert_not_called()
+
+
+def test_driver_missing_outside_data_dir_is_not_reported_as_local_io(tmp_path, chrome):
+	"""驱动缺失是浏览器安装问题，不能被误报成数据目录权限 / 磁盘故障。"""
+	chrome.driver.__enter__.side_effect = FileNotFoundError(
+		2, "No such file or directory", "/opt/patchright/driver/node",
+	)
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "CDP_UNAVAILABLE"
+	assert body["error"]["details"] == {"stage": "start_driver"}
+	assert "/opt/patchright" not in result.output
 	chrome.context.cookies.assert_not_called()
 
 

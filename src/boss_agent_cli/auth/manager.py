@@ -5,6 +5,7 @@ from boss_agent_cli.api.client import PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError, resolve_proxy
 from boss_agent_cli.api.request_budget import RequestBudgetExceeded
 from boss_agent_cli.api.zhipin_errors import is_platform_success_code, normalize_risk_code
+from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint, normalize_chrome_loopback_endpoint
 from boss_agent_cli.auth.browser import (
 	MAX_KEEP_OPEN_SECONDS,
 	ReusedSessionStaleError,
@@ -302,10 +303,19 @@ class AuthManager:
 		"""Import a verified session without falling back to a different browser or login flow."""
 		if self._platform != "zhipin":
 			raise ValueError("常用 Chrome 会话导入目前仅支持 BOSS 直聘")
+		# Python API 不经过 Click 的 IntRange / 回环校验：确定性输入错误必须在
+		# 碰浏览器之前拒绝，否则超大 timeout 会在 deadline 计算时抛 OverflowError
+		# 被兜成 INTERNAL_ERROR，非回环地址会被误报成驱动启动失败（PR #2276 复核）。
+		if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= MAX_LOGIN_TIMEOUT_SECONDS:
+			raise ValueError(f"timeout 必须是 1–{MAX_LOGIN_TIMEOUT_SECONDS} 之间的整数秒")
+		endpoint = normalize_chrome_loopback_endpoint(endpoint)
+		if not is_chrome_loopback_endpoint(endpoint):
+			raise ValueError("endpoint 必须是本机 Chrome 的浏览器 WebSocket 地址")
 		self._check_cdp_login_risk_lock(None)
 		try:
 			token = login_via_existing_chrome(
 				endpoint=endpoint, timeout=timeout, check_risk_lock=lambda: self._check_cdp_login_risk_lock(None),
+				data_dir=self._data_dir,
 			)
 		except PlatformRiskError as error:
 			if "risk_lock" not in error.details:
