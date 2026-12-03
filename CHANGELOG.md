@@ -7,6 +7,7 @@
 ### Added
 
 - `boss ai config` 新增 `opendesign-go` OpenAI 兼容 provider 预设（默认端点 `https://amr-link.open-design.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
+- 新增信封 `command` 迁移的双语维护者设计（`docs/maintainer/envelope-command-migration.md` / `.en.md`）：记录三种历史风格的现状差异、候选点号操作标识与映射表结构，并补离线契约测试锁住 MCP 参数错误、深层 CLI 失败与多 action 折叠的当前出口；3.x 运行时行为与 `schema_version` 不变（Issue #809）。
 
 ## [3.9.88] - 2026-12-02
 
