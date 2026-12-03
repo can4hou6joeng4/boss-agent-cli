@@ -88,6 +88,26 @@ def test_failure_commands_emit_single_json_error_envelope(
 	assert result.stderr == ""
 
 
+def test_chrome_login_from_non_tty_has_single_error_envelope(tmp_path: Path) -> None:
+	result = CliRunner().invoke(
+		cli,
+		[
+			"--data-dir", str(tmp_path), "login", "--existing-chrome",
+			"--chrome-cdp-url", "ws://127.0.0.1:9222/devtools/browser",
+		],
+		input="y\n",
+	)
+	assert result.exit_code == 1
+	payload = _parse_single_envelope(result)
+	assert payload["command"] == "login"
+	assert payload["ok"] is False
+	assert set(payload["error"]) == ERROR_KEYS | {"details"}
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert payload["error"]["details"] == {"reason": "interactive_terminal_required"}
+	assert payload["hints"]["next_actions"] == []
+	assert result.stderr == ""
+
+
 def _invoke_schema(tmp_path: Any, *extra_args: str) -> dict[str, Any]:
 	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), *extra_args, "--json", "schema"])
 	assert result.exit_code == 0, result.output

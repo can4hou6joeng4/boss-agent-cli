@@ -15,6 +15,19 @@ SCHEMA_DATA = {
 			"description": "按当前平台登录（zhipin）；两种兼容运行模式共享相同能力，平台风控仍会停止当前流程。",
 			"args": [],
 			"options": {
+				"--existing-chrome": {
+					"type": "bool",
+					"default": False,
+					"description": "在交互终端确认后导入一个已打开的 BOSS 标签页；须显式提供 --chrome-cdp-url，"
+					"不能与 --cdp / --force / --cookie-source / --curl-file / 非零 --keep-open-on-risk 混用；"
+					"--json 或非 TTY 调用返回 INVALID_PARAM；本地风险锁始终生效，--ignore-risk-lock 不会跳过导入前的锁检查",
+				},
+				"--chrome-cdp-url": {
+					"type": "string",
+					"default": None,
+					"description": "仅用于 --existing-chrome，由用户显式指定本机 Chrome 的浏览器 WebSocket 地址；"
+					"只接受回环地址（127.0.0.1、[::1]，字面量 localhost 会归一为 127.0.0.1）",
+				},
 				"--curl-file": {
 					"type": "string",
 					"default": None,
@@ -25,7 +38,7 @@ SCHEMA_DATA = {
 					"default": 120,
 					"minimum": 1,
 					"maximum": 3600,
-					"description": "登录超时时间（1-3600 秒）",
+					"description": "登录或 Chrome 连接与会话验证超时（1-3600 秒）",
 				},
 				"--keep-open-on-risk": {
 					"type": "int",

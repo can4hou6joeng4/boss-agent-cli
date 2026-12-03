@@ -43,6 +43,18 @@ boss doctor --live-probe
 
 ## 登录问题
 
+### 从常用 Chrome 导入登录态
+
+Windows 上 Chrome 的 Cookie 磁盘加密可能导致提取失败。Chrome 144 起，已经在常用 Chrome 登录的用户，可以走[浏览器授权连接](getting-started.md#复用常用-chrome-的登录态)。
+
+- `CONFIRMATION_REQUIRED` 表示终端未取得本人确认。需要导入时，请使用交互终端并亲自确认。
+- `INVALID_PARAM` 且 `details.reason=interactive_terminal_required` 表示调用使用了 `--json` 或缺少 TTY。请在交互终端直接运行并亲自确认。
+- `CDP_UNAVAILABLE` 表示连接未建立。检查 Chrome 的调试开关和显式提供的本机 WebSocket 地址。若 Chrome 显示本次连接的授权弹窗，选择「允许」。
+- BROWSER_SESSION_NOT_FOUND：保留一个已打开的 BOSS 直聘官网标签页，方便 CLI 确定导入目标。
+- AUTH_REQUIRED 或 LOGIN_CREDENTIAL_EXTRACTION_FAILED：在原标签页核对登录和职位列表的加载情况。CLI 会在拿到完整凭据前保留原有本地会话。其中 `details.reason=risk_check_incomplete` 表示业务响应的正文读取失败或在超时前没有读完，风险判定未完成，本次不导入、也不自动重试。
+- ACCOUNT_RISK：保持原标签页打开，按官网提示完成验证。锁未解除时先暂停 CLI 在线操作。
+- LOCAL_IO_ERROR：本地状态检查或登录态保存发生文件错误（包括配置文件链接到目录外的情形）。确认相关文件可读写后重新执行；不要删除风险锁来绕过。风险锁文件本身无法读取时按锁定状态 fail-closed 报 `ENVIRONMENT_RISK_LOCKED`，需先核对官网账号状态。
+
 ### Cookie 提取失败
 
 ```bash

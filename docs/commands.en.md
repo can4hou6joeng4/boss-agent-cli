@@ -87,6 +87,12 @@ By default `boss login` first extracts BOSS Cookies from local browsers, trying 
 
 When a platform risk-control or security page is hit, the browser window that `boss login` started is closed immediately. `--keep-open-on-risk <seconds>` (0–600, default 0) keeps that window open for the given period so you can read the platform's message. It only holds the window: no further navigation, retries, or lock clearing. It takes effect only on an interactive terminal; non-interactive runs do not wait. CDP reuses your own browser window and is unaffected.
 
+### Import a session from Chrome
+
+Enable remote debugging in your own Chrome and leave one signed-in BOSS Zhipin tab open. Run `boss login --existing-chrome --chrome-cdp-url "<local WebSocket address>"` with the address you chose and confirm in the terminal. If Chrome displays a debugging prompt, approve the connection in the browser.
+
+This entry point requires an interactive CLI. Running it with `--json` or without a TTY returns `INVALID_PARAM` before connecting. The command stops on a platform risk signal and leaves your original Chrome window and tab open. The `--keep-open-on-risk` option applies only to QR login windows opened by the CLI. See the [Chrome import steps](getting-started.en.md#reuse-the-session-in-your-everyday-chrome).
+
 ### Import a browser cURL session
 
 If browser Cookie extraction is unavailable, use **Copy as cURL (bash)** on your own authenticated `https://www.zhipin.com` request and save the raw text in a private file:

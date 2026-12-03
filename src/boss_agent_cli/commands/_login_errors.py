@@ -7,6 +7,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
+from boss_agent_cli.auth.browser import ChromeSessionImportError
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
 	error_contract_for_code,
@@ -60,6 +61,22 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 				"operator_actions": operator_actions,
 			},
 		}
+
+	if isinstance(exc, ChromeSessionImportError):
+		action = {
+			"INVALID_PARAM": "选择 BOSS 直聘，并在 --chrome-cdp-url 中指定本机 Chrome 的浏览器 WebSocket 地址",
+			"CONFIRMATION_REQUIRED": "如需导入，请在交互终端重新运行命令并亲自确认",
+			"CDP_UNAVAILABLE": "核对 Chrome 的调试设置及显式指定的地址；如出现 Chrome 授权弹窗，请选择「允许」",
+			"BROWSER_SESSION_NOT_FOUND": "在原 Chrome 保留一个已登录的 BOSS 直聘官网标签页",
+			"AUTH_REQUIRED": "核对原 BOSS 标签页的登录状态，重新导入时按终端提示刷新该标签页",
+			"LOGIN_CREDENTIAL_EXTRACTION_FAILED": "在原标签页打开 BOSS 职位列表并等待页面加载完成，再重新导入",
+		}[exc.code]
+		if exc.code == "INVALID_PARAM" and exc.details == {"reason": "interactive_terminal_required"}:
+			action = "请在交互终端直接运行命令并亲自确认 Chrome 连接；如使用了 --json，请去掉后再运行"
+		result = payload(exc.code, raw_message, [], [action], recovery=action)
+		if exc.details is not None:
+			result["details"] = exc.details
+		return result
 
 	if isinstance(exc, PlatformRiskError):
 		# 复用登录态的只读探测命中风控：与其他命令共用同一份终止契约，不建议重试登录。

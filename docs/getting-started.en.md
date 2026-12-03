@@ -41,6 +41,17 @@ boss --json wizard --input-json '{"role":"candidate","platform":"zhipin","goal":
 boss --json wizard --status <run_id>
 ```
 
+### Reuse the session in your everyday Chrome
+
+If you are signed in to BOSS Zhipin in your regular Chrome browser, you can import that session from an interactive terminal. Running the import with `--json` or without a TTY returns `INVALID_PARAM` before connecting.
+
+1. In your own Chrome (144 or later), open `chrome://inspect/#remote-debugging` and enable remote debugging. Keep one signed-in BOSS Zhipin job list tab open.
+2. Run `boss login --existing-chrome --chrome-cdp-url "<WebSocket address>"` with that browser's local WebSocket address. Use `ws://127.0.0.1:<port>/devtools/browser`, optionally with a browser ID after the path, the IPv6 loopback address `[::1]`, or the literal `localhost` (normalized to `127.0.0.1`). You can look up the port and path in `DevToolsActivePort` in that browser's user data directory. The CLI requires an explicit loopback address and stops if the handshake redirects. From the repository, use the `uv run --locked boss` entry point.
+3. Confirm the connection in the terminal. If Chrome shows a debugging connection prompt, select **Allow** for this connection. When the terminal asks, refresh the original BOSS tab or open your own résumé in that tab.
+4. Run `boss status` to check the saved session. The CLI waits for the tab's own authentication response and encrypts the verified credentials locally.
+
+The import stops on a platform risk signal and leaves your original Chrome window and tab open. The `--keep-open-on-risk` option applies only to QR login windows opened by the CLI. See [login troubleshooting](troubleshooting.en.md#login-issues).
+
 ## 3. First platform command
 
 After login, verify the platform path with search and detail before continuing to application, messaging, or recruiter workflows.
