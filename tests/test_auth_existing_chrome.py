@@ -233,6 +233,153 @@ def test_pending_403_body_cannot_be_outrun_by_auth_success(tmp_path, chrome, mon
 	chrome.context.cookies.assert_not_called()
 
 
+@pytest.mark.parametrize(("payload", "code"), [
+	({"code": endpoints.CODE_ACCOUNT_RESTRICTED}, "ACCOUNT_RISK"),
+	({"code": endpoints.CODE_RATE_LIMITED}, "RATE_LIMITED"),
+])
+def test_pending_http200_business_body_cannot_be_outrun_by_auth_success(tmp_path, chrome, payload, code):
+	"""HTTP 200 的风险 / 限流正文仍在途时，认证成功不能提前提交会话。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def read_body():
+		# 与 403 用例同一模型：表头事件已返回，正文读取仍可让出控制权。
+		getcurrent().parent.switch()
+		return payload
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=200, payload=read_body, method="POST"))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond()
+		elif not pending.dead:
+			pending.switch()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path)
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == code
+	if code == "ACCOUNT_RISK":
+		assert body["error"]["details"]["platform_code"] == endpoints.CODE_ACCOUNT_RESTRICTED
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+def test_unfinished_business_body_keeps_the_existing_session_on_timeout(tmp_path, chrome, monkeypatch):
+	"""正文在超时前没有读完：不提交、不降级、不给自动重试命令，保留旧登录态。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 0, 2])))
+
+	def read_body():
+		getcurrent().parent.switch()
+		return {"code": endpoints.CODE_ACCOUNT_RISK}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=200, payload=read_body, method="POST"))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path, "--timeout", "1")
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "AUTH_REQUIRED"
+	assert body["error"]["details"] == {"reason": "risk_check_incomplete"}
+	assert body["hints"]["next_actions"] == []
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+def test_known_rate_limit_is_reported_when_another_body_stays_in_flight(tmp_path, chrome, monkeypatch):
+	"""已经确认限流时，剩余在途正文不能让信封改报「风险判定未完成」。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	monkeypatch.setattr(auth_browser, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 0, 2])))
+
+	def read_body():
+		getcurrent().parent.switch()
+		return {"code": 0, "zpData": {}}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=200, payload=read_body, method="POST"))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond(status=429, payload={"code": -1})
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path, "--timeout", "1")
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "RATE_LIMITED"
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
+def test_pending_benign_business_body_completes_before_the_import(tmp_path, chrome):
+	"""等待在途正文必须是有界的：正文正常返回后，导入照常成功。"""
+
+	def read_body():
+		getcurrent().parent.switch()
+		return {"code": 0, "zpData": {"name": "fixture"}}
+
+	pending = greenlet(lambda: chrome.respond(url=endpoints.SEARCH_URL, status=200, payload=read_body, method="POST"))
+
+	def observe(_):
+		if chrome.page.wait_for_timeout.call_count == 1:
+			pending.switch()
+			chrome.respond()
+		elif not pending.dead:
+			pending.switch()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	try:
+		result, body = run_login(tmp_path)
+	finally:
+		if not pending.dead:
+			pending.switch()
+	assert result.exit_code == 0, result.output
+	assert body["ok"]
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "fake-wt2", "__zp_stoken__": "fake-stoken"}
+
+
+def test_local_io_error_from_risk_lock_is_not_masked_as_a_browser_failure(tmp_path, chrome, monkeypatch):
+	"""风险锁检查的本地 EACCES 不能被改写为 BROWSER_SESSION_NOT_FOUND。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+	real_check = AuthManager._check_cdp_login_risk_lock
+	calls = []
+	lock_path = tmp_path / "cdp_risk_lock.json"
+
+	def check(self, cdp_url):
+		calls.append(cdp_url)
+		if len(calls) == 3:
+			raise PermissionError(13, "Permission denied", str(lock_path))
+		return real_check(self, cdp_url)
+
+	monkeypatch.setattr(AuthManager, "_check_cdp_login_risk_lock", check)
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "LOCAL_IO_ERROR"
+	assert body["error"]["recoverable"] is False
+	assert body["error"].get("details") is None
+	assert _ENDPOINT not in result.output and _PINNED_ENDPOINT not in result.output
+	assert "fake-wt2" not in result.output
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.page.evaluate.assert_not_called()
+	chrome.context.cookies.assert_not_called()
+
+
 def test_only_main_frame_business_responses_affect_import(tmp_path, chrome):
 	def observe(_):
 		chrome.respond(url=endpoints.SEARCH_URL, status=429, main_frame=False)

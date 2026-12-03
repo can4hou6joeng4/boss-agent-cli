@@ -23,6 +23,7 @@ from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
+from boss_agent_cli.output import is_local_io_error
 
 LOGIN_PAGE_URL = "https://www.zhipin.com/web/user/"
 HOME_URL = "https://www.zhipin.com/"
@@ -375,6 +376,11 @@ def _read_existing_chrome_session(
 	auth_paths = {urlsplit(url).path for url in (endpoints.USER_INFO_URL, endpoints.RESUME_BASEINFO_URL)}
 	response_risk: PlatformRiskError | None = None
 	pending_forbidden: dict[Response, AccountRiskError] = {}
+	# 需要读取正文才能判定风险 / 限流 / 账号验证的业务响应。正文读取可能晚于
+	# 表头事件返回（见 check_page）：只跟踪 403 会让另一条认证成功响应把
+	# verified 置真后提前提交，而仍在途的 HTTP 200 正文带着风险码 32 /
+	# 限流码 9 被丢弃（PR #2276 复核）。
+	pending_inspection: set[Response] = set()
 	verified = False
 	limited = False
 	last_status: dict[str, int | str] = {}
@@ -407,6 +413,9 @@ def _read_existing_chrome_session(
 				last_status = {"http_status": status}
 			content_type = response.headers.get("content-type", "").lower()
 			data: Any = None
+			# 只有会读取正文的响应才需要等待；正文读完（或读取失败）后移出。
+			if is_auth or status == 403 or "html" in content_type or "json" in content_type:
+				pending_inspection.add(response)
 			# A refresh can interrupt body reads. A 403 still requires a stop if its body is unreadable.
 			with suppress(PlaywrightError, ValueError):
 				if "html" in content_type:
@@ -436,14 +445,25 @@ def _read_existing_chrome_session(
 				error.details["login_diagnostic"] = login_diagnostic(page, stage="probe_session", response=response)
 				response_risk = error
 		finally:
+			pending_inspection.discard(response)
 			pending_forbidden.pop(response, None)
 
 	def check_page() -> str:
 		# Body reads in Playwright event handlers can outlive the wait that delivered the headers.
-		while response_risk is None and pending_forbidden:
+		while response_risk is None and (pending_forbidden or pending_inspection):
 			remaining_ms = (deadline - time.monotonic()) * 1000
 			if remaining_ms <= 0:
-				raise next(iter(pending_forbidden.values()))
+				if pending_forbidden:
+					raise next(iter(pending_forbidden.values()))
+				# 已知限流时优先按限流收口：判定虽未完成，但结论已经足以阻止导入。
+				if limited:
+					raise PlatformRateLimitError()
+				# 正文在超时前没有读完：无法确认这条业务响应是否带风险 / 限流码。
+				# 不提交会话、保留旧登录态；不提供自动重试或降级指引。
+				raise ChromeSessionImportError(
+					"AUTH_REQUIRED", "等待期间未能完成对 BOSS 业务响应的风险判定，未导入登录态",
+					details={"reason": "risk_check_incomplete"},
+				)
 			page.wait_for_timeout(min(250, remaining_ms))
 		if response_risk is not None:
 			raise response_risk
@@ -536,6 +556,12 @@ def login_via_existing_chrome(
 				raise ChromeSessionImportError("BROWSER_SESSION_NOT_FOUND", "Chrome 调试连接已断开")
 			stage = "detach"
 	except (PlaywrightError, OSError) as error:
+		# 风险锁 / 数据目录的本地读写失败不是浏览器连接问题：原样上抛，由
+		# commands/_login_errors.py 归类为 LOCAL_IO_ERROR。改写成
+		# BROWSER_SESSION_NOT_FOUND / CDP_UNAVAILABLE 会把确定性的本地 IO 失败
+		# 报成可重试的连接故障（PR #2276 复核）。
+		if is_local_io_error(error):
+			raise
 		if stage == "connect":
 			if bridge is not None and bridge.redirect_blocked:
 				raise ChromeSessionImportError(

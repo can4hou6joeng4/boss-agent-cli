@@ -51,8 +51,9 @@ Windows 上 Chrome 的 Cookie 磁盘加密可能导致提取失败。Chrome 144 
 - `INVALID_PARAM` 且 `details.reason=interactive_terminal_required` 表示调用使用了 `--json` 或缺少 TTY。请在交互终端直接运行并亲自确认。
 - `CDP_UNAVAILABLE` 表示连接未建立。检查 Chrome 的调试开关和显式提供的本机 WebSocket 地址。若 Chrome 显示本次连接的授权弹窗，选择「允许」。
 - BROWSER_SESSION_NOT_FOUND：保留一个已打开的 BOSS 直聘官网标签页，方便 CLI 确定导入目标。
-- AUTH_REQUIRED 或 LOGIN_CREDENTIAL_EXTRACTION_FAILED：在原标签页核对登录和职位列表的加载情况。CLI 会在拿到完整凭据前保留原有本地会话。
+- AUTH_REQUIRED 或 LOGIN_CREDENTIAL_EXTRACTION_FAILED：在原标签页核对登录和职位列表的加载情况。CLI 会在拿到完整凭据前保留原有本地会话。其中 `details.reason=risk_check_incomplete` 表示业务响应的正文在超时前没有读完，风险判定未完成，本次不导入、也不自动重试。
 - ACCOUNT_RISK：保持原标签页打开，按官网提示完成验证。锁未解除时先暂停 CLI 在线操作。
+- LOCAL_IO_ERROR：风险锁或数据目录读写失败，本次未导入。确认数据目录可读写后重新执行；不要删除风险锁来绕过。
 
 ### Cookie 提取失败
 
