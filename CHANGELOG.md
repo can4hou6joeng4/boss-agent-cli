@@ -8,6 +8,7 @@
 
 - `boss ai config` 新增 `opendesign-go` OpenAI 兼容 provider 预设（默认端点 `https://amr-link.open-design.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
 - `boss login --existing-chrome` 支持在交互终端明确确认后，连接用户指定的本机 Chrome 并导入已验证的 BOSS 直聘登录态。连接失败或遇到风险信号时停止。本地风险锁始终生效，`--ignore-risk-lock` 不会跳过导入前的锁检查；地址接受回环形式 `127.0.0.1`、`[::1]` 与 Chrome 输出的字面量 `localhost`（归一为 `127.0.0.1`），Python API 入口同样校验地址与超时范围。
+- 新增信封 `command` 迁移的双语维护者设计（`docs/maintainer/envelope-command-migration.md` / `.en.md`）：记录三种历史风格的现状差异、候选点号操作标识与映射表结构，并补离线契约测试锁住 MCP 参数错误、深层 CLI 失败与多 action 折叠的当前出口；3.x 运行时行为与 `schema_version` 不变（Issue #809）。
 
 ### Fixed
 

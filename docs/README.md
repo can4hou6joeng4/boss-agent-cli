@@ -45,6 +45,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 - [标签规范](maintainer/labels.md)
 - [README badge 政策](maintainer/readme-badge-policy.md)
 - [冒烟测试](maintainer/smoke-testing.md)
+- [信封 command 迁移设计](maintainer/envelope-command-migration.md)
 
 ## 研究记录
 

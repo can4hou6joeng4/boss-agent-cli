@@ -45,6 +45,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 - [Label conventions](maintainer/labels.md)
 - [README badge policy](maintainer/readme-badge-policy.md)
 - [Smoke testing](maintainer/smoke-testing.md)
+- [Envelope command migration design](maintainer/envelope-command-migration.en.md)
 
 ## Research notes
 
