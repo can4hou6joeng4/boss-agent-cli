@@ -38,6 +38,7 @@ PROVIDER_BASE_URLS: dict[str, str | None] = {
 	"zhipu": "https://open.bigmodel.cn/api/paas/v4",
 	"siliconflow": "https://api.siliconflow.cn/v1",
 	"opendesign-go": "https://amr-link.open-design.ai/v1",
+	"worldrouter": "https://inference-api.worldrouter.ai/v1",
 	"ollama": "http://localhost:11434/v1",
 	"vllm": "http://localhost:8000/v1",
 	"custom": None,

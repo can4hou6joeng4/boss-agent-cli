@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `boss ai config` 新增 `worldrouter` OpenAI 兼容 provider 预设（默认端点 `https://inference-api.worldrouter.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
+
 ## [3.9.89] - 2026-12-04
 
 ### Added

@@ -1206,7 +1206,7 @@ SCHEMA_DATA = {
 					"--provider": {
 						"type": "string",
 						"default": None,
-						"description": "AI 提供商（openai/deepseek/moonshot/openrouter/qwen/zhipu/siliconflow/opendesign-go/ollama/vllm/custom）",
+						"description": "AI 提供商（openai/deepseek/moonshot/openrouter/qwen/zhipu/siliconflow/opendesign-go/worldrouter/ollama/vllm/custom）",
 					},
 					"--model": {"type": "string", "default": None, "description": "模型名称（如 gpt-4o / deepseek-chat）"},
 					"--api-key": {"type": "string", "default": None, "description": "API 密钥（将加密存储；空值会被拒绝，清除密钥请用 --clear-api-key）"},

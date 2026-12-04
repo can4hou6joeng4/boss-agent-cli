@@ -16,6 +16,7 @@ _EXPECTED_PROVIDERS = frozenset({
 	"zhipu",
 	"siliconflow",
 	"opendesign-go",
+	"worldrouter",
 	"ollama",
 	"vllm",
 	"custom",
@@ -176,6 +177,13 @@ def test_base_url_opendesign_go(tmp_path, monkeypatch):
 	store = _make_store(tmp_path, monkeypatch)
 	store.save_config(ai_provider="opendesign-go")
 	assert store.get_base_url() == "https://amr-link.open-design.ai/v1"
+
+
+def test_base_url_worldrouter(tmp_path, monkeypatch):
+	"""WorldRouter OpenAI 兼容入口。"""
+	store = _make_store(tmp_path, monkeypatch)
+	store.save_config(ai_provider="worldrouter")
+	assert store.get_base_url() == "https://inference-api.worldrouter.ai/v1"
 
 
 def test_base_url_ollama(tmp_path, monkeypatch):
