@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.89] - 2026-12-04
+
 ### Added
 
 - `boss ai config` 新增 `opendesign-go` OpenAI 兼容 provider 预设（默认端点 `https://amr-link.open-design.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
