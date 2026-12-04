@@ -14,6 +14,7 @@ The `boss ai` command group speaks an OpenAI-compatible protocol. This guide sum
 | `zhipu` | `https://open.bigmodel.cn/api/paas/v4` | GLM-4.6 and GLM-Z1 |
 | `siliconflow` | `https://api.siliconflow.cn/v1` | SiliconFlow aggregated inference |
 | `opendesign-go` | `https://amr-link.open-design.ai/v1` | OpenAI-compatible aggregated endpoint (e.g. `deepseek-v4.1-flash`; authoritative model list comes from `/v1/models`) |
+| `worldrouter` | `https://inference-api.worldrouter.ai/v1` | OpenAI-compatible multi-model gateway (Claude, GPT, DeepSeek, GLM, e.g. `claude-sonnet-4-6:value-lite`; authoritative model list comes from `/v1/models`) |
 | `custom` | set manually with `--base-url` | LiteLLM, OneAPI, self-hosted proxies, and other compatible gateways |
 
 ## Claude 4.7 / GPT-5 configuration examples
@@ -80,6 +81,17 @@ boss ai config \
   --provider opendesign-go \
   --model deepseek-v4.1-flash \
   --api-key <OPENDESIGN_GO_KEY>
+```
+
+### WorldRouter
+
+[WorldRouter](https://router.worldclaw.ai) exposes an OpenAI-compatible API (create an API key in the console). The authoritative model list is whatever the server returns from `/v1/models`. The `:value-lite` suffix selects one of WorldRouter's pricing routes for the same model:
+
+```bash
+boss ai config \
+  --provider worldrouter \
+  --model claude-sonnet-4-6:value-lite \
+  --api-key <WORLDROUTER_KEY>
 ```
 
 ### Self-hosted proxy via LiteLLM / OneAPI
