@@ -593,6 +593,7 @@ def test_login_via_cdp_reuse_stalled_page_is_not_evaluated(mock_sleep, mock_prob
 	existing_page.wait_for_load_state.assert_called_once_with("domcontentloaded", timeout=_NAV_TIMEOUT_MS)
 	mock_extract.assert_not_called()
 	existing_page.evaluate.assert_not_called()  # 页面卡住：UA 也不采；缺 stoken 不再保存部分会话
+	existing_page.close.assert_not_called()
 
 
 # ── login --force：不复用既有登录态（Issue #424） ─────────────────
@@ -725,13 +726,14 @@ def test_probe_reused_session_skips_non_zhipin_and_evaluate_failure():
 	assert _probe_reused_session(page, platform="zhipin") == "unverified"
 
 
+@pytest.mark.parametrize("jar_stoken", [None, "stale-stoken"])
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
-def test_login_via_cdp_reuse_stale_session_raises_and_does_not_return_credentials(mock_sleep, mock_probe_cdp, capsys):
+def test_login_via_cdp_reuse_stale_session_raises_and_does_not_return_credentials(mock_sleep, mock_probe_cdp, capsys, jar_stoken):
 	"""复用命中但探测返回未登录：抛 ReusedSessionStaleError，不返回死凭证，页签清理照常。"""
 	from boss_agent_cli.auth.browser import ReusedSessionStaleError
 
-	logged_ctx, existing_page = _make_reuse_page_context(jar_stoken="stale-stoken")
+	logged_ctx, existing_page = _make_reuse_page_context(jar_stoken=jar_stoken)
 	existing_page.evaluate.side_effect = _evaluate_router({"code": 37, "message": "stoken 已过期"})
 	mock_browser = MagicMock()
 	mock_browser.contexts = [logged_ctx]

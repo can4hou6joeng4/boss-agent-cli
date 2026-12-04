@@ -1,6 +1,7 @@
 """普通 CDP 登录的晚到 Cookie 回归；所有页面、请求和凭据均为合成数据。"""
 
 import json
+import shlex
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -152,8 +153,9 @@ def test_cli_missing_stoken_keeps_recovery_context(cdp_session, monkeypatch, tmp
 	scan = MagicMock(side_effect=AssertionError("unexpected QR fallback"))
 	monkeypatch.setattr("boss_agent_cli.auth.manager.login_via_browser", scan)
 	_emit_identity_on_wait(cdp_session.page)
+	data_dir = tmp_path / "recruiter state"
 	args = [
-		"--json", "--data-dir", str(tmp_path), "--role", "recruiter",
+		"--json", "--data-dir", str(data_dir), "--role", "recruiter",
 		"--cdp-url", "http://127.0.0.1:9223", "login", "--timeout", "1",
 	]
 	result = CliRunner().invoke(cli, [*args, *(["--cdp"] if force_cdp else [])])
@@ -162,13 +164,21 @@ def test_cli_missing_stoken_keeps_recovery_context(cdp_session, monkeypatch, tmp
 	assert set(body) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
 	assert body["error"]["code"] == "LOGIN_CREDENTIAL_EXTRACTION_FAILED"
 	assert body["error"]["details"]["reason"] == "missing_stoken"
-	assert "--data-dir" in body["error"]["recovery_action"]
-	assert str(tmp_path) in body["error"]["recovery_action"]
-	assert "--role recruiter" in body["error"]["recovery_action"]
-	assert "--cdp-url http://127.0.0.1:9223" in body["error"]["recovery_action"]
-	assert "login --cdp" in body["error"]["recovery_action"]
+	recovery = body["error"]["recovery_action"]
+	argv = shlex.split(recovery.rsplit("再执行 ", 1)[1])
+	assert argv[0] == "boss"
+	assert argv[-2:] == ["login", "--cdp"]
+	for option, value in (
+		("--data-dir", str(data_dir.resolve())), ("--role", "recruiter"),
+		("--cdp-url", "http://127.0.0.1:9223"),
+	):
+		position = argv.index(option)
+		assert argv[position + 1] == value
+		assert position < argv.index("login")
+	assert "--cookie-source" not in recovery
+	assert "去掉 --cdp" not in recovery
 	assert body["hints"]["next_actions"] == []
-	assert AuthManager(tmp_path)._store.load() is None
+	assert AuthManager(data_dir)._store.load() is None
 	scan.assert_not_called()
 
 
@@ -279,6 +289,45 @@ def test_security_page_during_final_cookie_read_stops_login(cdp_session, has_sto
 	session.context.cookies.side_effect = cookies
 	with pytest.raises(AccountRiskError):
 		browser_auth.login_via_cdp(timeout=1)
+
+
+@pytest.mark.parametrize("force_cdp", [True, False], ids=["explicit-cdp", "auto-cdp"])
+def test_final_cookie_read_risk_is_latched_without_persisting_or_fallback(cdp_session, monkeypatch, tmp_path, force_cdp):
+	from boss_agent_cli.api import cdp_risk_lock
+	from boss_agent_cli.api.client import AccountRiskError
+	from boss_agent_cli.auth.manager import AuthManager
+
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "synthetic-machine")
+	monkeypatch.setattr("boss_agent_cli.auth.manager.extract_cookies", lambda *a, **k: None)
+	monkeypatch.setattr("boss_agent_cli.auth.manager.probe_cdp", lambda *a: "ws://localhost/synthetic")
+	scan = MagicMock(side_effect=AssertionError("unexpected QR fallback"))
+	monkeypatch.setattr("boss_agent_cli.auth.manager.login_via_browser", scan)
+	session = cdp_session
+	_emit_identity_on_wait(session.page)
+	original = session.context.cookies.side_effect
+	reads = 0
+
+	def cookies():
+		nonlocal reads
+		reads += 1
+		if reads == 3:
+			session.page.url = "https://www.zhipin.com/web/passport/zp/security.html"
+		return original()
+
+	session.context.cookies.side_effect = cookies
+	manager = AuthManager(tmp_path)
+	manager._store.save({"cookies": {"wt2": "synthetic-old-account"}, "stoken": "synthetic-old-stoken"})
+	old_token = manager.get_token()
+	credential_path = tmp_path / "auth" / "session.enc"
+	old_bytes = credential_path.read_bytes()
+	with pytest.raises(AccountRiskError) as caught:
+		manager.login(timeout=1, force_cdp=force_cdp, cdp_url="http://127.0.0.1:9223")
+	assert caught.value.details["risk_lock"]["persisted"] is True
+	assert cdp_risk_lock.read_lock(tmp_path).reason == "ACCOUNT_RISK"
+	assert manager.get_token() is old_token
+	assert credential_path.read_bytes() == old_bytes
+	scan.assert_not_called()
+	session.context.clear_cookies.assert_not_called()
 
 
 def test_late_security_page_takes_priority_over_missing_stoken(cdp_session):
