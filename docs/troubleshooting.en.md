@@ -62,6 +62,14 @@ Chrome's on-disk Cookie encryption on Windows can prevent extraction. Starting w
 boss logout && boss login
 ```
 
+### `__zp_stoken__` is still missing after CDP login
+
+A `wt2` cookie alone proves only that the primary cookie was extracted; `auth_state: partial` in `status` means the stored session still lacks `stoken`. Ordinary CDP login (explicit `login --cdp` or automatically selected CDP) rereads cookies after the existing page-identity capture, including tokens generated during its wait or temporary home-page startup. A valid final `__zp_stoken__` cookie takes precedence; only when that is unavailable can a value extracted from the ready page during this call be used, and only if `wt2` is unchanged. Neither the `zp_token` header nor the `bst` cookie is used as a substitute for `stoken`.
+
+If no usable `stoken` is available at the end, login returns `LOGIN_CREDENTIAL_EXTRACTION_FAILED`, reports no login success, preserves any previous session, and does not fall back to QR scanning. Manually check the official BOSS page in the original Chrome window; after confirming it is normal, follow the error's recovery command with the original `--data-dir`, `--role`, and `--cdp-url`. Keep the old credentials and avoid repeated attempts. Stop automation if the page shows security verification, access restrictions, or an account warning.
+
+This fixes extraction timing omissions reproduced offline; it does not establish that every recruiter recommendation page generates this cookie. Windows or live pages that never expose `__zp_stoken__` still need separate verification. The presence of `zp_token` / `bst` alone does not establish equivalence with `stoken`.
+
 ### BOSS detects automation (code 36 / `ACCOUNT_RISK`)
 
 Stop the current workflow and retain its run ID or checkpoint. Resolve the login or security-page state before an explicit resume; do not retry through multiple transports.
@@ -263,11 +271,12 @@ the reused context is the first one holding a login session. If the fingerprint 
 account you want, close the extra windows or keep only the target account logged in, then retry.
 
 After a reuse hit, the CLI runs **one** read-only probe (the user-info endpoint) from the same
-page with the browser's own session, never reading stored credentials: a pass is persisted and
-reported as "verified"; a session that has expired server-side is not persisted and the CLI falls
-through to the forced re-login path below; a probe that hits `ACCOUNT_RISK` / `ENVIRONMENT_RISK`
-stops immediately with no retry and no channel switch. If the page is not ready or the probe
-itself fails (network / timeout), reuse continues as "unverified" with a stderr hint.
+page with the browser's own session, never reading stored credentials: a pass is reported as
+"verified", but persistence still requires complete `wt2` + `stoken` credentials; a session that
+has expired server-side is not persisted and the CLI falls through to the forced re-login path
+below; a probe that hits `ACCOUNT_RISK` / `ENVIRONMENT_RISK` stops immediately with no retry and
+no channel switch. If the page is not ready or the probe itself fails (network / timeout),
+credential checks continue as "unverified" with a stderr hint; a missing final `stoken` still prevents saving.
 
 To skip reuse (switching accounts, or when commands still return `AUTH_REQUIRED` after an
 unverified reuse), run `boss login --cdp --force`. It scans and reuses nothing, clears the target
