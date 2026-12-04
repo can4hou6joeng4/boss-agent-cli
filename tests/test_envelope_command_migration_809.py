@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from click.testing import CliRunner
@@ -129,6 +130,60 @@ def test_mcp_action_tools_collapse_multiple_operations_to_one_command(tool_name,
 	本测试锁住折叠现状，不代表这些 action 已经可区分。
 	"""
 	assert {_compliance_command_for_tool(tool_name, {"action": action}) for action in actions} == {expected}
+
+
+@pytest.mark.parametrize(
+	("args", "command", "code", "recoverable"),
+	[
+		pytest.param(
+			("ai", "analyze-jd", " ", "--resume", "synthetic"),
+			"ai", "INVALID_PARAM", False, id="ai-shared-validation",
+		),
+		pytest.param(("hr", "jobs", "list", "--page"), "hr", "INVALID_PARAM", False, id="deep-missing-option-value"),
+		pytest.param((), "wizard", "WIZARD_INPUT_REQUIRED", True, id="implicit-wizard-without-input"),
+		pytest.param(
+			("wizard", "--status", "synthetic-run", "--stop", "synthetic-run"),
+			"wizard", "INVALID_PARAM", False, id="conflicting-wizard-selectors",
+		),
+	],
+)
+def test_unresolved_and_shared_error_paths_keep_legacy_namespace(tmp_path, monkeypatch, args, command, code, recoverable):
+	"""共享校验、无 ctx 用法错误和隐式入口仍可能只报组名，不是完整操作标识。"""
+	def unexpected_ai_service(*args, **kwargs):
+		pytest.fail("参数错误应在创建 AI 服务之前返回")
+
+	def unexpected_model_call(*args, **kwargs):
+		pytest.fail("空白文本校验不得进入模型调用")
+
+	if command == "ai":
+		# 该 callback 先取服务再校验文本；只模拟服务，实际共享校验仍执行。
+		create_ai_service = Mock(return_value=object())
+	else:
+		create_ai_service = Mock(side_effect=unexpected_ai_service)
+	call_ai = Mock(side_effect=unexpected_model_call)
+	monkeypatch.setattr("boss_agent_cli.commands.ai_cmd._create_ai_service", create_ai_service)
+	monkeypatch.setattr("boss_agent_cli.commands.ai_cmd._call_ai", call_ai)
+	result = _invoke(tmp_path, *args)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.stdout)
+	assert set(payload) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+	assert payload["ok"] is False
+	assert payload["schema_version"] == "1.0"
+	assert payload["command"] == command
+	assert payload["error"]["code"] == code
+	assert payload["error"]["recoverable"] is recoverable
+	assert payload["error"]["recovery_action"]
+	if command == "ai":
+		assert payload["error"]["message"] == "职位描述不能为空或只包含空白字符"
+		create_ai_service.assert_called_once()
+	else:
+		create_ai_service.assert_not_called()
+	call_ai.assert_not_called()
+	details = payload["error"].get("details") or {}
+	assert "outcome_unknown" not in details
+	assert "replay_safe" not in details
+	assert result.stderr == ""
 
 
 def test_mcp_tools_can_share_one_compliance_command():
