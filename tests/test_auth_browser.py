@@ -6,6 +6,7 @@ from boss_agent_cli.api.browser_urls import is_zhipin_url
 from boss_agent_cli.auth.browser import (
 	HOME_URL,
 	LOGIN_PAGE_URL,
+	IncompleteCDPSessionError,
 	_NAV_TIMEOUT_MS,
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
@@ -84,9 +85,10 @@ def test_login_via_cdp_poll_propagates_cdp_death(mock_sleep, mock_probe_cdp):
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
 def test_login_via_cdp_tolerates_user_agent_extraction_failure(mock_sleep, mock_probe_cdp):
 	mock_context = MagicMock()
-	mock_context.cookies.side_effect = [
-		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
-		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
+	# 此用例只验证 UA 读取失败可容忍；凭据本身必须完整，才能保存。
+	mock_context.cookies.return_value = [
+		{"name": "wt2", "value": "token", "domain": ".zhipin.com"},
+		{"name": "__zp_stoken__", "value": "jar-stoken", "domain": ".zhipin.com"},
 	]
 	mock_launcher, mock_playwright, mock_page = _mock_cdp_playwright(mock_context)
 	mock_page.evaluate.side_effect = RuntimeError("user agent unavailable")
@@ -464,6 +466,8 @@ def test_login_via_cdp_reuses_existing_zhipin_page_without_login_nav(mock_sleep,
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
 def test_login_via_cdp_logged_in_without_suitable_page_warms_new_page(mock_sleep, mock_probe_cdp):
 	logged_ctx, _ = _make_logged_and_empty_contexts()
+	# 没有 jar stoken 时验证新首页的页面提取；最终 jar 有值的优先级另有回归覆盖。
+	logged_ctx.cookies.return_value = [{"name": "wt2", "value": "tok", "domain": ".zhipin.com"}]
 	logged_ctx.pages = []
 	mock_launcher, mock_playwright, mock_page = _mock_cdp_playwright(logged_ctx)
 	mock_page.evaluate.return_value = "UA"
@@ -582,14 +586,14 @@ def test_login_via_cdp_reuse_stalled_page_is_not_evaluated(mock_sleep, mock_prob
 		patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher),
 		patch("boss_agent_cli.auth.browser._extract_stoken") as mock_extract,
 	):
-		result = login_via_cdp(timeout=1)
+		with pytest.raises(IncompleteCDPSessionError):
+			login_via_cdp(timeout=1)
 
 	existing_page.goto.assert_not_called()
 	existing_page.wait_for_load_state.assert_called_once_with("domcontentloaded", timeout=_NAV_TIMEOUT_MS)
 	mock_extract.assert_not_called()
-	existing_page.evaluate.assert_not_called()  # 页面卡住：UA 也不采
-	assert result["stoken"] == ""
-	assert result["user_agent"] == ""
+	existing_page.evaluate.assert_not_called()  # 页面卡住：UA 也不采；缺 stoken 不再保存部分会话
+	existing_page.close.assert_not_called()
 
 
 # ── login --force：不复用既有登录态（Issue #424） ─────────────────
@@ -624,7 +628,8 @@ def test_login_via_cdp_force_skips_reuse_clears_platform_cookies_and_scans(mock_
 		[{"name": "wt2", "value": "stale", "domain": ".zhipin.com"}],  # _clear_platform_cookies 枚举
 		[],  # 轮询第 1 次：已清
 		[{"name": "wt2", "value": "fresh", "domain": ".zhipin.com"}],  # 轮询第 2 次：新登录
-		[{"name": "wt2", "value": "fresh", "domain": ".zhipin.com"}],  # 最终读取
+		[{"name": "wt2", "value": "fresh", "domain": ".zhipin.com"}],  # 页面提取前快照
+		[{"name": "wt2", "value": "fresh", "domain": ".zhipin.com"}],  # 身份头采集后最终读取
 	]
 	mock_launcher, _, new_page = _mock_cdp_playwright(logged_ctx)
 	new_page.evaluate.return_value = "UA"
@@ -721,13 +726,14 @@ def test_probe_reused_session_skips_non_zhipin_and_evaluate_failure():
 	assert _probe_reused_session(page, platform="zhipin") == "unverified"
 
 
+@pytest.mark.parametrize("jar_stoken", [None, "stale-stoken"])
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
-def test_login_via_cdp_reuse_stale_session_raises_and_does_not_return_credentials(mock_sleep, mock_probe_cdp, capsys):
+def test_login_via_cdp_reuse_stale_session_raises_and_does_not_return_credentials(mock_sleep, mock_probe_cdp, capsys, jar_stoken):
 	"""复用命中但探测返回未登录：抛 ReusedSessionStaleError，不返回死凭证，页签清理照常。"""
 	from boss_agent_cli.auth.browser import ReusedSessionStaleError
 
-	logged_ctx, existing_page = _make_reuse_page_context(jar_stoken="stale-stoken")
+	logged_ctx, existing_page = _make_reuse_page_context(jar_stoken=jar_stoken)
 	existing_page.evaluate.side_effect = _evaluate_router({"code": 37, "message": "stoken 已过期"})
 	mock_browser = MagicMock()
 	mock_browser.contexts = [logged_ctx]

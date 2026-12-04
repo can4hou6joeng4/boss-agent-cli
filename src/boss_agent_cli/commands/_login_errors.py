@@ -7,7 +7,7 @@ import click
 
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
-from boss_agent_cli.auth.browser import ChromeSessionImportError
+from boss_agent_cli.auth.browser import ChromeSessionImportError, IncompleteCDPSessionError
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
 	error_contract_for_code,
@@ -61,6 +61,22 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 				"operator_actions": operator_actions,
 			},
 		}
+
+	if isinstance(exc, IncompleteCDPSessionError):
+		from boss_agent_cli.commands._doctor_checks import _doctor_command
+
+		cdp_login = _doctor_command(ctx, "login", "--cdp")
+		action = f"在原 Chrome 的 BOSS 页面手动确认登录与页面状态；确认正常后再执行 {cdp_login}"
+		result = payload(
+			exc.code, raw_message, [],
+			[
+				"本次未保存不完整登录态，也未自动切换扫码；如有旧登录态则保留", action,
+				"不要反复登录或用 zp_token/bst 替代 __zp_stoken__；遇到平台限制或安全页时停止自动化",
+			],
+			recovery=action,
+		)
+		result["details"] = exc.details
+		return result
 
 	if isinstance(exc, ChromeSessionImportError):
 		action = {

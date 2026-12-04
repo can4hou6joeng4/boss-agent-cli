@@ -8,6 +8,7 @@ from boss_agent_cli.api.zhipin_errors import is_platform_success_code, normalize
 from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint, normalize_chrome_loopback_endpoint
 from boss_agent_cli.auth.browser import (
 	MAX_KEEP_OPEN_SECONDS,
+	IncompleteCDPSessionError,
 	ReusedSessionStaleError,
 	login_via_browser,
 	login_via_cdp,
@@ -268,8 +269,8 @@ class AuthManager:
 			# （Issue #1480）；保存动作因此放在降级 try 之外，原样上抛。
 			try:
 				token = self._cdp_login(cdp_url=cdp_url, timeout=timeout, reuse_existing=reuse_existing)
-			except PlatformRiskError:
-				# 风控：立即停止，绝不降级到 patchright 再登一次（#419 / #422 契约）
+			except (PlatformRiskError, IncompleteCDPSessionError):
+				# 风控或已确认凭据不完整：保留旧登录态，不再切换浏览器扫码（#3470）。
 				raise
 			except Exception as e:
 				self._logger.info(f"CDP 登录失败（{e}），降级到 patchright")

@@ -358,6 +358,21 @@ class ChromeSessionImportError(RuntimeError):
 		self.details = details
 
 
+class IncompleteCDPSessionError(ChromeSessionImportError):
+	"""普通 CDP 未取得完整凭据：保留旧会话，不自动切换到扫码。"""
+
+	def __init__(self) -> None:
+		super().__init__(
+			"LOGIN_CREDENTIAL_EXTRACTION_FAILED", "CDP 未取得可用的 __zp_stoken__，未保存登录态",
+			details={"reason": "missing_stoken"},
+		)
+
+
+def _credential_string(value: Any) -> str:
+	"""凭据必须是非空白字符串；不把漂移类型转成看似可用的令牌。"""
+	return value if isinstance(value, str) and value.strip() else ""
+
+
 def _is_boss_origin(page_url: str) -> bool:
 	try:
 		url = urlsplit(page_url)
@@ -830,27 +845,22 @@ def login_via_cdp(
 			else:
 				print("[boss] 复用的登录态已通过只读验证。", file=sys.stderr)
 
-		# 任何导航之后重新读取 cookie，不依赖早期快照。这里是登录成功后的「最终读取」，
-		# 不能用吞异常的 _matching_cookies：ctx.cookies() 抛错（如 CDP target closed）若返回
-		# []，会被当作 cookies={} 的「成功」结果落盘（AuthManager.login 不校验主 cookie）。
-		# 故直接 ctx.cookies() 让异常传播，并读完后校验主 cookie 存在，否则 raise。
+		# 页面提取前记录主 Cookie，后面只有同一账号才可使用页面来源的 stoken。
+		# 不能用吞异常的 _matching_cookies：CDP 断连必须传播，不能当成空快照继续。
 		stage = "read_credentials"
 		all_cookies = {
 			c["name"]: c["value"] for c in ctx.cookies() if _is_cookie_domain(c.get("domain", ""), cookie_domain)
 		}
-		if not all_cookies.get(success_cookie):
+		primary_before = _credential_string(all_cookies.get(success_cookie))
+		if not primary_before:
 			raise RuntimeError(f"登录态校验失败：最终读取未拿到主 cookie（{success_cookie}），凭证不落盘")
-		if platform == "zhipin":
-			if created_page:
-				# 首页成功加载才对其 evaluate 提取 stoken；否则回退读取 cookie jar
-				stoken = _extract_stoken(page) if home_loaded else all_cookies.get("__zp_stoken__", "")
-			else:
-				# 复用既有页签：优先 cookie jar 的 stoken；缺失时仅页面就绪才提取。
-				stoken = all_cookies.get("__zp_stoken__", "")
-				if not stoken and page_ready:
-					stoken = _extract_stoken(page)
-		else:
-			stoken = ""
+		page_stoken = ""
+		if platform == "zhipin" and (
+			(created_page and home_loaded)
+			or (not created_page and page_ready and not _credential_string(all_cookies.get("__zp_stoken__")))
+		):
+			# 页面必须就绪才 evaluate；单独保留页面来源，不能把早期 jar 快照当兜底。
+			page_stoken = _credential_string(_extract_stoken(page))
 		# 复用既有页签时页面已启动完，只能有界等它自己发一条业务请求。
 		identity_capture.wait_for_identity(_PAGE_IDENTITY_WAIT_MS)
 		page_identity = identity_capture.result()
@@ -858,9 +868,30 @@ def login_via_cdp(
 			# 新建页签的路径已经在 _warm_home_for_runtime 里导航过，监听器抓到了启动请求；
 			# 复用已有页签时页面早已启动完且不再发请求，才需要临时页签补采一次。
 			page_identity = _capture_identity_from_probe_page(ctx, home_url, existing=page)
-		# 身份头采集与最终读取期间页面可能已被重定向到安全验证页：返回成功凭证前
-		# 最后一次复查（Issue #2301）。
+		# 等待页面请求 / 临时首页启动可能才生成或轮换 Cookie（Issue #3470）。
+		# 这之后才是最终快照；裸读取使 CDP 断连失败，绝不保存早期快照。
 		_raise_if_security_page(page, is_cdp=True)
+		try:
+			all_cookies = {
+				c["name"]: c["value"] for c in ctx.cookies() if _is_cookie_domain(c.get("domain", ""), cookie_domain)
+			}
+		finally:
+			# 本机 Cookie 读取也会驱动页面事件；风险优先于缺失凭据或读取错误。
+			_raise_if_security_page(page, is_cdp=True)
+		primary_after = _credential_string(all_cookies.get(success_cookie))
+		if not primary_after:
+			raise RuntimeError(f"登录态校验失败：最终读取未拿到主 cookie（{success_cookie}），凭证不落盘")
+		stoken = ""
+		if platform == "zhipin":
+			# 最终有效 jar 优先；仅同一 wt2 才可回退到本次从就绪页面采到的值。
+			# 不回退早期 jar，不用 token/zp_token/bst 冒充 stoken。
+			jar_stoken = _credential_string(all_cookies.get("__zp_stoken__"))
+			stoken = jar_stoken or (page_stoken if primary_after == primary_before else "")
+			if not stoken:
+				raise IncompleteCDPSessionError()
+			if not jar_stoken:
+				# 只保存可用的真实 Cookie；页面令牌单独存 stoken，不伪造 Cookie。
+				all_cookies.pop("__zp_stoken__", None)
 		return {"cookies": all_cookies, "stoken": stoken, "user_agent": ua, **page_identity}
 	except PlatformRiskError as error:
 		if "login_diagnostic" not in error.details:

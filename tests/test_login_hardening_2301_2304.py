@@ -92,17 +92,17 @@ def test_login_via_browser_rechecks_late_risk_after_stoken_extraction(mock_sleep
 	browser.close.assert_called_once()
 
 
+@pytest.mark.parametrize("has_stoken", [False, True])
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
-def test_login_via_cdp_rechecks_security_page_before_returning_credentials(mock_sleep, mock_probe_cdp):
+def test_login_via_cdp_rechecks_security_page_before_returning_credentials(mock_sleep, mock_probe_cdp, has_stoken):
 	"""身份头采集期间主页面被重定向到安全页：返回凭证前的复查必须拦住。"""
 	context = MagicMock()
 	existing = MagicMock()
 	context.pages = [existing]
-	context.cookies.return_value = [
-		{"name": "wt2", "value": "token", "domain": ".zhipin.com"},
-		{"name": "__zp_stoken__", "value": "jar-stoken", "domain": ".zhipin.com"},
-	]
+	context.cookies.return_value = [{"name": "wt2", "value": "token", "domain": ".zhipin.com"}]
+	if has_stoken:
+		context.cookies.return_value.append({"name": "__zp_stoken__", "value": "jar-stoken", "domain": ".zhipin.com"})
 	browser = MagicMock()
 	browser.contexts = [context]
 	launcher = MagicMock()
@@ -123,6 +123,7 @@ def test_login_via_cdp_rechecks_security_page_before_returning_credentials(mock_
 	with (
 		patch("boss_agent_cli.auth.browser.sync_playwright", return_value=launcher),
 		patch("boss_agent_cli.auth.browser._capture_identity_from_probe_page", side_effect=_capture_flips_url),
+		patch("boss_agent_cli.auth.browser._extract_stoken", return_value=""),
 	):
 		with pytest.raises(AccountRiskError) as caught:
 			login_via_cdp(timeout=1)

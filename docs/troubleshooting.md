@@ -70,6 +70,14 @@ boss logout && boss login
 - `wt2 存在，stoken 缺失`：部分可用，通常是二维码或 Cookie 提取只拿到部分登录态；建议以 Chrome CDP 远程调试端口启动浏览器后运行 `boss login --cdp`，或重新执行 `boss login`
 - `wt2 缺失`：无效 → `boss logout && boss login`
 
+### CDP 登录后仍缺少 `__zp_stoken__`
+
+`wt2` 存在只能证明主 Cookie 已提取；`status` 的 `auth_state: partial` 表示本地会话仍缺少 `stoken`。普通 CDP 登录（显式 `login --cdp` 或自动选择 CDP）会在现有身份头采集结束后重读 Cookie，补上等待期间或临时首页启动后才生成的令牌。最终有效的 `__zp_stoken__` Cookie 优先；没有有效 Cookie 时，才使用本次从就绪页面提取且仍对应同一 `wt2` 的值。不会用 `zp_token` 请求头或 `bst` Cookie 替代 `stoken`。
+
+如果最终仍缺少可用的 `stoken`，返回 `LOGIN_CREDENTIAL_EXTRACTION_FAILED`，不显示登录成功、不覆盖旧登录态，也不自动降级扫码。请在原 Chrome 的官方 BOSS 页面手动确认登录与页面状态；确认正常后，按错误中的恢复命令使用原来的 `--data-dir`、`--role` 和 `--cdp-url` 再导入。不要先删除旧凭据或连续重试；遇到安全验证、访问受限或账号异常时停止自动化。
+
+这修复了离线复现的提取时序遗漏，不证明所有招聘者推荐页都会生成该 Cookie。Windows 或真实页面始终没有 `__zp_stoken__` 的情况仍需单独核实；仅有 `zp_token` / `bst` 不能证明它们与 `stoken` 等价。
+
 ### 平台识别到自动化（code 36 / `ACCOUNT_RISK`）
 
 停止当前 workflow，保留 run ID 或 checkpoint。处理登录或安全页状态后，再显式恢复；不要切换多种通道反复重试。
@@ -255,9 +263,9 @@ boss --cdp-url http://localhost:9222 login --cdp
 context」；若指纹对应的账号不是你要的，请关闭多余窗口或只保留目标账号的登录态后重试。
 
 复用命中后会在同一页面里用浏览器自身的会话做**一次**只读探测（用户信息接口，不读本地凭据）：
-通过则落盘并提示「已通过只读验证」；服务端已失效则不落盘，自动改走下面的强制重登路径；探测命中
+通过则提示「已通过只读验证」，仍须取得完整 `wt2` + `stoken` 才会落盘；服务端已失效则不落盘，自动改走下面的强制重登路径；探测命中
 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` 立即停止，不重试、不换通道。页面未就绪或探测本身失败
-（网络 / 超时）时按「未验证」继续复用并在 stderr 提示。
+（网络 / 超时）时按「未验证」继续检查凭据并在 stderr 提示；最终缺少 `stoken` 仍会拒绝保存。
 
 需要跳过复用时（切换账号、或未验证的复用之后命令仍报 `AUTH_REQUIRED`），用
 `boss login --cdp --force` 强制重登——它不扫描、不复用任何已登录 context，先清掉**当前 context
