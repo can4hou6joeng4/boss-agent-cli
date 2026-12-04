@@ -226,7 +226,7 @@ Follow-up hints from chat commands keep the current `--data-dir`. The `hints.nex
 | `boss pipeline` / `boss follow-up` / `boss digest` | Build progress, follow-up, and daily views from conversations/interviews |
 | `boss watch add/list/remove/run` | Save, list, remove, or run incremental job watches (`add` takes the same filters as `search`, including `--active`; `run` takes either a name or `--all`, not both) |
 | `boss shortlist add/list/annotate/compare/remove` | Local shortlist with tags, notes, and offline compare |
-| `boss favorites list/sync` | Read BOSS job favorites with validity status; sync imports only explicitly active jobs (deduplicates jobs, refreshes dynamic access IDs, preserves first-saved time) |
+| `boss favorites list/sync` | Candidate-side job favorites: list previews validity status without writes; sync writes only explicitly active jobs to the local job shortlist (deduplicates jobs, refreshes dynamic access IDs, preserves first-saved time) without changing platform favorites |
 | `boss preset add/list/remove` | Search presets |
 
 `preset` and `watch` share saved searches in the current data directory. Either `add` command updates the same record if the name matches, and either `remove` command deletes the record and its watch history. Terminal lists and add confirmations show the filters you set, and lists show creation times in local time to the minute. In the terminal, `boss watch run --all` shows counts, failure reasons, and new jobs for each watch.
@@ -248,6 +248,8 @@ During a `favorites sync` batch import, empty or whitespace-only access identifi
 For `favorites sync`, `data.pages_scanned` counts requested pages, and `data.truncated` marks an early stop when a repeated page still explicitly reports more pages. Valid jobs already imported are kept, but the sync is incomplete and its counts cover only the scanned prefix; envelope `hints.warnings` and terminal operator guidance explain the repeated-page cause. A normal last page, or a repeated page without an explicit remaining-page signal, reports `truncated=false`. Reaching the safety page limit still returns `RESULT_LIMIT_REACHED` without writing incomplete results.
 
 ## Recruiter mode
+
+Recruiter-side native candidate favorites are not yet supported: adding a candidate, removing a candidate, and querying the separate favorites list. `boss favorites list/sync` handles candidate-side job favorites; the contact label named “收藏” and the local job shortlist do not replace native candidate favorites.
 
 `boss hr whoami` reads `getUserInfo`. `identity` 1 means the current login is on the recruiter side and `ready` is true. `profile_recruit` echoes the account `recruit` flag and is not the decision. A dual-identity account sitting on the candidate side returns `ready: false`; switch to recruiting on the official site and check again. This command does not switch identity.
 

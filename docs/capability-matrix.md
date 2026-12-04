@@ -60,7 +60,7 @@
 | 增量监控 | `boss watch run` | 是 | 平台读取 + 本地状态；add/list/remove 为本地 |
 | 搜索预设 | `boss preset` | 否 | 本地 |
 | 候选池 | `boss shortlist` | 否 | 本地 |
-| 候选池（显示收藏有效状态，仅同步有效项） | `boss favorites` | 是 | 平台只读 + 本地 |
+| 求职者职位收藏（list 预览有效状态，sync 仅将有效职位写入本地职位池） | `boss favorites list/sync` | 是 | 平台只读；sync 写本地 shortlist，不修改平台收藏 |
 
 ## 用户信息
 
@@ -94,6 +94,8 @@
 | 投递转化漏斗 | `boss stats` | 否 | 本地 |
 
 ## 招聘者工作流
+
+原生「收藏牛人」的加入收藏、取消收藏及独立列表查询尚未支持。求职者职位收藏 `favorites`、本地职位池 `shortlist` 和联系人「收藏」标签均不是该能力的替代。
 
 | 能力 | CLI 命令 | 需要登录 | 通道 |
 |---|---|---|---|

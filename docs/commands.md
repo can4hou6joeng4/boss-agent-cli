@@ -224,7 +224,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 | `boss digest` | 汇总新增职位、待跟进会话和面试项 |
 | `boss watch add/list/remove/run` | 保存、列出、删除或执行增量职位监控（`add` 支持与 `search` 相同的筛选，含 `--active` 活跃度下限；`run` 的点名与 `--all` 只能选一个） |
 | `boss shortlist add/list/annotate/compare/remove` | 本地候选池：支持标签、备注和离线对比 |
-| `boss favorites list/sync` | 读取 BOSS 职位收藏并呈现有效状态；sync 只导入明确有效职位（按职位去重、刷新动态访问 ID，保留首次收藏时间） |
+| `boss favorites list/sync` | 求职者侧职位收藏：list 只读预览有效状态；sync 只将明确有效职位写入本地职位池 shortlist（按职位去重、刷新动态访问 ID，保留首次收藏时间），不修改平台收藏 |
 | `boss preset add/list/remove` | 搜索预设 |
 
 `preset` 与 `watch` 共用当前数据目录下的搜索记录。同名的 `add` 会更新同一条记录，任一命令的 `remove` 都会删除该记录及其监控历史。终端列表和新增确认只显示已设置的筛选条件，列表中的创建时间按本地时区显示到分钟。`boss watch run --all` 在终端逐项展示统计、失败原因和新增职位。
@@ -246,6 +246,8 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 `favorites sync` 的 `data.pages_scanned` 记录已请求页数，`data.truncated` 标记是否因「重复页仍明确声明有后续」而早停。此时保留已导入的有效职位，但同步不完整、计数仅覆盖已扫描前缀；信封 `hints.warnings` 与终端真人指引会说明重复页原因。正常末页或重复页未明确声明有后续时 `truncated=false`；达到安全分页上限仍报 `RESULT_LIMIT_REACHED`，不写入不完整结果。
 
 ## 招聘者模式
+
+招聘者侧原生「收藏牛人」的加入收藏、取消收藏及独立收藏列表查询尚未支持。`boss favorites list/sync` 面向求职者职位收藏；联系人「收藏」标签和本地职位池 `shortlist` 均不能替代原生牛人收藏。
 
 `boss hr whoami` 只读 `getUserInfo`。`identity` 为 1 表示当前登录态在招聘者侧，`ready` 为 true。`profile_recruit` 对应账号资料里的 `recruit`，只回显，不参与判断。双身份账号停在求职者侧时 `ready` 为 false，需要在官方页面切换到「我要招聘」后再查；命令本身不切换身份。
 

@@ -60,7 +60,7 @@ Compatibility modes `assisted` and `research` can both call every implemented ca
 | Incremental watch | `boss watch run` | Yes | Platform read + local state; add/list/remove are local |
 | Search presets | `boss preset` | No | Local |
 | Shortlist management | `boss shortlist` | No | Local |
-| Shortlist management (shows favorite validity, syncs active only) | `boss favorites` | Yes | Platform read-only + Local |
+| Candidate-side job favorites (list previews validity; sync writes only active jobs to the local job shortlist) | `boss favorites list/sync` | Yes | Platform read-only; sync writes to the local shortlist without changing platform favorites |
 
 ## User profile
 
@@ -94,6 +94,8 @@ Compatibility modes `assisted` and `research` can both call every implemented ca
 | Application funnel stats | `boss stats` | No | Local |
 
 ## Recruiter workflow
+
+Recruiter-side native candidate favorites are not yet supported, including adding, removing, and querying a separate list. Candidate-side job favorites (`favorites`), the local job shortlist, and the contact label named “收藏” do not replace this capability.
 
 | Capability | CLI command | Login required | Transport |
 |---|---|---|---|
