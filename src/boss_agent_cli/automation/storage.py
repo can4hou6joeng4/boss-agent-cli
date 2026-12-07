@@ -792,8 +792,8 @@ class AutomationStore:
 		chunk_size = _JSONL_TAIL_CHUNK_BYTES
 		max_line_bytes = _JSONL_TAIL_MAX_LINE_BYTES
 		position = 0
-		suffix = b""
-		suffix_overflowed = False
+		line_buffer = bytearray()
+		line_overflowed = False
 		try:
 			with path.open("rb") as handle:
 				handle.seek(0, os.SEEK_END)
@@ -805,29 +805,26 @@ class AutomationStore:
 					chunk = handle.read(read_size)
 					if not chunk:
 						break
-					data = chunk if suffix_overflowed else chunk + suffix
-					end = len(data)
-					while True:
-						newline = data.rfind(b"\n", 0, end)
-						if newline < 0:
-							break
-						raw_line = data[newline + 1 : end]
-						if not suffix_overflowed and len(raw_line) <= max_line_bytes:
-							parsed = parse_line(raw_line)
-							if parsed is not None:
-								rows.append(parsed)
-								if len(rows) > limit:
-									return rows
-						suffix_overflowed = False
-						end = newline
-					suffix = data[:end]
-					if suffix_overflowed:
-						suffix = b""
-					elif len(suffix) > max_line_bytes:
-						suffix = b""
-						suffix_overflowed = True
-				if position == 0 and suffix and not suffix_overflowed:
-					parsed = parse_line(suffix)
+					for byte in reversed(chunk):
+						if byte == 10:
+							if not line_overflowed:
+								parsed = parse_line(bytes(reversed(line_buffer)))
+								if parsed is not None:
+									rows.append(parsed)
+									if len(rows) > limit:
+										return rows
+							line_buffer.clear()
+							line_overflowed = False
+							continue
+						if line_overflowed:
+							continue
+						if len(line_buffer) >= max_line_bytes:
+							line_buffer.clear()
+							line_overflowed = True
+						else:
+							line_buffer.append(byte)
+				if position == 0 and line_buffer and not line_overflowed:
+					parsed = parse_line(bytes(reversed(line_buffer)))
 					if parsed is not None:
 						rows.append(parsed)
 		except FileNotFoundError:
