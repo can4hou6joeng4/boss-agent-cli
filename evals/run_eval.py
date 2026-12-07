@@ -18,6 +18,7 @@ ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error
 RUN_SIDES = ("with_mcp", "baseline")
 REQUIRED_RUN_LISTS = ("tool_calls", "envelopes")
 OPTIONAL_RUN_LISTS = ("blocked_codes", "recovery_actions")
+ACTION_LISTS = ("next_actions", "operator_actions")
 
 
 @dataclass(frozen=True)
@@ -205,6 +206,16 @@ def _evaluate_external_output(scenario: EvalScenario, completed: CommandResult) 
 	return _evaluate_scenario(scenario, mode="external", run_data=run_data)
 
 
+def _action_lists_error(data: dict[str, Any], path: str) -> str | None:
+	for key in ACTION_LISTS:
+		if key not in data:
+			continue
+		actions = data[key]
+		if not isinstance(actions, list) or any(not isinstance(action, str) for action in actions):
+			return f"{path}.{key} must be an array of strings"
+	return None
+
+
 def _run_data_error(run_data: dict[str, Any]) -> str | None:
 	"""说明这组运行记录为何无法评分；两侧都可比较时返回 None。
 
@@ -225,6 +236,9 @@ def _run_data_error(run_data: dict[str, Any]) -> str | None:
 		for key in OPTIONAL_RUN_LISTS:
 			if key in run and not isinstance(run[key], list):
 				return f"{side}.{key} must be an array"
+		action_error = _action_lists_error(run, side)
+		if action_error:
+			return action_error
 		for index, call in enumerate(run["tool_calls"]):
 			if not isinstance(call, dict):
 				return f"{side}.tool_calls[{index}] must be an object"
@@ -235,6 +249,11 @@ def _run_data_error(run_data: dict[str, Any]) -> str | None:
 		for index, envelope in enumerate(run["envelopes"]):
 			if not isinstance(envelope, dict):
 				return f"{side}.envelopes[{index}] must be an object"
+			hints = envelope.get("hints")
+			if isinstance(hints, dict):
+				action_error = _action_lists_error(hints, f"{side}.envelopes[{index}].hints")
+				if action_error:
+					return action_error
 	return None
 
 
