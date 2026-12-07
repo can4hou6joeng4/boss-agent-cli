@@ -22,7 +22,7 @@ from boss_agent_cli.services.recruiter_chat_summary import message_text as last_
 from boss_agent_cli.services.recruiter_last_messages import as_friend_int, friend_id_for
 from boss_agent_cli.wizard.catalog import GOALS
 from boss_agent_cli.wizard.models import count_or_none
-from boss_agent_cli.wizard.prompts import STATUS_LABELS
+from boss_agent_cli.wizard.prompts import STATUS_LABELS, has_result_follow_up
 from boss_agent_cli.wizard.runner import _error_blocks_replay
 
 STEP_LABELS = {
@@ -1511,6 +1511,7 @@ def _render_job_preview_table(
 	rows: Sequence[Mapping[str, str]],
 	*,
 	total: int | None = None,
+	can_browse: bool,
 ) -> Table:
 	"""Markdown-style preview table: # | 职位 | 公司 | 城市 | 薪资."""
 	from rich import box
@@ -1542,9 +1543,12 @@ def _render_job_preview_table(
 	if total is not None and total > len(rows):
 		remaining = _count_text(total - len(rows))
 		if remaining != "—":
+			more = f"另有 {remaining} 条"
+			if can_browse:
+				more += "，选下方「浏览职位列表」查看"
 			table.add_row(
 				"…",
-				f"[dim]另有 {remaining} 条，选下方「浏览职位列表」查看[/dim]",
+				f"[dim]{more}[/dim]",
 				"",
 				"",
 				"",
@@ -1566,9 +1570,9 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 	if not data and not last:
 		return False
 
-	crawl_status = (
-		_safe_text(data.get("live_crawl_status")) or _safe_text(data.get("status")) or _safe_text(last.get("status"))
-	)
+	live_crawl_status = _safe_text(data.get("live_crawl_status"))
+	crawl_status = live_crawl_status or _safe_text(data.get("status")) or _safe_text(last.get("status"))
+	workflow_status = _safe_text(run.get("status"))
 	jobs_seen = _safe_count(data.get("jobs_seen"))
 	# 向导 run 的 completed 只说明本次动作返回了：crawl_status / crawl_stop 是
 	# 查询型动作，采集任务可能仍在运行或被风控暂停（Issue #3053）。只有
@@ -1577,10 +1581,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 	completed_like = (
 		str(crawl_status) == "completed"
 		or run.get("effective_completed") is True
-		or (
-			goal in {"crawl_start", "crawl_resume"}
-			and _safe_text(run.get("status")) == "completed"
-		)
+		or (goal in {"crawl_start", "crawl_resume"} and workflow_status == "completed")
 	)
 	jobs_seen_text = _count_text(jobs_seen, "0")
 	success = completed_like and jobs_seen is not None and jobs_seen > 0
@@ -1618,20 +1619,24 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		meta.add_row(label, value)
 
 	row("事项", f"[bold]{goal_label(run.get('role'), goal)}[/bold]")
+	status_field = "状态"
+	if live_crawl_status and workflow_status in {"running", "stopped"}:
+		row("工作流状态", f"[bold]{status_label(workflow_status)}[/bold]")
+		status_field = "采集状态"
 	# 采集状态优先：查询型 run 的「已完成」不是采集结果（Issue #3053）。
 	if crawl_status:
 		status_display = crawl_status_label(crawl_status)
 	else:
-		wf_status = _safe_text(run.get("display_status")) or _safe_text(run.get("status"))
+		wf_status = _safe_text(run.get("display_status")) or workflow_status
 		if run.get("effective_completed") is True:
 			wf_status = "completed"
 		status_display = status_label(wf_status)
 	if success:
-		row("状态", f"[bold green]{status_display}[/bold green]")
+		row(status_field, f"[bold green]{status_display}[/bold green]")
 	elif str(crawl_status) == "risk_stopped":
-		row("状态", "[bold yellow]风控暂停[/bold yellow]")
+		row(status_field, "[bold yellow]风控暂停[/bold yellow]")
 	else:
-		row("状态", f"[bold]{status_display}[/bold]")
+		row(status_field, f"[bold]{status_display}[/bold]")
 
 	if jobs_seen is not None and not success:
 		row("职位数", f"[bold cyan]{jobs_seen_text}[/bold cyan]")
@@ -1688,8 +1693,9 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 	if id_bits:
 		row("编号", f"[dim]{'  ·  '.join(str(bit) for bit in id_bits)}[/dim]")
 
+	can_browse = has_result_follow_up(run)
 	footer_hint: Text | None = None
-	if success:
+	if success and can_browse:
 		footer_hint = Text("选「浏览职位列表」分页查看  ·  单条可看本地摘要或在线详情", style="dim")
 	# 查询型 action（crawl_status）的 run 一返回就是 completed，next_action
 	# 不能只在 waiting_input 时读取，否则 running_stale 的 resume 指引会丢
@@ -1726,6 +1732,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 				_render_job_preview_table(
 					preview_rows,
 					total=jobs_seen,
+					can_browse=can_browse,
 				),
 			]
 		)

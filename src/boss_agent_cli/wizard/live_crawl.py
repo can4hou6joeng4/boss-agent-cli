@@ -89,6 +89,18 @@ def inner_crawl_run_id(run: Mapping[str, Any]) -> str | None:
 	return None
 
 
+def _step_bound_crawl_run_id(run: Mapping[str, Any]) -> str | None:
+	"""Read the early binding from the unique crawl_start step for display."""
+	steps = run.get("steps")
+	if not isinstance(steps, (list, tuple)):
+		return None
+	bound_steps = [step for step in steps if isinstance(step, Mapping) and step.get("step_name") == "crawl_start"]
+	if len(bound_steps) != 1:
+		return None
+	result = bound_steps[0].get("result")
+	return bindable_run_id(result.get("inner_run_id")) if isinstance(result, Mapping) else None
+
+
 def _output_paths(output_dir: str | None) -> dict[str, str]:
 	if not output_dir:
 		return {}
@@ -207,6 +219,7 @@ def enrich_run_with_live_crawl(
 
 	Stale waiting_input rows that share an already-completed crawl run still surface
 	jobs / output paths so the TUI does not look empty after a successful resume.
+	An early step binding can expose child progress without completing the parent.
 
 	job_limit controls how many full rows are attached for on-demand browsing.
 	Use 0 for list/status pickers (counts + sample titles only).
@@ -216,7 +229,11 @@ def enrich_run_with_live_crawl(
 	if not is_crawl_goal(goal):
 		return enriched
 
-	crawl_id = inner_crawl_run_id(run)
+	workflow_status = str(run.get("status") or "")
+	result_or_input_id = inner_crawl_run_id(run)
+	crawl_id = result_or_input_id
+	if crawl_id is None and goal == "crawl_start" and workflow_status in {"running", "stopped", "failed"}:
+		crawl_id = _step_bound_crawl_run_id(run)
 	if not crawl_id:
 		return enriched
 
@@ -255,11 +272,11 @@ def enrich_run_with_live_crawl(
 	enriched["live_crawl_status"] = crawl.get("status")
 	enriched["live_jobs_seen"] = total
 	# Surface effective status for TUI: completed crawl beats stale waiting_input.
-	if str(crawl.get("status")) == "completed" and total > 0:
+	if result_or_input_id is not None and crawl.get("status") == "completed" and total > 0:
 		enriched["display_status"] = "completed"
 		enriched["effective_completed"] = True
 	else:
-		enriched["display_status"] = str(run.get("status") or "")
+		enriched["display_status"] = workflow_status
 		enriched["effective_completed"] = False
 	return enriched
 
