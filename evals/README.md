@@ -42,10 +42,12 @@ uv run python evals/run_eval.py --mode fixture
 
 ```text
 5/5 passed
-result: evals/results/<timestamp>-fixture.json
+result: evals/results/<timestamp>-<unique>-fixture.json
 ```
 
 验收干净 worktree 时，可加 `--results-dir /tmp/boss-eval-results`，将结果保存在工作树外。历史结果文件保留生成时的场景名称和判据。
+
+每次 fixture 或 external 评测都排他创建带唯一后缀的报告，同秒重复或并发运行不会覆盖旧报告；`*-fixture.json` / `*-external.json` 查询方式保持可用。报告成功关闭后才返回 `result_path`；序列化、写入或关闭异常会向外传播，并尝试删除本次未完成的文件，清理失败只附加错误说明。报告不是原子发布，进程被强制终止仍可能留下不完整文件；并发读取时应使用报告成功关闭后返回的路径，而不是把新出现的 JSON 文件视为已完成。
 
 ## 优先使用 fixture
 
