@@ -174,7 +174,7 @@ def platforms_cmd(ctx: click.Context, platform_name: str | None, capability: str
 	if not next_actions:
 		# 能力筛选可能把所有平台都过滤掉，此时退回当前平台的状态查询。
 		next_actions.append(boss_command_for_ctx(ctx, "status", include_data_dir=True))
-	next_actions.append(boss_command_for_ctx(ctx, "schema", include_data_dir=True))
+	next_actions.append(boss_command_for_ctx(ctx, "schema", include_data_dir=True, role=ctx.obj.get("role")))
 	handle_output(
 		ctx,
 		"platforms",
