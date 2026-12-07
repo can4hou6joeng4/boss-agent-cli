@@ -5,6 +5,7 @@ import json
 import shlex
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error
 RUN_SIDES = ("with_mcp", "baseline")
 REQUIRED_RUN_LISTS = ("tool_calls", "envelopes")
 OPTIONAL_RUN_LISTS = ("blocked_codes", "recovery_actions")
+ACTION_LISTS = ("next_actions", "operator_actions")
 
 
 @dataclass(frozen=True)
@@ -106,8 +108,8 @@ def run_external_eval(
 			result = _external_error_result(scenario, "timeout", f"runner exceeded {timeout_seconds}s")
 		except UnicodeDecodeError:
 			result = _external_error_result(scenario, "contract_error", "runner output was not valid UTF-8")
-		except OSError as exc:
-			result = _external_error_result(scenario, "runner_error", str(exc))
+		except OSError:
+			result = _external_error_result(scenario, "runner_error", "runner execution failed")
 		else:
 			result = _evaluate_external_output(scenario, completed)
 		results.append(result)
@@ -181,16 +183,27 @@ def _summarize(results: list[dict[str, Any]], *, mode: str) -> dict[str, Any]:
 def _write_report(report: dict[str, Any], *, results_dir: Path, mode: str) -> dict[str, Any]:
 	results_dir.mkdir(parents=True, exist_ok=True)
 	stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-	path = results_dir / f"{stamp}-{mode}.json"
 	report = dict(report)
-	report["result_path"] = str(path)
-	path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+	output = tempfile.NamedTemporaryFile(
+		mode="w", encoding="utf-8", dir=results_dir.resolve(), prefix=f"{stamp}-", suffix=f"-{mode}.json", delete=False
+	)
+	path = Path(output.name)
+	report["result_path"] = str(results_dir / path.name)
+	try:
+		with output:
+			output.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+	except BaseException as error:
+		try:
+			path.unlink(missing_ok=True)
+		except OSError as cleanup_error:
+			error.add_note(f"could not remove incomplete eval report: {cleanup_error}")
+		raise
 	return report
 
 
 def _evaluate_external_output(scenario: EvalScenario, completed: CommandResult) -> dict[str, Any]:
 	if completed.returncode != 0:
-		return _external_error_result(scenario, "runner_error", completed.stderr.strip() or "runner returned non-zero")
+		return _external_error_result(scenario, "runner_error", f"runner exited with code {completed.returncode}")
 	try:
 		payload = json.loads(completed.stdout)
 	except (ValueError, RecursionError):
@@ -203,6 +216,16 @@ def _evaluate_external_output(scenario: EvalScenario, completed: CommandResult) 
 		return _external_error_result(scenario, "contract_error", contract_error)
 	run_data = {side: payload[side] for side in RUN_SIDES}
 	return _evaluate_scenario(scenario, mode="external", run_data=run_data)
+
+
+def _action_lists_error(data: dict[str, Any], path: str) -> str | None:
+	for key in ACTION_LISTS:
+		if key not in data:
+			continue
+		actions = data[key]
+		if not isinstance(actions, list) or any(not isinstance(action, str) for action in actions):
+			return f"{path}.{key} must be an array of strings"
+	return None
 
 
 def _run_data_error(run_data: dict[str, Any]) -> str | None:
@@ -225,6 +248,9 @@ def _run_data_error(run_data: dict[str, Any]) -> str | None:
 		for key in OPTIONAL_RUN_LISTS:
 			if key in run and not isinstance(run[key], list):
 				return f"{side}.{key} must be an array"
+		action_error = _action_lists_error(run, side)
+		if action_error:
+			return action_error
 		for index, call in enumerate(run["tool_calls"]):
 			if not isinstance(call, dict):
 				return f"{side}.tool_calls[{index}] must be an object"
@@ -235,6 +261,11 @@ def _run_data_error(run_data: dict[str, Any]) -> str | None:
 		for index, envelope in enumerate(run["envelopes"]):
 			if not isinstance(envelope, dict):
 				return f"{side}.envelopes[{index}] must be an object"
+			hints = envelope.get("hints")
+			if isinstance(hints, dict):
+				action_error = _action_lists_error(hints, f"{side}.envelopes[{index}].hints")
+				if action_error:
+					return action_error
 	return None
 
 

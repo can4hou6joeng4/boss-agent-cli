@@ -104,7 +104,15 @@ def test_plain_text_preserves_newlines_tabs_and_emoji_shortcodes(rendered) -> No
 
 def test_console_preserves_rich_style_and_control_segments() -> None:
 	stream = io.StringIO()
-	console = type(display.console)(file=stream, force_terminal=True, width=80, emoji=False, highlight=False)
+	console = type(display.console)(
+		file=stream,
+		force_terminal=True,
+		width=80,
+		color_system="standard",
+		no_color=False,
+		emoji=False,
+		highlight=False,
+	)
 	console.print(Text("正常\x1b[2J", style="red"))
 	assert "\x1b[31m" in stream.getvalue()
 	assert "\x1b[2J" not in stream.getvalue()

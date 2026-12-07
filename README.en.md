@@ -30,6 +30,7 @@
 boss-agent-cli unifies job discovery, welfare filtering, local resumes and AI, application and messaging, recruiter candidate workflows, and resumable crawling in one CLI. People run `boss` for a terminal wizard; agents use JSON, schema, MCP, or the Python API against the same workflow state. `boss schema` remains the capability source of truth.
 
 For agents, it is a discoverable, bounded, resumable recruiting harness: `boss schema` exposes capabilities, the seven-key envelope standardizes results, MCP and the Python API reuse the same workflows, and long-running flows stay inside platform-risk boundaries and budgets.
+It is not a general-purpose agent runtime: the host plans and selects tools; this project executes recruiting commands and stateful workflows.
 
 ## ⚠️ Runtime Boundary
 
@@ -49,32 +50,22 @@ Historical `operating_mode=assisted|research` configuration remains compatible, 
 
 ## 🚀 Quickstart
 
+Install with [uv](https://docs.astral.sh/uv/getting-started/installation/):
+
 ```bash
-# Install (uv recommended; the browser core is only for user-triggered login / local export)
 uv tool install boss-agent-cli
-boss doctor   # prints a runnable browser-kernel install command when missing
-
-# Human entrypoint: choose role, platform, and goal in the wizard
-boss
-
-# Agents and advanced users can still call commands directly
-boss doctor                                                   # environment check
-boss login                                                    # platform-aware login
-boss status                                                   # verify login
-boss search "Golang" --city 广州 --welfare "双休,五险一金"     # search + welfare filtering
-boss search "Golang" --city 广州 --active 3d                  # only recruiters active in the last 3 days
-boss detail <security_id>                                     # view detail
-boss shortlist add <security_id> <job_id> --tags backend,remote  # add to local shortlist with local tags
-boss shortlist compare --tag remote                           # compare shortlisted jobs offline
-boss stats                                                    # local stats
-
-# Recruiter mode
-boss hr candidates "Python" --city 101010100
-boss hr recommendations --job-id <encJobId>
-boss hr jobs list
 ```
 
-Every command outputs structured JSON (`ok` for success, `exit 0/1` by default; the optional `--exit-codes sysexits` returns semantic exit codes per error class). Full walk-through: [Getting Started](docs/getting-started.en.md).
+After installation, inspect the capability catalog and platform registry. Neither command needs an account or browser or contacts the recruiting platform; each prints a JSON envelope with `ok: true` on success.
+
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+- **Job seekers and recruiters:** Run `boss` for the terminal wizard. Sign in using [Getting Started](docs/getting-started.en.md) when you need to use the platform.
+- **Agent integration:** Start with the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the MCP configuration below.
+- **Verification and contributions:** Run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules (not a live performance benchmark), or read the [contribution guide](CONTRIBUTING.en.md).
 
 ## 🎭 Roles & Platforms
 
@@ -93,9 +84,17 @@ boss --platform zhipin search "Python"     # zhipin is the default, so --platfor
 
 Start here: [Agent Quickstart](docs/agent-quickstart.en.md) · [Capability Matrix](docs/capability-matrix.en.md) · [Host Examples](docs/agent-hosts.en.md)
 
+**Option 1: MCP (recommended).** Copy this into a host that supports `mcpServers`:
+
 ```json
-// Option 1: MCP (recommended) — Claude Desktop / Cursor and other MCP hosts; MCP server with 90 tools
-{ "mcpServers": { "boss-agent": { "command": "uvx", "args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"] } } }
+{
+  "mcpServers": {
+    "boss-agent": {
+      "command": "uvx",
+      "args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"]
+    }
+  }
+}
 ```
 
 It is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=boss-agent-cli) as `io.github.can4hou6joeng4/boss-agent-cli`, so Registry-aware hosts can discover it directly.
@@ -202,7 +201,7 @@ All state lives under `~/.boss-agent/` — encrypted tokens, cached searches, sh
 
 ## 🤝 Contributing
 
-See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) and [Getting Started](docs/getting-started.en.md). TL;DR: fork → `feat/xxx` branch → write tests → `python scripts/quality_baseline.py` (on Chinese Windows, set `$env:PYTHONUTF8='1'` first) → PR. Reproducible offline MCP evals live in [`evals/README.md`](evals/README.md). By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.en.md](CONTRIBUTING.en.md). TL;DR: fork → `feat/xxx` branch → write tests → `uv run python scripts/quality_baseline.py` (on Chinese Windows, set `$env:PYTHONUTF8='1'` first) → PR. By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Thanks to everyone who has made boss-agent-cli better — go follow them! ❤️
 

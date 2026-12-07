@@ -359,9 +359,9 @@ def test_contributing_documents_offline_mcp_evals():
 
 
 def test_readme_links_offline_evals():
-	"""README 的贡献入口要指向评测说明，而不是只藏在 evals/ 目录里。"""
-	for path in ("README.md", "README.en.md"):
-		assert "evals/README.md" in _read(path), path
+	"""双语 README 应指向对应语言的离线评测。"""
+	for path, target in (("README.md", "evals/README.md"), ("README.en.md", "evals/README.en.md")):
+		assert f"]({target})" in _read(path), path
 
 
 def test_evals_readme_documents_scenario_criteria():
