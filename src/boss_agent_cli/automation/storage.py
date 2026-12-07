@@ -59,6 +59,8 @@ class AutomationRunBusy(RuntimeError):
 
 _AUTOMATION_DIR = "automation"
 _STOP_FILE = "stop.json"
+_JSONL_TAIL_CHUNK_BYTES = 64 * 1024
+_JSONL_TAIL_MAX_LINE_BYTES = 1024 * 1024
 
 
 def _path_mode(path: Path) -> int | None:
@@ -787,9 +789,11 @@ class AutomationStore:
 				return None
 			return parsed
 
-		chunk_size = 64 * 1024
+		chunk_size = _JSONL_TAIL_CHUNK_BYTES
+		max_line_bytes = _JSONL_TAIL_MAX_LINE_BYTES
 		position = 0
 		suffix = b""
+		suffix_overflowed = False
 		try:
 			with path.open("rb") as handle:
 				handle.seek(0, os.SEEK_END)
@@ -801,15 +805,28 @@ class AutomationStore:
 					chunk = handle.read(read_size)
 					if not chunk:
 						break
-					parts = (chunk + suffix).split(b"\n")
-					for raw_line in reversed(parts[1:]):
-						parsed = parse_line(raw_line)
-						if parsed is not None:
-							rows.append(parsed)
-							if len(rows) > limit:
-								return rows
-					suffix = parts[0]
-				if position == 0 and suffix:
+					data = chunk if suffix_overflowed else chunk + suffix
+					end = len(data)
+					while True:
+						newline = data.rfind(b"\n", 0, end)
+						if newline < 0:
+							break
+						raw_line = data[newline + 1 : end]
+						if not suffix_overflowed and len(raw_line) <= max_line_bytes:
+							parsed = parse_line(raw_line)
+							if parsed is not None:
+								rows.append(parsed)
+								if len(rows) > limit:
+									return rows
+						suffix_overflowed = False
+						end = newline
+					suffix = data[:end]
+					if suffix_overflowed:
+						suffix = b""
+					elif len(suffix) > max_line_bytes:
+						suffix = b""
+						suffix_overflowed = True
+				if position == 0 and suffix and not suffix_overflowed:
 					parsed = parse_line(suffix)
 					if parsed is not None:
 						rows.append(parsed)

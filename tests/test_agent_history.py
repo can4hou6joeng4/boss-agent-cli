@@ -10,6 +10,7 @@ import pytest
 
 from click.testing import CliRunner
 
+import boss_agent_cli.automation.storage as storage_module
 from boss_agent_cli.automation.models import AutomationEvent, EventStatus
 from boss_agent_cli.automation.storage import AutomationStateError, AutomationStore
 from boss_agent_cli.main import cli
@@ -154,3 +155,38 @@ def test_read_events_tail_matches_forward_reader_across_chunk_boundaries(
 
 	assert events == expected[:limit]
 	assert has_more is (len(expected) > limit)
+
+
+def test_read_events_bounds_unterminated_oversized_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	"""无换行坏行被跨 chunk 扫描时，suffix 有界且较早事件仍可读。"""
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_CHUNK_BYTES", 64)
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_MAX_LINE_BYTES", 512)
+	store = AutomationStore(tmp_path)
+	path = store.root / "action-log.jsonl"
+	old_row = json.dumps(asdict(_event(0, EventStatus.DRY_RUN)), sort_keys=True).encode("utf-8")
+	malformed_unterminated = b'{"broken":"' + b"x" * 4096
+	path.write_bytes(old_row + b"\n" + malformed_unterminated)
+
+	events, has_more = store.read_events(1, EventStatus.DRY_RUN.value)
+
+	assert events == [json.loads(old_row)]
+	assert has_more is False
+
+
+def test_read_events_skips_oversized_row_between_trailing_newline_records(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""带尾换行的超长损坏行不会吞掉前后的合法记录。"""
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_CHUNK_BYTES", 64)
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_MAX_LINE_BYTES", 512)
+	store = AutomationStore(tmp_path)
+	path = store.root / "action-log.jsonl"
+	old_row = json.dumps(asdict(_event(0, EventStatus.DRY_RUN)), sort_keys=True).encode("utf-8")
+	new_row = json.dumps(asdict(_event(1, EventStatus.AUTO_EXECUTED)), sort_keys=True).encode("utf-8")
+	oversized = b'{"broken":"' + b"x" * 4096
+	path.write_bytes(old_row + b"\n" + oversized + b"\n" + new_row + b"\n")
+
+	events, has_more = store.read_events(2)
+
+	assert [event["candidate_key"] for event in events] == ["candidate-1", "candidate-0"]
+	assert has_more is False
