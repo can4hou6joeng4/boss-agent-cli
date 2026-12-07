@@ -42,10 +42,12 @@ Expected fixture output:
 
 ```text
 5/5 passed
-result: evals/results/<timestamp>-fixture.json
+result: evals/results/<timestamp>-<unique>-fixture.json
 ```
 
 Use `--results-dir /tmp/boss-eval-results` when verifying a clean worktree so result files stay outside it. Historical result files retain the scenario names and criteria used at the time.
+
+Every fixture or external evaluation exclusively creates a report with a unique suffix, so repeated or concurrent runs within one second do not overwrite earlier reports. The `*-fixture.json` / `*-external.json` globs remain valid. `result_path` is returned only after the report closes successfully. Serialization, write, or close errors propagate while cleanup attempts to remove the incomplete file; a cleanup failure only adds an exception note. Publication is not atomic, and a forcibly terminated process can leave an incomplete file. Concurrent readers should use the path returned after the report closes successfully rather than treating a newly visible JSON file as complete.
 
 ## Fixture First
 

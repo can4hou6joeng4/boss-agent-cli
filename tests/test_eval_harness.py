@@ -1,6 +1,10 @@
 import importlib.util
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -54,6 +58,165 @@ def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path)
 	assert len(result_files) == 1
 	persisted = json.loads(result_files[0].read_text(encoding="utf-8"))
 	assert persisted["summary"]["label"] == "5/5 passed"
+
+
+@pytest.fixture
+def fixed_report_module(monkeypatch):
+	module = load_eval_module()
+	clock = Mock()
+	clock.now.return_value = datetime(2026, 12, 7, 7, 0, 0, tzinfo=timezone.utc)
+	monkeypatch.setattr(module, "datetime", clock)
+	return module
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_reports_in_the_same_second_preserve_each_run(tmp_path, fixed_report_module, mode):
+	module = fixed_report_module
+	legacy_path = tmp_path / f"20261207T070000Z-{mode}.json"
+	legacy_path.write_text("previous report\n", encoding="utf-8")
+	first_input = {"synthetic": "first"}
+	first = module._write_report(first_input, results_dir=tmp_path, mode=mode)
+	first_content = Path(first["result_path"]).read_bytes()
+	second = module._write_report({"synthetic": "second"}, results_dir=tmp_path, mode=mode)
+
+	assert first["result_path"] != second["result_path"]
+	assert len(list(tmp_path.glob(f"*-{mode}.json"))) == 3
+	assert legacy_path.read_text(encoding="utf-8") == "previous report\n"
+	assert first_input == {"synthetic": "first"}
+	assert Path(first["result_path"]).read_bytes() == first_content
+	for report in (first, second):
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_concurrent_reports_keep_distinct_payloads(tmp_path, fixed_report_module, mode):
+	def write_report(index):
+		return fixed_report_module._write_report({"synthetic": index}, results_dir=tmp_path, mode=mode)
+
+	with ThreadPoolExecutor(max_workers=4) as executor:
+		reports = list(executor.map(write_report, range(12)))
+
+	assert len({report["result_path"] for report in reports}) == 12
+	assert len(list(tmp_path.glob(f"*-{mode}.json"))) == 12
+	for report in reports:
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
+
+
+def test_report_result_path_preserves_relative_directory(tmp_path, monkeypatch, fixed_report_module):
+	monkeypatch.chdir(tmp_path)
+	results_dir = Path("relative") / "reports"
+
+	report = fixed_report_module._write_report({"synthetic": "中文"}, results_dir=results_dir, mode="fixture")
+
+	result_path = Path(report["result_path"])
+	assert result_path.parent == results_dir
+	assert not result_path.is_absolute()
+	assert json.loads(result_path.read_text(encoding="utf-8")) == report
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink and parent traversal semantics")
+@pytest.mark.parametrize("lexical_directory_exists", [False, True])
+def test_report_follows_symlink_before_parent_directory(tmp_path, monkeypatch, fixed_report_module, lexical_directory_exists):
+	caller = tmp_path / "caller"
+	caller.mkdir()
+	real = tmp_path / "other" / "sub"
+	real.mkdir(parents=True)
+	(caller / "link").symlink_to(real, target_is_directory=True)
+	lexical_directory = caller / "reports"
+	if lexical_directory_exists:
+		lexical_directory.mkdir()
+	monkeypatch.chdir(caller)
+	results_dir = Path("link") / ".." / "reports"
+
+	report = fixed_report_module._write_report({"synthetic": "linked"}, results_dir=results_dir, mode="fixture")
+
+	result_path = Path(report["result_path"])
+	assert result_path.parent == results_dir
+	assert result_path.resolve().parent == real.parent / "reports"
+	assert json.loads(result_path.read_text(encoding="utf-8")) == report
+	assert list(lexical_directory.glob("*.json")) == []
+
+
+def test_report_serialization_failure_leaves_existing_reports_unchanged(tmp_path, fixed_report_module):
+	previous = tmp_path / "previous-fixture.json"
+	previous.write_text("previous report\n", encoding="utf-8")
+
+	with pytest.raises(TypeError):
+		fixed_report_module._write_report({"synthetic": object()}, results_dir=tmp_path, mode="fixture")
+
+	assert list(tmp_path.iterdir()) == [previous]
+	assert previous.read_text(encoding="utf-8") == "previous report\n"
+
+
+@pytest.mark.parametrize("failure_point", ["write", "close", "interrupt"])
+def test_report_io_failure_removes_only_its_incomplete_file(tmp_path, monkeypatch, fixed_report_module, failure_point):
+	module = fixed_report_module
+	previous = tmp_path / "previous-fixture.json"
+	previous.write_text("previous report\n", encoding="utf-8")
+	create_file = module.tempfile.NamedTemporaryFile
+	error = KeyboardInterrupt() if failure_point == "interrupt" else OSError("synthetic output failure")
+	created = []
+
+	class FailingOutput:
+		def __init__(self, *args, **kwargs):
+			self.output = create_file(*args, **kwargs)
+			self.name = self.output.name
+			created.append(self.output)
+
+		def __enter__(self):
+			return self
+
+		def __exit__(self, *args):
+			self.output.close()
+			if failure_point == "close":
+				raise error
+
+		def write(self, text):
+			if failure_point in ("write", "interrupt"):
+				self.output.write(text[:5])
+				raise error
+			return self.output.write(text)
+
+	monkeypatch.setattr(module.tempfile, "NamedTemporaryFile", FailingOutput)
+
+	with pytest.raises(type(error)) as raised:
+		module._write_report({"synthetic": "incomplete"}, results_dir=tmp_path, mode="fixture")
+
+	assert raised.value is error
+	assert len(created) == 1 and created[0].closed
+	assert list(tmp_path.iterdir()) == [previous]
+	assert previous.read_text(encoding="utf-8") == "previous report\n"
+
+
+def test_report_cleanup_failure_keeps_the_original_error(tmp_path, monkeypatch, fixed_report_module):
+	def denied_cleanup(self, *, missing_ok=False):
+		raise PermissionError("synthetic cleanup failure")
+
+	monkeypatch.setattr(Path, "unlink", denied_cleanup)
+
+	with pytest.raises(TypeError) as raised:
+		fixed_report_module._write_report({"synthetic": object()}, results_dir=tmp_path, mode="fixture")
+
+	assert "not JSON serializable" in str(raised.value)
+	assert any("synthetic cleanup failure" in note for note in raised.value.__notes__)
+	assert len(list(tmp_path.glob("*-fixture.json"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_eval_entry_points_preserve_same_second_reports(tmp_path, fixed_report_module, mode):
+	module = fixed_report_module
+	reports = []
+	for attempt in range(2):
+		if mode == "fixture":
+			report = module.run_fixture_eval(module.load_scenarios(), results_dir=tmp_path)
+		else:
+			report = _run_external(module, tmp_path, lambda scenario, payload: json.dumps(payload))
+		reports.append(report)
+
+	assert reports[0]["result_path"] != reports[1]["result_path"]
+	for report in reports:
+		assert report["summary"]["label"] == "5/5 passed"
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
 
 
 def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):

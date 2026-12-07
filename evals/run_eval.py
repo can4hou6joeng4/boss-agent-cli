@@ -5,6 +5,7 @@ import json
 import shlex
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -182,10 +183,21 @@ def _summarize(results: list[dict[str, Any]], *, mode: str) -> dict[str, Any]:
 def _write_report(report: dict[str, Any], *, results_dir: Path, mode: str) -> dict[str, Any]:
 	results_dir.mkdir(parents=True, exist_ok=True)
 	stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-	path = results_dir / f"{stamp}-{mode}.json"
 	report = dict(report)
-	report["result_path"] = str(path)
-	path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+	output = tempfile.NamedTemporaryFile(
+		mode="w", encoding="utf-8", dir=results_dir.resolve(), prefix=f"{stamp}-", suffix=f"-{mode}.json", delete=False
+	)
+	path = Path(output.name)
+	report["result_path"] = str(results_dir / path.name)
+	try:
+		with output:
+			output.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+	except BaseException as error:
+		try:
+			path.unlink(missing_ok=True)
+		except OSError as cleanup_error:
+			error.add_note(f"could not remove incomplete eval report: {cleanup_error}")
+		raise
 	return report
 
 
