@@ -42,10 +42,12 @@ uv run python evals/run_eval.py --mode fixture
 
 ```text
 5/5 passed
-result: evals/results/<timestamp>-fixture.json
+result: evals/results/<timestamp>-<unique>-fixture.json
 ```
 
 验收干净 worktree 时，可加 `--results-dir /tmp/boss-eval-results`，将结果保存在工作树外。历史结果文件保留生成时的场景名称和判据。
+
+每次 fixture 或 external 评测都排他创建带唯一后缀的报告，同秒重复或并发运行不会覆盖旧报告；`*-fixture.json` / `*-external.json` 查询方式保持可用。报告成功关闭后才返回 `result_path`；序列化、写入或关闭异常会向外传播，并尝试删除本次未完成的文件，清理失败只附加错误说明。报告不是原子发布，进程被强制终止仍可能留下不完整文件；并发读取时应使用报告成功关闭后返回的路径，而不是把新出现的 JSON 文件视为已完成。
 
 ## 优先使用 fixture
 
@@ -78,9 +80,13 @@ uv run python evals/run_eval.py --mode external --runner-cmd "./your-agent-runne
 
 `with_mcp` 与 `baseline` 都必须是对象，各自带 `tool_calls` 与 `envelopes` 两个数组；一侧确实没有调用或没有信封时写成空数组 `[]`，不要省略字段。`tool_calls` 的条目是带非空 `name` 的对象，`arguments` 可省略或为对象；`envelopes` 的条目是对象；可选的 `blocked_codes` / `recovery_actions` 若提供也必须是数组。
 
+运行记录顶层或信封 `hints` 中的 `next_actions` / `operator_actions` 若提供，必须是字符串数组；可以省略或写成 `[]`，但不能把动作字段本身设为 `null`。整个 `hints` 仍可为 `null`。fixture 和外部 runner 使用相同的校验规则。
+
 结构不符时该场景记为 `contract_error`，其余场景照常评分并写入报告。缺失的基线不会被当成「基线失败」来证明 MCP 更好。runner 与评估器之间统一用 UTF-8 交换数据。
 
 runner 失败、超时、返回非 JSON 或缺少可比较数据时，评估记为失败；不得回退到 fixture 数据，也不得换通道绕过平台风控停止要求。
+
+进程非零退出时，报告仅记录 `runner_error` 与数值返回码，不保存原始 stdout/stderr；执行层抛出 `OSError` 时，仅记录 `runner_error` 与固定诊断，不保存异常详情。失败场景的基线保持 `not_evaluated`，其余场景继续评分。这不代表整份报告已脱敏：场景文本、评分失败信息与结果路径仍需由调用方检查，输入应使用合成数据或预先脱敏的记录。
 
 ## 运行边界
 

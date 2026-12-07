@@ -139,7 +139,7 @@ def test_platforms_next_actions_keep_directory_and_replay(data_dir):
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
 	assert [shlex.split(action) for action in actions] == [
 		["boss", "--platform", "zhipin", "--data-dir", str(data_dir.resolve()), "status"],
-		["boss", "--data-dir", str(data_dir.resolve()), "schema"],
+		["boss", "--data-dir", str(data_dir.resolve()), "--role", "candidate", "schema"],
 	]
 	# 重放 status：只读原目录里的登录态，未登录时登录恢复提示必须指回同一目录。
 	replayed = CliRunner().invoke(cli, ["--json", *shlex.split(actions[0])[1:]])

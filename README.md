@@ -30,6 +30,7 @@
 boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟通、招聘者候选人处理和可恢复采集统一到一个 CLI。真人直接运行 `boss` 进入纯终端向导；Agent 使用 JSON、schema、MCP 或 Python API 调用同一套 workflow 与状态。`boss schema` 始终是能力真源。
 
 对 Agent 而言，它是一个可发现、可约束、可恢复的招聘 harness：`boss schema` 暴露能力，七键信封统一结果，MCP 与 Python API 复用同一套 workflow，长流程受平台风控边界与预算约束。
+它不是通用 Agent 运行时：接入方负责规划与工具选择，本项目负责执行招聘领域的命令和有状态流程。
 
 ## ⚠️ 运行边界
 
@@ -49,32 +50,22 @@ boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟�
 
 ## 🚀 快速开始
 
+先用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 安装：
+
 ```bash
-# 安装（uv 推荐；浏览器内核仅用于用户主动登录 / 本地导出）
 uv tool install boss-agent-cli
-boss doctor   # 缺浏览器内核时会给出可直接执行的安装命令
-
-# 真人入口：直接进入角色、平台和目标向导
-boss
-
-# Agent / 高级用户仍可直接调用命令
-boss doctor                                                   # 环境自检
-boss login                                                    # 登录（按平台选择链路）
-boss status                                                   # 验证登录态
-boss search "Golang" --city 广州 --welfare "双休,五险一金"     # 搜索 + 福利筛选
-boss search "Golang" --city 广州 --active 3d                  # 只看 3 日内活跃的 HR
-boss detail <security_id>                                     # 查看详情
-boss shortlist add <security_id> <job_id> --tags 后端,远程    # 加入本地候选池并打本地标签
-boss shortlist compare --tag 远程                             # 离线对比候选岗位
-boss stats                                                    # 本地统计
-
-# 招聘者模式
-boss hr candidates "Python" --city 101010100
-boss hr recommendations --job-id <encJobId>
-boss hr jobs list
 ```
 
-所有命令输出结构化 JSON（`ok` 判断成败，默认 `exit 0/1`；可选 `--exit-codes sysexits` 返回按错误类别区分的语义化退出码）。完整上手见 [快速上手](docs/getting-started.md)。
+安装后先验证能力目录和平台注册表。以下两条命令无需登录或浏览器，也不会请求招聘平台；成功时 stdout 返回 `ok: true` 的 JSON 信封。
+
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+- **求职者或招聘者**：运行 `boss` 进入终端向导。需要操作平台时，再按[上手指南](docs/getting-started.md)登录。
+- **Agent 集成**：从 [Agent Quickstart](docs/agent-quickstart.md) 开始，或直接查看下方 MCP 配置。
+- **验证与贡献**：运行[离线 fixture 评测](evals/README.md)检查预置轨迹与评分规则（不是线上性能基准），或阅读[贡献指南](CONTRIBUTING.md)。
 
 ## 🎭 角色与平台
 
@@ -93,9 +84,17 @@ boss --platform zhipin search "Python"     # --platform 默认即 zhipin，可�
 
 推荐先读：[Agent Quickstart](docs/agent-quickstart.md) · [Capability Matrix](docs/capability-matrix.md) · [Host Examples](docs/agent-hosts.md)
 
+**方式一：MCP（推荐）**。支持 `mcpServers` 配置的宿主可直接复制：
+
 ```json
-// 方式一：MCP（推荐）—— Claude Desktop / Cursor 等 MCP 宿主，暴露 90 个已实现工具
-{ "mcpServers": { "boss-agent": { "command": "uvx", "args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"] } } }
+{
+  "mcpServers": {
+    "boss-agent": {
+      "command": "uvx",
+      "args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"]
+    }
+  }
+}
 ```
 
 已发布到[官方 MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=boss-agent-cli)（`io.github.can4hou6joeng4/boss-agent-cli`），支持 Registry 的宿主可直接发现。
@@ -199,7 +198,7 @@ CLI (Click)
 
 ## 🤝 贡献者
 
-欢迎 Issue / PR：`git clone` → `feat/xxx` 分支 → 写测试 → `python scripts/quality_baseline.py`（Windows 中文系统可先 `$env:PYTHONUTF8='1'`）→ PR。详见 [CONTRIBUTING.md](CONTRIBUTING.md)，上手路径见 [快速上手](docs/getting-started.md)。可复现的离线 MCP 评测见 [`evals/README.md`](evals/README.md)。参与即表示同意遵守 [行为准则](CODE_OF_CONDUCT.md)。
+欢迎 Issue / PR：`git clone` → `feat/xxx` 分支 → 写测试 → `uv run python scripts/quality_baseline.py`（Windows 中文系统可先 `$env:PYTHONUTF8='1'`）→ PR。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。参与即表示同意遵守 [行为准则](CODE_OF_CONDUCT.md)。
 
 感谢每一位让 boss-agent-cli 变得更好的贡献者，去关注他们！❤️
 

@@ -128,7 +128,7 @@ git diff --check
 uv run python evals/run_eval.py --mode fixture
 ```
 
-预期输出 `5/5 passed`，结果写入 `evals/results/<时间戳>-fixture.json`。评测是本地证据，不进入 CI。
+预期输出 `5/5 passed`；`result:` 行给出 `evals/results/` 下的报告路径。评测是本地证据，不进入 CI。
 
 ## 维护者文档
 

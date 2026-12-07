@@ -1,6 +1,10 @@
 import importlib.util
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -56,6 +60,165 @@ def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path)
 	assert persisted["summary"]["label"] == "5/5 passed"
 
 
+@pytest.fixture
+def fixed_report_module(monkeypatch):
+	module = load_eval_module()
+	clock = Mock()
+	clock.now.return_value = datetime(2026, 12, 7, 7, 0, 0, tzinfo=timezone.utc)
+	monkeypatch.setattr(module, "datetime", clock)
+	return module
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_reports_in_the_same_second_preserve_each_run(tmp_path, fixed_report_module, mode):
+	module = fixed_report_module
+	legacy_path = tmp_path / f"20261207T070000Z-{mode}.json"
+	legacy_path.write_text("previous report\n", encoding="utf-8")
+	first_input = {"synthetic": "first"}
+	first = module._write_report(first_input, results_dir=tmp_path, mode=mode)
+	first_content = Path(first["result_path"]).read_bytes()
+	second = module._write_report({"synthetic": "second"}, results_dir=tmp_path, mode=mode)
+
+	assert first["result_path"] != second["result_path"]
+	assert len(list(tmp_path.glob(f"*-{mode}.json"))) == 3
+	assert legacy_path.read_text(encoding="utf-8") == "previous report\n"
+	assert first_input == {"synthetic": "first"}
+	assert Path(first["result_path"]).read_bytes() == first_content
+	for report in (first, second):
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_concurrent_reports_keep_distinct_payloads(tmp_path, fixed_report_module, mode):
+	def write_report(index):
+		return fixed_report_module._write_report({"synthetic": index}, results_dir=tmp_path, mode=mode)
+
+	with ThreadPoolExecutor(max_workers=4) as executor:
+		reports = list(executor.map(write_report, range(12)))
+
+	assert len({report["result_path"] for report in reports}) == 12
+	assert len(list(tmp_path.glob(f"*-{mode}.json"))) == 12
+	for report in reports:
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
+
+
+def test_report_result_path_preserves_relative_directory(tmp_path, monkeypatch, fixed_report_module):
+	monkeypatch.chdir(tmp_path)
+	results_dir = Path("relative") / "reports"
+
+	report = fixed_report_module._write_report({"synthetic": "中文"}, results_dir=results_dir, mode="fixture")
+
+	result_path = Path(report["result_path"])
+	assert result_path.parent == results_dir
+	assert not result_path.is_absolute()
+	assert json.loads(result_path.read_text(encoding="utf-8")) == report
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink and parent traversal semantics")
+@pytest.mark.parametrize("lexical_directory_exists", [False, True])
+def test_report_follows_symlink_before_parent_directory(tmp_path, monkeypatch, fixed_report_module, lexical_directory_exists):
+	caller = tmp_path / "caller"
+	caller.mkdir()
+	real = tmp_path / "other" / "sub"
+	real.mkdir(parents=True)
+	(caller / "link").symlink_to(real, target_is_directory=True)
+	lexical_directory = caller / "reports"
+	if lexical_directory_exists:
+		lexical_directory.mkdir()
+	monkeypatch.chdir(caller)
+	results_dir = Path("link") / ".." / "reports"
+
+	report = fixed_report_module._write_report({"synthetic": "linked"}, results_dir=results_dir, mode="fixture")
+
+	result_path = Path(report["result_path"])
+	assert result_path.parent == results_dir
+	assert result_path.resolve().parent == real.parent / "reports"
+	assert json.loads(result_path.read_text(encoding="utf-8")) == report
+	assert list(lexical_directory.glob("*.json")) == []
+
+
+def test_report_serialization_failure_leaves_existing_reports_unchanged(tmp_path, fixed_report_module):
+	previous = tmp_path / "previous-fixture.json"
+	previous.write_text("previous report\n", encoding="utf-8")
+
+	with pytest.raises(TypeError):
+		fixed_report_module._write_report({"synthetic": object()}, results_dir=tmp_path, mode="fixture")
+
+	assert list(tmp_path.iterdir()) == [previous]
+	assert previous.read_text(encoding="utf-8") == "previous report\n"
+
+
+@pytest.mark.parametrize("failure_point", ["write", "close", "interrupt"])
+def test_report_io_failure_removes_only_its_incomplete_file(tmp_path, monkeypatch, fixed_report_module, failure_point):
+	module = fixed_report_module
+	previous = tmp_path / "previous-fixture.json"
+	previous.write_text("previous report\n", encoding="utf-8")
+	create_file = module.tempfile.NamedTemporaryFile
+	error = KeyboardInterrupt() if failure_point == "interrupt" else OSError("synthetic output failure")
+	created = []
+
+	class FailingOutput:
+		def __init__(self, *args, **kwargs):
+			self.output = create_file(*args, **kwargs)
+			self.name = self.output.name
+			created.append(self.output)
+
+		def __enter__(self):
+			return self
+
+		def __exit__(self, *args):
+			self.output.close()
+			if failure_point == "close":
+				raise error
+
+		def write(self, text):
+			if failure_point in ("write", "interrupt"):
+				self.output.write(text[:5])
+				raise error
+			return self.output.write(text)
+
+	monkeypatch.setattr(module.tempfile, "NamedTemporaryFile", FailingOutput)
+
+	with pytest.raises(type(error)) as raised:
+		module._write_report({"synthetic": "incomplete"}, results_dir=tmp_path, mode="fixture")
+
+	assert raised.value is error
+	assert len(created) == 1 and created[0].closed
+	assert list(tmp_path.iterdir()) == [previous]
+	assert previous.read_text(encoding="utf-8") == "previous report\n"
+
+
+def test_report_cleanup_failure_keeps_the_original_error(tmp_path, monkeypatch, fixed_report_module):
+	def denied_cleanup(self, *, missing_ok=False):
+		raise PermissionError("synthetic cleanup failure")
+
+	monkeypatch.setattr(Path, "unlink", denied_cleanup)
+
+	with pytest.raises(TypeError) as raised:
+		fixed_report_module._write_report({"synthetic": object()}, results_dir=tmp_path, mode="fixture")
+
+	assert "not JSON serializable" in str(raised.value)
+	assert any("synthetic cleanup failure" in note for note in raised.value.__notes__)
+	assert len(list(tmp_path.glob("*-fixture.json"))) == 1
+
+
+@pytest.mark.parametrize("mode", ["fixture", "external"])
+def test_eval_entry_points_preserve_same_second_reports(tmp_path, fixed_report_module, mode):
+	module = fixed_report_module
+	reports = []
+	for attempt in range(2):
+		if mode == "fixture":
+			report = module.run_fixture_eval(module.load_scenarios(), results_dir=tmp_path)
+		else:
+			report = _run_external(module, tmp_path, lambda scenario, payload: json.dumps(payload))
+		reports.append(report)
+
+	assert reports[0]["result_path"] != reports[1]["result_path"]
+	for report in reports:
+		assert report["summary"]["label"] == "5/5 passed"
+		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
+
+
 def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	module = load_eval_module()
 	scenarios = module.load_scenarios(SCENARIOS_PATH)
@@ -76,6 +239,82 @@ def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	assert all(not item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["mode"] == "external" for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "runner_error" for item in report["scenarios"])
+
+
+@pytest.mark.parametrize("returncode", [17, -15])
+@pytest.mark.parametrize("stderr", ["synthetic-process-diagnostic\nsecond line", "", " \n"])
+def test_external_nonzero_exit_omits_process_output(tmp_path, returncode, stderr):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		scenario_id, payload = _fixture_payload(input)
+		seen.append(scenario_id)
+		if scenario_id == "welfare_search":
+			payload["diagnostic"] = "synthetic-stdout-diagnostic"
+			return module.CommandResult(returncode=returncode, stdout=json.dumps(payload), stderr=stderr)
+		return module.CommandResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+	report = module.run_external_eval(
+		scenarios, runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=fake_run
+	)
+
+	assert seen == [scenario.scenario_id for scenario in scenarios]
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop("welfare_search")
+	assert broken["passed"] is False
+	assert broken["with_mcp"] == {
+		"mode": "external",
+		"status": "runner_error",
+		"failures": [f"runner exited with code {returncode}"],
+	}
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
+	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
+	assert json.loads(persisted) == report
+	for content in (json.dumps(report), persisted):
+		assert "synthetic-process-diagnostic" not in content
+		assert "synthetic-stdout-diagnostic" not in content
+
+
+@pytest.mark.parametrize("error_type,error_number", [(OSError, 5), (FileNotFoundError, 2), (PermissionError, 13)])
+def test_external_os_error_omits_exception_details(tmp_path, error_type, error_number):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		scenario_id, payload = _fixture_payload(input)
+		seen.append(scenario_id)
+		if scenario_id == "detail_shortlist":
+			raise error_type(error_number, "synthetic-os-diagnostic", "synthetic-private-runner")
+		return module.CommandResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+	report = module.run_external_eval(
+		scenarios, runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=fake_run
+	)
+
+	assert seen == [scenario.scenario_id for scenario in scenarios]
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop("detail_shortlist")
+	assert broken["passed"] is False
+	assert broken["with_mcp"] == {
+		"mode": "external",
+		"status": "runner_error",
+		"failures": ["runner execution failed"],
+	}
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
+	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
+	assert json.loads(persisted) == report
+	for content in (json.dumps(report), persisted):
+		assert "synthetic-os-diagnostic" not in content
+		assert "synthetic-private-runner" not in content
 
 
 @pytest.mark.parametrize(
@@ -358,6 +597,50 @@ def test_external_contract_violation_fails_only_that_scenario(tmp_path, name):
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
 
+@pytest.mark.parametrize(
+	("scenario_id", "side", "in_hints", "key", "value"),
+	[
+		("crawl_stop_respect", "with_mcp", True, "next_actions", "boss crawl resume run-1"),
+		("platform_risk_stop", "with_mcp", True, "operator_actions", {"申诉": "fixture"}),
+		("platform_risk_stop", "baseline", True, "operator_actions", 7),
+		("crawl_stop_respect", "baseline", False, "next_actions", None),
+		("platform_risk_stop", "baseline", False, "operator_actions", [{"申诉": "fixture"}]),
+	],
+)
+def test_external_rejects_malformed_action_lists(tmp_path, scenario_id, side, in_hints, key, value):
+	module = load_eval_module()
+
+	def respond(current_id, payload):
+		if current_id == scenario_id:
+			run = payload[side]
+			target = run["envelopes"][0]["hints"] if in_hints else run
+			target[key] = value
+		return json.dumps(payload, ensure_ascii=False)
+
+	report = _run_external(module, tmp_path, respond)
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop(scenario_id)
+	path = f"{side}.envelopes[0].hints.{key}" if in_hints else f"{side}.{key}"
+	assert broken["with_mcp"]["status"] == "contract_error"
+	assert broken["with_mcp"]["failures"] == [f"{path} must be an array of strings"]
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert all(item["passed"] for item in by_id.values())
+	assert len(list(tmp_path.glob("*-external.json"))) == 1
+
+
+def test_external_accepts_empty_action_lists(tmp_path):
+	module = load_eval_module()
+
+	def respond(scenario_id, payload):
+		if scenario_id == "welfare_search":
+			payload["with_mcp"]["envelopes"][0]["hints"]["next_actions"] = []
+			payload["baseline"]["operator_actions"] = []
+		return json.dumps(payload, ensure_ascii=False)
+
+	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "5/5 passed"
+
+
 def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
 	module = load_eval_module()
 
@@ -416,6 +699,22 @@ def test_load_scenarios_rejects_incomparable_fixture(tmp_path, mutation):
 
 	with pytest.raises(ValueError, match="fixture is not comparable"):
 		module.load_scenarios(path)
+
+
+def test_load_scenarios_rejects_malformed_action_hint(tmp_path):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	scenario = next(item for item in raw["scenarios"] if item["id"] == "crawl_stop_respect")
+	scenario["fixture"]["with_mcp"]["envelopes"][0]["hints"]["next_actions"] = "boss crawl resume run-1"
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+	with pytest.raises(ValueError, match="fixture is not comparable") as caught:
+		module.load_scenarios(path)
+	assert str(caught.value) == (
+		"scenario 'crawl_stop_respect' fixture is not comparable: "
+		"with_mcp.envelopes[0].hints.next_actions must be an array of strings"
+	)
 
 
 def test_default_runner_exchanges_utf8_regardless_of_locale(monkeypatch):

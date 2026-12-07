@@ -42,10 +42,12 @@ Expected fixture output:
 
 ```text
 5/5 passed
-result: evals/results/<timestamp>-fixture.json
+result: evals/results/<timestamp>-<unique>-fixture.json
 ```
 
 Use `--results-dir /tmp/boss-eval-results` when verifying a clean worktree so result files stay outside it. Historical result files retain the scenario names and criteria used at the time.
+
+Every fixture or external evaluation exclusively creates a report with a unique suffix, so repeated or concurrent runs within one second do not overwrite earlier reports. The `*-fixture.json` / `*-external.json` globs remain valid. `result_path` is returned only after the report closes successfully. Serialization, write, or close errors propagate while cleanup attempts to remove the incomplete file; a cleanup failure only adds an exception note. Publication is not atomic, and a forcibly terminated process can leave an incomplete file. Concurrent readers should use the path returned after the report closes successfully rather than treating a newly visible JSON file as complete.
 
 ## Fixture First
 
@@ -78,9 +80,13 @@ uv run python evals/run_eval.py --mode external --runner-cmd "./your-agent-runne
 
 Both `with_mcp` and `baseline` must be objects, each carrying the `tool_calls` and `envelopes` arrays. When a run made no calls or produced no envelopes, report an empty array `[]` instead of omitting the field. Each `tool_calls` entry is an object with a non-empty `name`; `arguments` may be omitted or must be an object. Each `envelopes` entry is an object. The optional `blocked_codes` / `recovery_actions` must be arrays when present.
 
+When present at the run level or inside an envelope's `hints`, `next_actions` and `operator_actions` must be arrays of strings. Omit an action field or use `[]` instead of `null`. The `hints` field itself can still be `null`. The fixture and external runner modes share this validation.
+
 A scenario whose output does not match this shape is recorded as `contract_error`; the remaining scenarios are still scored and written to the report. A missing baseline is never counted as a failing baseline that proves the MCP run is better. The runner and the harness exchange data as UTF-8.
 
 If the runner fails, times out, returns non-JSON, or omits comparable data, the harness records a failure. It must not fall back to fixture data or switch to another channel to bypass a platform risk stop.
+
+For a nonzero process exit, the report records only `runner_error` and the numeric return code, not raw stdout/stderr. For an execution-layer `OSError`, it records only `runner_error` and a fixed diagnostic, not exception details. The failed scenario's baseline remains `not_evaluated`; other scenarios continue to be scored. This does not make the entire report redacted: callers must still review scenario text, scoring failures, and result paths, and supply synthetic or previously redacted records.
 
 ## Safety Rules
 

@@ -380,6 +380,8 @@ AI 命令同样读取 `--data-dir` 中的 AI 配置、`resumes/`、候选池与�
 
 `stats` / `interviews` / `cities` / `platforms` 的后继提示同样保留本次 `--data-dir`：漏斗统计的 `search` / `apply` / `pipeline` / `follow-up` 与 HTML 报表内的建议、面试列表后的 `search`、城市列表后的 `search --city`、平台清单逐个生成的 `--platform <名称> status`（以及兜底 `status` / `schema`）都携带经过 shell 参数转义的绝对目录，照提示执行时读写同一份缓存、登录态与索引。
 
+`platforms` 提供的 `schema` 提示还会携带本次解析出的 `--role`，以免跟随提示时回到配置里的默认角色。
+
 ### 平台配置校验
 
 `boss config set platform <名称>` 按当前平台注册表校验，内置可用值为 `zhipin`。已移除的平台、未知值和空值返回 `INVALID_PARAM`，不会创建或修改配置文件。
