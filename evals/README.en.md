@@ -86,6 +86,8 @@ A scenario whose output does not match this shape is recorded as `contract_error
 
 If the runner fails, times out, returns non-JSON, or omits comparable data, the harness records a failure. It must not fall back to fixture data or switch to another channel to bypass a platform risk stop.
 
+For a nonzero process exit, the report records only `runner_error` and the numeric return code, not raw stdout/stderr. For an execution-layer `OSError`, it records only `runner_error` and a fixed diagnostic, not exception details. The failed scenario's baseline remains `not_evaluated`; other scenarios continue to be scored. This does not make the entire report redacted: callers must still review scenario text, scoring failures, and result paths, and supply synthetic or previously redacted records.
+
 ## Safety Rules
 
 - No telemetry, analytics callbacks, remote logs, or usage tracking.
