@@ -340,6 +340,33 @@ def test_site_copy_matches_current_version_and_counts():
 	assert f"{tool_count} implemented MCP tools" in site_llms
 
 
+def test_social_preview_matches_current_version_and_counts():
+	"""社交预览图的 HTML 源文件必须跟运行时能力真源一致。"""
+	from boss_agent_cli import __version__
+	from boss_agent_cli.main import cli
+	from boss_agent_cli.schema.data import SCHEMA_DATA
+
+	content = _read("docs/assets/social-preview.html")
+	command_count = len(SCHEMA_DATA["commands"])
+	recruiter_count = len(cli.commands["hr"].commands)
+	tool_count = len(_load_mcp_tools())
+
+	match = re.search(
+		r'<div class="summary-line">\s*'
+		r'<strong>(\d+)</strong> top-level commands ·\s*'
+		r'<strong>(\d+)</strong> recruiter subcommands ·\s*'
+		r'<strong>(\d+)</strong> MCP tools ·\s*'
+		r'5/5 offline fixture eval\s*</div>',
+		content,
+	)
+	assert match, "docs/assets/social-preview.html 缺少当前能力统计"
+	assert tuple(map(int, match.groups())) == (command_count, recruiter_count, tool_count)
+
+	version_match = re.search(r'<div class="value">v([0-9.]+)</div>\s*<div class="label">Release', content)
+	assert version_match, "docs/assets/social-preview.html 缺少版本指标"
+	assert version_match.group(1) == __version__
+
+
 def test_contributing_documents_offline_mcp_evals():
 	"""离线评测必须能被贡献者发现：双语 CONTRIBUTING 说明场景、命令与运行方式。"""
 	zh = _read("CONTRIBUTING.md")
