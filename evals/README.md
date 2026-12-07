@@ -86,6 +86,8 @@ uv run python evals/run_eval.py --mode external --runner-cmd "./your-agent-runne
 
 runner 失败、超时、返回非 JSON 或缺少可比较数据时，评估记为失败；不得回退到 fixture 数据，也不得换通道绕过平台风控停止要求。
 
+进程非零退出时，报告仅记录 `runner_error` 与数值返回码，不保存原始 stdout/stderr；执行层抛出 `OSError` 时，仅记录 `runner_error` 与固定诊断，不保存异常详情。失败场景的基线保持 `not_evaluated`，其余场景继续评分。这不代表整份报告已脱敏：场景文本、评分失败信息与结果路径仍需由调用方检查，输入应使用合成数据或预先脱敏的记录。
+
 ## 运行边界
 
 - 不引入遥测、分析回调、远程日志或使用统计。

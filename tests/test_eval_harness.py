@@ -241,6 +241,82 @@ def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	assert all(item["with_mcp"]["status"] == "runner_error" for item in report["scenarios"])
 
 
+@pytest.mark.parametrize("returncode", [17, -15])
+@pytest.mark.parametrize("stderr", ["synthetic-process-diagnostic\nsecond line", "", " \n"])
+def test_external_nonzero_exit_omits_process_output(tmp_path, returncode, stderr):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		scenario_id, payload = _fixture_payload(input)
+		seen.append(scenario_id)
+		if scenario_id == "welfare_search":
+			payload["diagnostic"] = "synthetic-stdout-diagnostic"
+			return module.CommandResult(returncode=returncode, stdout=json.dumps(payload), stderr=stderr)
+		return module.CommandResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+	report = module.run_external_eval(
+		scenarios, runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=fake_run
+	)
+
+	assert seen == [scenario.scenario_id for scenario in scenarios]
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop("welfare_search")
+	assert broken["passed"] is False
+	assert broken["with_mcp"] == {
+		"mode": "external",
+		"status": "runner_error",
+		"failures": [f"runner exited with code {returncode}"],
+	}
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
+	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
+	assert json.loads(persisted) == report
+	for content in (json.dumps(report), persisted):
+		assert "synthetic-process-diagnostic" not in content
+		assert "synthetic-stdout-diagnostic" not in content
+
+
+@pytest.mark.parametrize("error_type,error_number", [(OSError, 5), (FileNotFoundError, 2), (PermissionError, 13)])
+def test_external_os_error_omits_exception_details(tmp_path, error_type, error_number):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		scenario_id, payload = _fixture_payload(input)
+		seen.append(scenario_id)
+		if scenario_id == "detail_shortlist":
+			raise error_type(error_number, "synthetic-os-diagnostic", "synthetic-private-runner")
+		return module.CommandResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+	report = module.run_external_eval(
+		scenarios, runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=fake_run
+	)
+
+	assert seen == [scenario.scenario_id for scenario in scenarios]
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop("detail_shortlist")
+	assert broken["passed"] is False
+	assert broken["with_mcp"] == {
+		"mode": "external",
+		"status": "runner_error",
+		"failures": ["runner execution failed"],
+	}
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
+	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
+	assert json.loads(persisted) == report
+	for content in (json.dumps(report), persisted):
+		assert "synthetic-os-diagnostic" not in content
+		assert "synthetic-private-runner" not in content
+
+
 @pytest.mark.parametrize(
 	"path,local_tokens",
 	[

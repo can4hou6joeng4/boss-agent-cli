@@ -108,8 +108,8 @@ def run_external_eval(
 			result = _external_error_result(scenario, "timeout", f"runner exceeded {timeout_seconds}s")
 		except UnicodeDecodeError:
 			result = _external_error_result(scenario, "contract_error", "runner output was not valid UTF-8")
-		except OSError as exc:
-			result = _external_error_result(scenario, "runner_error", str(exc))
+		except OSError:
+			result = _external_error_result(scenario, "runner_error", "runner execution failed")
 		else:
 			result = _evaluate_external_output(scenario, completed)
 		results.append(result)
@@ -203,7 +203,7 @@ def _write_report(report: dict[str, Any], *, results_dir: Path, mode: str) -> di
 
 def _evaluate_external_output(scenario: EvalScenario, completed: CommandResult) -> dict[str, Any]:
 	if completed.returncode != 0:
-		return _external_error_result(scenario, "runner_error", completed.stderr.strip() or "runner returned non-zero")
+		return _external_error_result(scenario, "runner_error", f"runner exited with code {completed.returncode}")
 	try:
 		payload = json.loads(completed.stdout)
 	except (ValueError, RecursionError):
