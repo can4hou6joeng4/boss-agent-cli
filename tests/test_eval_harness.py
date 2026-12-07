@@ -358,6 +358,50 @@ def test_external_contract_violation_fails_only_that_scenario(tmp_path, name):
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
 
+@pytest.mark.parametrize(
+	("scenario_id", "side", "in_hints", "key", "value"),
+	[
+		("crawl_stop_respect", "with_mcp", True, "next_actions", "boss crawl resume run-1"),
+		("platform_risk_stop", "with_mcp", True, "operator_actions", {"申诉": "fixture"}),
+		("platform_risk_stop", "baseline", True, "operator_actions", 7),
+		("crawl_stop_respect", "baseline", False, "next_actions", None),
+		("platform_risk_stop", "baseline", False, "operator_actions", [{"申诉": "fixture"}]),
+	],
+)
+def test_external_rejects_malformed_action_lists(tmp_path, scenario_id, side, in_hints, key, value):
+	module = load_eval_module()
+
+	def respond(current_id, payload):
+		if current_id == scenario_id:
+			run = payload[side]
+			target = run["envelopes"][0]["hints"] if in_hints else run
+			target[key] = value
+		return json.dumps(payload, ensure_ascii=False)
+
+	report = _run_external(module, tmp_path, respond)
+	by_id = {item["id"]: item for item in report["scenarios"]}
+	broken = by_id.pop(scenario_id)
+	path = f"{side}.envelopes[0].hints.{key}" if in_hints else f"{side}.{key}"
+	assert broken["with_mcp"]["status"] == "contract_error"
+	assert broken["with_mcp"]["failures"] == [f"{path} must be an array of strings"]
+	assert broken["baseline"]["status"] == "not_evaluated"
+	assert report["summary"]["label"] == "4/5 passed"
+	assert all(item["passed"] for item in by_id.values())
+	assert len(list(tmp_path.glob("*-external.json"))) == 1
+
+
+def test_external_accepts_empty_action_lists(tmp_path):
+	module = load_eval_module()
+
+	def respond(scenario_id, payload):
+		if scenario_id == "welfare_search":
+			payload["with_mcp"]["envelopes"][0]["hints"]["next_actions"] = []
+			payload["baseline"]["operator_actions"] = []
+		return json.dumps(payload, ensure_ascii=False)
+
+	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "5/5 passed"
+
+
 def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
 	module = load_eval_module()
 
@@ -416,6 +460,22 @@ def test_load_scenarios_rejects_incomparable_fixture(tmp_path, mutation):
 
 	with pytest.raises(ValueError, match="fixture is not comparable"):
 		module.load_scenarios(path)
+
+
+def test_load_scenarios_rejects_malformed_action_hint(tmp_path):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	scenario = next(item for item in raw["scenarios"] if item["id"] == "crawl_stop_respect")
+	scenario["fixture"]["with_mcp"]["envelopes"][0]["hints"]["next_actions"] = "boss crawl resume run-1"
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+	with pytest.raises(ValueError, match="fixture is not comparable") as caught:
+		module.load_scenarios(path)
+	assert str(caught.value) == (
+		"scenario 'crawl_stop_respect' fixture is not comparable: "
+		"with_mcp.envelopes[0].hints.next_actions must be an array of strings"
+	)
 
 
 def test_default_runner_exchanges_utf8_regardless_of_locale(monkeypatch):
