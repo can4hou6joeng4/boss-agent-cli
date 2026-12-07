@@ -1,14 +1,18 @@
 import contextlib
 import io
+import json
 import re
 import shlex
+import socket
 import subprocess
 import urllib.parse
 from importlib.metadata import metadata
 from pathlib import Path
+from unittest.mock import Mock
 
 import click
 import yaml
+from click.testing import CliRunner
 
 from boss_agent_cli.main import cli
 
@@ -80,6 +84,40 @@ def test_readme_and_contributing_link_getting_started_docs():
 	assert "docs/getting-started.en.md" in read("README.en.md")
 	assert "docs/getting-started.md" in read("CONTRIBUTING.md")
 	assert "docs/getting-started.en.md" in read("CONTRIBUTING.en.md")
+
+
+def _fenced_blocks(content: str, language: str) -> list[str]:
+	return re.findall(rf"^```{language}[ \t]*\n(.*?)^```[ \t]*$", content, re.M | re.S)
+
+
+def test_readme_mcp_configs_are_copyable_json():
+	for path in ("README.md", "README.en.md"):
+		blocks = [block for block in _fenced_blocks(read(path), "json") if "mcpServers" in block]
+		assert len(blocks) == 1, path
+		assert json.loads(blocks[0])["mcpServers"]["boss-agent"] == {
+			"command": "uvx",
+			"args": ["--from", "boss-agent-cli[mcp]", "boss-mcp"],
+		}, path
+
+
+def test_readme_local_quickstart_runs_without_login_or_network(tmp_path: Path, monkeypatch):
+	network = Mock(side_effect=AssertionError("local quickstart attempted a network call"))
+	monkeypatch.setattr(socket.socket, "connect", network)
+	monkeypatch.setattr(socket.socket, "connect_ex", network)
+	monkeypatch.setattr(socket, "getaddrinfo", network)
+	for path, heading in (("README.md", "## 🚀 快速开始"), ("README.en.md", "## 🚀 Quickstart")):
+		quickstart = read(path).split(heading + "\n", 1)[1].split("\n## ", 1)[0]
+		blocks = [block for block in _fenced_blocks(quickstart, "bash") if "boss schema" in block]
+		assert len(blocks) == 1, path
+		commands = [shlex.split(line) for line in blocks[0].splitlines() if line.strip()]
+		assert commands == [["boss", "schema", "--format", "native"], ["boss", "--json", "platforms"]], path
+		for command in commands:
+			result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), *command[1:]])
+			assert result.exit_code == 0, result.output
+			envelope = json.loads(result.stdout)
+			assert set(envelope) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+			assert envelope["ok"] is True
+		network.assert_not_called()
 
 
 def test_platform_risk_docs_exist_and_cover_sensitive_boundaries():

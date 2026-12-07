@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.commands.platforms import _render_platforms, platform_capability_data
@@ -74,9 +76,26 @@ def test_platforms_next_actions_name_every_listed_platform() -> None:
 	platform_names = [item["name"] for item in payload["data"]["platforms"]]
 	assert payload["hints"]["next_actions"] == [
 		*(f"boss --platform {name} --data-dir {_DEFAULT_DATA_DIR} status" for name in platform_names),
-		f"boss --data-dir {_DEFAULT_DATA_DIR} schema",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} --role candidate schema",
 	]
 	assert "<name>" not in " ".join(payload["hints"]["next_actions"])
+
+
+@pytest.mark.parametrize(("configured_role", "requested_role"), [("candidate", "recruiter"), ("recruiter", "candidate")])
+def test_platforms_schema_hint_preserves_role_override(tmp_path: Path, configured_role: str, requested_role: str) -> None:
+	data_dir = tmp_path / "local state"
+	data_dir.mkdir()
+	(data_dir / "config.json").write_text(json.dumps({"role": configured_role}), encoding="utf-8")
+	runner = CliRunner()
+	result = runner.invoke(cli, ["--data-dir", str(data_dir), "--role", requested_role, "--json", "platforms"])
+	assert result.exit_code == 0, result.output
+	actions = json.loads(result.stdout)["hints"]["next_actions"]
+	argv = next(shlex.split(action) for action in actions if action.endswith(" schema"))
+	assert argv[:3] == ["boss", "--data-dir", str(data_dir.resolve())]
+
+	followed = runner.invoke(cli, argv[1:])
+	assert followed.exit_code == 0, followed.output
+	assert json.loads(followed.stdout)["data"]["current_role"] == requested_role
 
 
 def test_platforms_can_filter_single_platform_by_registered_name() -> None:

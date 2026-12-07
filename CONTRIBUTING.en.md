@@ -152,7 +152,7 @@ The default `fixture` mode is fully offline: no platform calls and no login stat
 uv run python evals/run_eval.py --mode fixture
 ```
 
-Expected output is `5/5 passed`; results are written to `evals/results/<timestamp>-fixture.json`. The suite is local evidence, not a CI job.
+Expected output includes `5/5 passed`; the `result:` line gives the report path under `evals/results/`. The suite is local evidence, not a CI job.
 
 ## Adding an AI Provider
 
