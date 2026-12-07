@@ -64,7 +64,10 @@ async def probe(version: str, data_dir: Path, timeout: float) -> dict[str, Any]:
 	require("bridge" not in package.metadata.get_all("Provides-Extra", []), "安装包仍声明 bridge extra")
 	require(importlib.util.find_spec("boss_agent_cli.bridge") is None, "安装包仍包含 Bridge 模块")
 	bin_dir = Path(sys.executable).parent
-	boss = bin_dir / ("boss.exe" if os.name == "nt" else "boss")
+	suffix = ".exe" if os.name == "nt" else ""
+	boss = bin_dir / f"boss{suffix}"
+	boss_mcp = bin_dir / f"boss-mcp{suffix}"
+	require(boss_mcp.is_file(), f"目标虚拟环境缺少 {boss_mcp.name} 安装入口")
 	env = {**os.environ, "PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", ""), "PYTHONUTF8": "1"}
 	for key in ("PYTHONPATH", "PYTHONHOME"):
 		env.pop(key, None)
@@ -101,8 +104,8 @@ async def probe(version: str, data_dir: Path, timeout: float) -> dict[str, Any]:
 			require(bool(result["data"].get("commands")), "CLI schema 命令清单为空")
 
 	server = StdioServerParameters(
-		command=sys.executable,
-		args=["-m", "boss_agent_cli.mcp_server", "--data-dir", str(data_dir)],
+		command=str(boss_mcp),
+		args=["--data-dir", str(data_dir)],
 		cwd=data_dir,
 		env=env,
 	)
