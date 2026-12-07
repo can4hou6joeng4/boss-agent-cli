@@ -22,9 +22,17 @@ _TITLE_PAYLOADS = ("[/bold]", "[x]", "[HR] 王女士", "/tmp/a[/b]")
 
 
 def _capture_terminal_console(monkeypatch, *, width: int = 120):
-	"""force_terminal 才会走到 OSC 8 超链接编码；force_terminal=False 掩盖注入。"""
+	"""固定模拟 TTY 的尺寸和样式，避免 TERM=dumb 时 Rich 回退到 80 列。"""
 	stream = io.StringIO()
-	console = Console(file=stream, force_terminal=True, width=width, color_system="truecolor")
+	console = Console(
+		file=stream,
+		force_terminal=True,
+		width=width,
+		height=25,
+		color_system="truecolor",
+		no_color=False,
+		legacy_windows=False,
+	)
 	monkeypatch.setattr("boss_agent_cli.display.console", console)
 	return stream
 
