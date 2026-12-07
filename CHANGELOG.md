@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.96] - 2026-12-08
+
 ### Added
 
 - 新增 `boss agent history` 与 `boss_agent_history`：按时间倒序有限读取招聘自动化 `action-log`，支持状态筛选和 `pagination` 截断证据；只读本地审计日志，不发起平台请求（Issue #3504）。
