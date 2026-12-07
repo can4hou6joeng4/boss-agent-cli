@@ -88,6 +88,7 @@ main.py                 Click group、全局选项、用法错误的信封化翻
 ## 长流程、预算与风控
 
 - 批量采集、招聘者自动化、wizard workflow 都受五重约束：timeout、retry、请求 / 详情 / 墙钟预算、checkpoint、stop。
+- 启动采集的 workflow 仍在运行、已停止或失败，且结果和输入中均无子任务编号时，`boss wizard --status <run_id>` 可读取该步骤已保存的绑定，显示子任务状态、已落盘职位和产物。子任务完成不等于 workflow 完成；这项查询只读取本地数据，不改写断点或启动采集。
 - 命中账号风险、环境风险或安全验证页时，当前 workflow **立即停止并保存 checkpoint**，不做无界重试，也不通过 CDP / patchright / Cookie 提取绕过；恢复必须由用户显式发起。
 - 风控错误码与恢复文案的唯一真源是 `schema/error_codes.py` 与 `display.RISK_ERROR_CONTRACTS`。
 

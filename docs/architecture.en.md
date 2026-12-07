@@ -88,6 +88,7 @@ Design constraints:
 ## Long Workflows, Budget and Risk
 
 - Batch crawling, recruiter automation and wizard workflows are all constrained by five controls: timeout, retry, request / detail / wall-clock budget, checkpoint and stop.
+- For a running, stopped or failed crawl-start workflow with no child ID in the result or inputs, `boss wizard --status <run_id>` can read the binding saved by that step and show the child task's status, persisted jobs and artifacts. Child completion does not complete the workflow; this query only reads local data and does not rewrite checkpoints or start a crawl.
 - On account risk, environment risk or a security-verification page, the current workflow **stops immediately and saves a checkpoint**. There is no unbounded retry and no bypass through CDP, patchright or cookie extraction; resuming is explicit and user-driven.
 - The source of truth for risk error codes and recovery text is `schema/error_codes.py` and `display.RISK_ERROR_CONTRACTS`.
 
