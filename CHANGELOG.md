@@ -7,6 +7,7 @@
 ### Fixed
 
 - 同步社交预览 HTML 与 PNG 的公开能力统计到当前运行时真源，补充离线守卫避免命令、招聘者子命令、MCP 工具和版本再次漂移（Issue #3507）。
+- GitHub Pages 重跑使用按 workflow run 与 attempt 唯一化的 artifact 名称，避免重跑保留旧 artifact 时部署步骤因同名冲突失败（Issue #3509）。
 
 ## [3.9.96] - 2026-12-08
 

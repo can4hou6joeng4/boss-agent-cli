@@ -674,6 +674,18 @@ def test_workflow_run_scripts_do_not_expand_expressions():
 	assert checked >= 10
 
 
+def test_pages_artifact_name_is_unique_per_run_attempt():
+	"""Pages 重跑必须上传并选择唯一 artifact，避免同名 artifact 冲突。"""
+	workflow = load_yaml(".github/workflows/pages.yml")
+	steps = [step for _, step in _workflow_steps(".github/workflows/pages.yml")]
+	upload = next(step for step in steps if "upload-pages-artifact@" in str(step.get("uses", "")))
+	deploy = next(step for step in steps if "deploy-pages@" in str(step.get("uses", "")))
+	expected = "github-pages-${{ github.run_id }}-${{ github.run_attempt }}"
+	assert upload["with"]["name"] == expected
+	assert deploy["with"]["artifact_name"] == expected
+	assert workflow["jobs"]["deploy"]["environment"]["name"] == "github-pages"
+
+
 def test_release_workflow_does_not_restore_caches():
 	"""发布构建不吃缓存：master 上的 CI 写入的缓存会被带进持有 PyPI 令牌的环境。"""
 	steps = _workflow_steps(".github/workflows/release.yml")
