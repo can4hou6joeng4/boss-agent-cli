@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import importlib
 import io
 import json
@@ -345,6 +346,62 @@ def test_probe_rejects_missing_tools_and_wrong_envelope(probe_module):
 		probe_module.envelope('{"ok":true}')
 
 
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("installed", [False, True])
+def test_probe_requires_and_starts_the_installed_mcp_launcher(probe_module, monkeypatch, tmp_path, windows, installed):
+	stdio = pytest.importorskip("mcp.client.stdio")
+	import boss_agent_cli
+	from boss_agent_cli.platforms import list_platforms
+
+	prefix = tmp_path / "venv"
+	bin_dir = prefix / ("Scripts" if windows else "bin")
+	bin_dir.mkdir(parents=True)
+	suffix = ".exe" if windows else ""
+	launcher = bin_dir / f"boss-mcp{suffix}"
+	data_dir = tmp_path / "data"
+	data_dir.mkdir()
+	if installed:
+		launcher.touch()
+	monkeypatch.setattr(boss_agent_cli, "__file__", str(prefix / "boss_agent_cli" / "__init__.py"))
+	monkeypatch.setattr(
+		probe_module,
+		"sys",
+		SimpleNamespace(prefix=str(prefix), base_prefix=str(tmp_path / "base"), executable=str(bin_dir / f"python{suffix}")),
+	)
+	monkeypatch.setattr(
+		probe_module,
+		"os",
+		SimpleNamespace(name="nt" if windows else "posix", environ={}, pathsep=";" if windows else ":"),
+	)
+	distribution = SimpleNamespace(locate_file=lambda _: prefix, version=boss_agent_cli.__version__, metadata=MagicMock())
+	monkeypatch.setattr(probe_module.importlib.metadata, "distribution", lambda _: distribution)
+	monkeypatch.setattr(
+		probe_module,
+		"envelope",
+		lambda command, _: {
+			"ok": True,
+			"command": command,
+			"data": {"platforms": [{"name": name} for name in list_platforms()], "commands": ["schema"]},
+		},
+	)
+	run = MagicMock(side_effect=lambda argv, **_: SimpleNamespace(stdout=argv[4], stderr="", returncode=0))
+	monkeypatch.setattr(probe_module, "subprocess", SimpleNamespace(run=run))
+	launch = MagicMock(side_effect=probe_module.ProbeError("offline transport stub"))
+	monkeypatch.setattr(stdio, "stdio_client", launch)
+
+	with pytest.raises(probe_module.ProbeError, match="offline transport stub" if installed else "缺少 boss-mcp"):
+		asyncio.run(probe_module.probe(boss_agent_cli.__version__, data_dir, 10))
+	if not installed:
+		run.assert_not_called()
+		launch.assert_not_called()
+		return
+	launch.assert_called_once()
+	server = launch.call_args.args[0]
+	assert server.command == str(launcher)
+	assert server.args == ["--data-dir", str(data_dir)]
+	assert server.cwd == data_dir
+
+
 @pytest.mark.parametrize("sent,code", [(True, "CONFIRMATION_REQUIRED"), (False, "AUTH_REQUIRED")])
 def test_probe_rejects_unsafe_or_wrong_confirmation_result(probe_module, sent, code):
 	with pytest.raises(probe_module.ProbeError):
@@ -487,8 +544,6 @@ def test_failed_command_without_output_keeps_the_plain_message(verifier, monkeyp
 
 
 def test_probe_timeout_is_a_failed_json_report(probe_module, monkeypatch, capsys):
-	import asyncio
-
 	async def blocked(*args):
 		await asyncio.Future()
 
