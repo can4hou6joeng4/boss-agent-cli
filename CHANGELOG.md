@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [3.9.95] - 2026-12-07
+
+### Changed
+
+- 更新 CI 与发布流程使用的 `setup-uv`、GitHub Release action 固定版本，保持工作流依赖可审计。
+- 更新锁定的 `filelock` 与 `virtualenv` 补丁版本。
+- 更新锁定的 `cryptography` 至 51.0.0，并同步其平台构建依赖元数据。
+
 ## [3.9.94] - 2026-12-07
 
 ### Fixed
