@@ -114,18 +114,14 @@ def test_report_result_path_preserves_relative_directory(tmp_path, monkeypatch, 
 	assert json.loads(result_path.read_text(encoding="utf-8")) == report
 
 
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlink and parent traversal semantics")
 @pytest.mark.parametrize("lexical_directory_exists", [False, True])
 def test_report_follows_symlink_before_parent_directory(tmp_path, monkeypatch, fixed_report_module, lexical_directory_exists):
 	caller = tmp_path / "caller"
 	caller.mkdir()
 	real = tmp_path / "other" / "sub"
 	real.mkdir(parents=True)
-	try:
-		(caller / "link").symlink_to(real, target_is_directory=True)
-	except OSError:
-		if os.name == "nt":
-			pytest.skip("Windows environment cannot create directory symlinks")
-		raise
+	(caller / "link").symlink_to(real, target_is_directory=True)
 	lexical_directory = caller / "reports"
 	if lexical_directory_exists:
 		lexical_directory.mkdir()
