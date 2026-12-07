@@ -99,6 +99,7 @@
 
 | 能力 | CLI 命令 | 需要登录 | 通道 |
 |---|---|---|---|
+| 自动化历史 | `boss --role recruiter agent history` | 否 | 本地 `automation/action-log.jsonl`；有限倒序读取、状态筛选与 `pagination.has_more` |
 | 招聘者身份 | `boss hr whoami` | 是 | httpx；`identity` 为 1 才就绪，不切换身份 |
 | 投递申请列表 | `boss hr applications` | 是 | 招聘者平台适配器 |
 | 候选人搜索 | `boss hr candidates` | 是 | 招聘者平台适配器 |

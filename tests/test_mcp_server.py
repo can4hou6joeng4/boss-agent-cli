@@ -1741,6 +1741,40 @@ def test_call_tool_passes_per_tool_write_classification(monkeypatch):
 	assert captured == {"may_write": True}
 
 
+def test_agent_history_call_maps_argv_and_read_only_semantics(monkeypatch):
+	"""历史工具必须映射完整筛选参数，并以只读语义调用子进程。"""
+	from types import SimpleNamespace
+
+	from boss_agent_cli import mcp_server
+	from mcp.types import CallToolRequestParams
+
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+	captured: dict[str, object] = {}
+
+	async def fake_run(*args, **kwargs):
+		captured["args"] = args
+		captured["may_write"] = kwargs["may_write"]
+		return {"ok": True, "error": None}
+
+	monkeypatch.setattr(mcp_server, "_run_boss_async", fake_run)
+	result = asyncio.run(
+		mcp_server.call_tool(
+			None,
+			CallToolRequestParams(
+				name="boss_agent_history",
+				arguments={"limit": 7, "status": "DRY_RUN"},
+			),
+		)
+	)
+
+	assert result.is_error is False
+	assert captured == {
+		"args": ("agent", "history", "--limit", "7", "--status", "DRY_RUN"),
+		"may_write": False,
+	}
+
+
 @patch("server.subprocess.run")
 def test_run_boss_detaches_child_stdin_from_mcp_stdio(mock_run):
 	"""boss 子进程不应继承 MCP stdio 协议输入流。"""

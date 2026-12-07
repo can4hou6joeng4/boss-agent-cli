@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from boss_agent_cli.api.endpoints import INDUSTRY_CODES, JOB_TYPE_CODES, SCALE_CODES, STAGE_CODES
+from boss_agent_cli.automation.models import EventStatus
 from boss_agent_cli.platforms import list_platforms, list_recruiter_platforms
 from boss_agent_cli.schema.availability import availability_note, inject_availability
 from boss_agent_cli.schema.data import SCHEMA_DATA
@@ -693,16 +694,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 					},
 					"status": {
 						"type": "string",
-						"enum": [
-							"AUTO_EXECUTED",
-							"QUEUED_FOR_REVIEW",
-							"QUEUED_PENDING_ACTION",
-							"STOPPED_BY_SAFETY",
-							"CIRCUIT_BREAKER_OPEN",
-							"PLATFORM_VERIFICATION_REQUIRED",
-							"SKIPPED",
-							"DRY_RUN",
-						],
+						"enum": [status.value for status in EventStatus],
 						"description": "只返回指定状态的事件",
 					},
 				},

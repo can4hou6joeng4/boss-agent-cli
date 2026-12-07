@@ -2,6 +2,7 @@
 
 from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.api.endpoints import INDUSTRY_CODES
+from boss_agent_cli.automation.models import EventStatus
 from boss_agent_cli.capabilities import ALL_CAPABILITIES
 from boss_agent_cli.platforms import list_platforms
 from boss_agent_cli.schema.error_codes import ERROR_CODES
@@ -1437,16 +1438,7 @@ SCHEMA_DATA = {
 					"--status": {
 						"type": "string",
 						"default": None,
-						"enum": [
-							"AUTO_EXECUTED",
-							"QUEUED_FOR_REVIEW",
-							"QUEUED_PENDING_ACTION",
-							"STOPPED_BY_SAFETY",
-							"CIRCUIT_BREAKER_OPEN",
-							"PLATFORM_VERIFICATION_REQUIRED",
-							"SKIPPED",
-							"DRY_RUN",
-						],
+						"enum": [status.value for status in EventStatus],
 						"description": "只返回指定状态的事件",
 					},
 				},

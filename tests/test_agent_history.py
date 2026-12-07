@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
+
+import pytest
 
 from click.testing import CliRunner
 
 from boss_agent_cli.automation.models import AutomationEvent, EventStatus
 from boss_agent_cli.automation.storage import AutomationStateError, AutomationStore
 from boss_agent_cli.main import cli
+from boss_agent_cli.schema.data import SCHEMA_DATA
+from boss_agent_cli.schema.tool_catalog import build_tool_catalog
 
 
 def _event(index: int, status: EventStatus = EventStatus.AUTO_EXECUTED) -> AutomationEvent:
@@ -102,3 +107,50 @@ def test_read_events_preserves_fail_closed_path_errors(tmp_path: Path) -> None:
 		assert "不是普通文件" in str(error)
 	else:
 		raise AssertionError("目录形式的 action-log 必须 fail closed")
+
+
+def test_history_status_schema_matches_event_status_everywhere() -> None:
+	"""CLI/native/MCP 的历史状态枚举必须由同一组事件状态约束。"""
+	expected = [status.value for status in EventStatus]
+	native = SCHEMA_DATA["commands"]["agent"]["options"]["history"]["--status"]["enum"]
+	mcp_tool = next(tool for tool in build_tool_catalog() if tool.name == "boss_agent_history")
+	mcp = mcp_tool.input_schema["properties"]["status"]["enum"]
+
+	assert native == expected
+	assert mcp == expected
+
+
+@pytest.mark.parametrize(
+	("limit", "status"),
+	[
+		(1, None),
+		(2, EventStatus.DRY_RUN.value),
+		(1, EventStatus.AUTO_EXECUTED.value),
+		(10, None),
+	],
+)
+def test_read_events_tail_matches_forward_reader_across_chunk_boundaries(
+	tmp_path: Path, limit: int, status: str | None,
+) -> None:
+	"""尾部扫描跨 64 KiB、坏编码和非 object 行时保持 read_jsonl 的容错口径。"""
+	store = AutomationStore(tmp_path)
+	chunk_size = 64 * 1024
+	valid_rows = [
+		json.dumps(asdict(_event(0, EventStatus.DRY_RUN)), ensure_ascii=False, sort_keys=True).encode("utf-8"),
+		json.dumps(asdict(_event(1, EventStatus.AUTO_EXECUTED)), ensure_ascii=False, sort_keys=True).encode("utf-8"),
+		json.dumps(asdict(_event(2, EventStatus.DRY_RUN)), ensure_ascii=False, sort_keys=True).encode("utf-8"),
+	]
+	malformed_json = b'{"broken":"' + b"x" * (chunk_size + 17)
+	non_object = b" " * (chunk_size + 9) + b"[]"
+	malformed_utf8 = b'{"broken":"' + b"x" * (chunk_size + 23) + b'\xff"}'
+	path = store.root / "action-log.jsonl"
+	path.write_bytes(b"\n".join([valid_rows[0], malformed_json, valid_rows[1], non_object, malformed_utf8, valid_rows[2]]))
+
+	all_rows = store.read_jsonl("action-log.jsonl")
+	expected = list(reversed(all_rows))
+	if status is not None:
+		expected = [row for row in expected if row.get("status") == status]
+	events, has_more = store.read_events(limit, status)
+
+	assert events == expected[:limit]
+	assert has_more is (len(expected) > limit)
