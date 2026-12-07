@@ -404,6 +404,7 @@ def test_local_tool_schema_lists_every_cli_parameter(
 _READ_SINGLE_COMMAND_TOOLS = {
 	"boss_status": (status_cmd_module.status_cmd, {}, set()),
 	"boss_detail": (detail_cmd_module.detail_cmd, {}, set()),
+	"boss_agent_history": (agent_cmd_module.agent_group.commands["history"], {}, set()),
 	"boss_chat": (
 		chat_cmd_module.chat_cmd,
 		{"export_fmt": "format", "output_path": "output_file"},

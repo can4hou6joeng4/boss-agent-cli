@@ -679,6 +679,37 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 			input_schema={"type": "object", "properties": {}, "required": []},
 		),
 		ToolDefinition(
+			name="boss_agent_history",
+			description="招聘自动化：按时间倒序查看有限的历史事件，可按状态筛选；只读本地 action-log",
+			input_schema={
+				"type": "object",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 50,
+						"description": "最多返回多少条最新事件",
+					},
+					"status": {
+						"type": "string",
+						"enum": [
+							"AUTO_EXECUTED",
+							"QUEUED_FOR_REVIEW",
+							"QUEUED_PENDING_ACTION",
+							"STOPPED_BY_SAFETY",
+							"CIRCUIT_BREAKER_OPEN",
+							"PLATFORM_VERIFICATION_REQUIRED",
+							"SKIPPED",
+							"DRY_RUN",
+						],
+						"description": "只返回指定状态的事件",
+					},
+				},
+				"required": [],
+			},
+		),
+		ToolDefinition(
 			name="boss_agent_stop",
 			description="招聘自动化：打开熔断，停止后续自动执行",
 			input_schema={

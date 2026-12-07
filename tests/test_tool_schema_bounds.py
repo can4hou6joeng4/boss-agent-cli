@@ -77,6 +77,7 @@ _TOOL_PARAMS: dict[str, tuple[click.Command, dict[str, str]]] = {
 	"boss_stats": (stats.stats_cmd, {"days": "days"}),
 	"boss_agent_run": (_subcommand(agent.agent_group, "run"), {"limit": "limit"}),
 	"boss_agent_train": (_subcommand(agent.agent_group, "train"), {"limit": "limit"}),
+	"boss_agent_history": (_subcommand(agent.agent_group, "history"), {"limit": "limit"}),
 	"boss_ai_interview_prep": (_subcommand(ai_cmd.ai_group, "interview-prep"), {"count": "count"}),
 	"boss_ai_fit": (_subcommand(ai_cmd.ai_group, "fit"), {"limit": "limit"}),
 	"boss_ai_suggest_keywords": (_subcommand(ai_cmd.ai_group, "suggest-keywords"), {"limit": "limit"}),

@@ -95,6 +95,13 @@ _PENDING_LIST_COLUMNS: list[tuple[str, str, str]] = [
 	("动作", "action", "green"),
 	("状态", "status", "yellow"),
 ]
+_EVENT_HISTORY_COLUMNS: list[tuple[str, str, str]] = [
+	("时间", "ts", "dim"),
+	("动作", "action", "green"),
+	("状态", "status", "yellow"),
+	("候选人", "candidate_key", "cyan"),
+	("分数", "confidence", "magenta"),
+]
 
 
 def _hint_command(ctx: click.Context, command: str) -> str:
@@ -816,6 +823,51 @@ def agent_stats_cmd(ctx: click.Context) -> None:
 		"agent.stats",
 		stats,
 		render=lambda d: render_record_result(d, title="agent stats", next_steps=[_hint_command(ctx, "agent pending list")]),
+		hints=_agent_hints(ctx),
+	)
+
+
+@agent_group.command("history")
+@click.option(
+	"--limit",
+	default=50,
+	type=click.IntRange(min=1, max=500),
+	show_default=True,
+	help="最多返回多少条最新事件",
+)
+@click.option(
+	"--status",
+	default=None,
+	type=click.Choice([status.value for status in EventStatus]),
+	help="只返回指定状态的事件",
+)
+@click.pass_context
+def agent_history_cmd(ctx: click.Context, limit: int, status: str | None) -> None:
+	"""查看招聘自动化的历史事件时间线。"""
+	store = AutomationStore(ctx.obj["data_dir"])
+	try:
+		events, has_more = store.read_events(limit, status)
+	except AutomationStateError as exc:
+		_emit_state_error(ctx, "agent.history", exc)
+		return
+	handle_output(
+		ctx,
+		"agent.history",
+		{"events": events},
+		render=lambda data: render_list_result(
+			data.get("events", []),
+			"agent history",
+			_EVENT_HISTORY_COLUMNS,
+			next_steps=[_hint_command(ctx, "agent stats")],
+		),
+		pagination={
+			"limit": limit,
+			"returned": len(events),
+			"has_more": has_more,
+			"has_more_source": "action_log",
+			"order": "desc",
+			"status": status,
+		},
 		hints=_agent_hints(ctx),
 	)
 

@@ -237,7 +237,7 @@ def test_required_tools_present():
 		"boss_status", "boss_doctor", "boss_search", "boss_detail",
 		"boss_me", "boss_cities",
 		"boss_show", "boss_export", "boss_config", "boss_clean",
-		"boss_stats", "boss_agent_run", "boss_agent_review_approve",
+		"boss_stats", "boss_agent_run", "boss_agent_history", "boss_agent_review_approve",
 		"boss_agent_review_reject", "boss_agent_stop", "boss_ai_reply",
 		"boss_ai_interview_prep", "boss_ai_chat_coach",
 		"boss_resume_list", "boss_resume_show",
@@ -312,7 +312,7 @@ def test_crawl_tools_only_read_or_locally_shortlist_existing_runs():
 
 def test_tool_count():
 	"""工具总数应与当前注册一致。"""
-	assert len(TOOLS) == 90
+	assert len(TOOLS) == 91
 
 
 def test_mcp_tool_count_matches_readme():
@@ -2068,7 +2068,7 @@ def test_build_args_favorites_list_omits_page_when_absent():
 
 def test_tool_count_after_pr41():
 	"""协议服务工具总数应与当前 MCP 暴露能力完全一致。"""
-	assert len(TOOLS) == 90
+	assert len(TOOLS) == 91
 
 
 def test_build_args_shortlist_add():

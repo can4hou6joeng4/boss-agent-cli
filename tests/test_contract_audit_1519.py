@@ -169,7 +169,7 @@ def test_risk_contract_context_rewrites_operator_actions(tmp_path: Path) -> None
 
 
 def test_mcp_read_only_whitelist_covers_pure_read_tools() -> None:
-	for name in ("boss_agent_stats", "boss_agent_pending", "boss_agent_review", "boss_chat_summary"):
+	for name in ("boss_agent_stats", "boss_agent_history", "boss_agent_pending", "boss_agent_review", "boss_chat_summary"):
 		assert name in _READ_ONLY_TOOL_NAMES
 		assert _tool_may_write(name) is False
 
