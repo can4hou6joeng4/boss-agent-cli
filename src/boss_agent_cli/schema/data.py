@@ -2,6 +2,7 @@
 
 from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.api.endpoints import INDUSTRY_CODES
+from boss_agent_cli.automation.models import EventStatus
 from boss_agent_cli.capabilities import ALL_CAPABILITIES
 from boss_agent_cli.platforms import list_platforms
 from boss_agent_cli.schema.error_codes import ERROR_CODES
@@ -1425,6 +1426,22 @@ SCHEMA_DATA = {
 					"list": {},
 				},
 				"stats": {},
+				"history": {
+					"description": "查看招聘自动化的历史事件时间线。",
+					"--limit": {
+						"type": "int",
+						"default": 50,
+						"minimum": 1,
+						"maximum": 500,
+						"description": "最多返回多少条最新事件",
+					},
+					"--status": {
+						"type": "string",
+						"default": None,
+						"enum": [status.value for status in EventStatus],
+						"description": "只返回指定状态的事件",
+					},
+				},
 				"review": {
 				"description": "管理旧版本遗留的人工复核队列。",
 					"list": {},
@@ -1451,6 +1468,7 @@ SCHEMA_DATA = {
 				"review reject <id>": "拒绝旧版本复核项并记录跳过事件",
 				"pending list": "查看旧版本遗留的待执行动作队列",
 				"stats": "查看招聘自动化统计",
+				"history": "查看招聘自动化的历史事件时间线",
 				"control": "查看本地控制台入口信息",
 				"stop": "打开招聘自动化熔断",
 				"crawl": "候选人链路：新建或读取 crawl → shortlist → ai fit",

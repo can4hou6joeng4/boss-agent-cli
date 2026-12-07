@@ -59,6 +59,8 @@ class AutomationRunBusy(RuntimeError):
 
 _AUTOMATION_DIR = "automation"
 _STOP_FILE = "stop.json"
+_JSONL_TAIL_CHUNK_BYTES = 64 * 1024
+_JSONL_TAIL_MAX_LINE_BYTES = 1024 * 1024
 
 
 def _path_mode(path: Path) -> int | None:
@@ -522,6 +524,16 @@ class AutomationStore:
 	def append_event(self, event: AutomationEvent) -> None:
 		self._append_jsonl("action-log.jsonl", asdict(event))
 
+	def read_events(self, limit: int, status: str | None = None) -> tuple[list[dict[str, Any]], bool]:
+		"""读取有限的历史事件，最新事件排在前面。
+
+		从日志尾部扫描，找到 ``limit + 1`` 条匹配事件后停止；坏行沿用
+		``read_jsonl`` 的逐行损坏容错。调用方只拿到最多 ``limit`` 条，
+		并通过返回的标记知道是否还有更早的匹配事件。
+		"""
+		events = self._read_jsonl_tail("action-log.jsonl", limit, status)
+		return events[:limit], len(events) > limit
+
 	def append_review(self, item: ReviewItem) -> None:
 		self._append_jsonl("human-review-queue.jsonl", asdict(item))
 
@@ -732,6 +744,97 @@ class AutomationStore:
 				continue
 			if isinstance(parsed, dict):
 				rows.append(parsed)
+		return rows
+
+	def _read_jsonl_tail(
+		self, name: str, limit: int, status: str | None = None,
+	) -> list[dict[str, Any]]:
+		"""从 JSONL 尾部读取至多 ``limit + 1`` 条匹配的 object。"""
+		path = self.root / name
+		rows: list[dict[str, Any]] = []
+		try:
+			mode = _path_mode(path)
+		except (OSError, ValueError) as exc:
+			raise AutomationStateError(path, f"队列文件无法读取路径状态（{exc}）") from exc
+		if mode is None:
+			return rows
+		if stat.S_ISLNK(mode):
+			raise AutomationStateError(
+				path,
+				"队列文件无法读取：路径是悬空符号链接；请确认链接目标存在后重试，"
+				"文件损坏时先备份再修正或移除",
+			)
+		if not stat.S_ISREG(mode):
+			raise AutomationStateError(
+				path,
+				"队列文件无法读取：路径不是普通文件（目录 / FIFO / 设备）；"
+				"请确认文件可读（权限正常、路径不是目录）后重试，"
+				"文件损坏时先备份再修正或移除",
+			)
+
+		def parse_line(raw_line: bytes) -> dict[str, Any] | None:
+			try:
+				line = raw_line.decode("utf-8")
+			except UnicodeDecodeError:
+				return None
+			if not line.strip():
+				return None
+			try:
+				parsed = json.loads(line)
+			except (ValueError, RecursionError):
+				return None
+			if not isinstance(parsed, dict):
+				return None
+			if status is not None and parsed.get("status") != status:
+				return None
+			return parsed
+
+		chunk_size = _JSONL_TAIL_CHUNK_BYTES
+		max_line_bytes = _JSONL_TAIL_MAX_LINE_BYTES
+		position = 0
+		line_buffer = bytearray()
+		line_overflowed = False
+		try:
+			with path.open("rb") as handle:
+				handle.seek(0, os.SEEK_END)
+				position = handle.tell()
+				while position > 0 and len(rows) <= limit:
+					read_size = min(chunk_size, position)
+					position -= read_size
+					handle.seek(position)
+					chunk = handle.read(read_size)
+					if not chunk:
+						break
+					for byte in reversed(chunk):
+						if byte == 10:
+							if not line_overflowed:
+								parsed = parse_line(bytes(reversed(line_buffer)))
+								if parsed is not None:
+									rows.append(parsed)
+									if len(rows) > limit:
+										return rows
+							line_buffer.clear()
+							line_overflowed = False
+							continue
+						if line_overflowed:
+							continue
+						if len(line_buffer) >= max_line_bytes:
+							line_buffer.clear()
+							line_overflowed = True
+						else:
+							line_buffer.append(byte)
+				if position == 0 and line_buffer and not line_overflowed:
+					parsed = parse_line(bytes(reversed(line_buffer)))
+					if parsed is not None:
+						rows.append(parsed)
+		except FileNotFoundError:
+			return []
+		except OSError as exc:
+			raise AutomationStateError(
+				path,
+				f"队列文件无法读取（{exc}）；请确认文件可读（权限正常、路径不是目录）后重试，"
+				"文件损坏时先备份再修正或移除",
+			) from exc
 		return rows
 
 	def write_jsonl(self, name: str, rows: list[dict[str, Any]]) -> None:

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from boss_agent_cli.api.endpoints import INDUSTRY_CODES, JOB_TYPE_CODES, SCALE_CODES, STAGE_CODES
+from boss_agent_cli.automation.models import EventStatus
 from boss_agent_cli.platforms import list_platforms, list_recruiter_platforms
 from boss_agent_cli.schema.availability import availability_note, inject_availability
 from boss_agent_cli.schema.data import SCHEMA_DATA
@@ -677,6 +678,28 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 			name="boss_agent_stats",
 			description="招聘自动化：查看执行、跳过、历史队列和熔断统计",
 			input_schema={"type": "object", "properties": {}, "required": []},
+		),
+		ToolDefinition(
+			name="boss_agent_history",
+			description="招聘自动化：按时间倒序查看有限的历史事件，可按状态筛选；只读本地 action-log",
+			input_schema={
+				"type": "object",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 500,
+						"default": 50,
+						"description": "最多返回多少条最新事件",
+					},
+					"status": {
+						"type": "string",
+						"enum": [status.value for status in EventStatus],
+						"description": "只返回指定状态的事件",
+					},
+				},
+				"required": [],
+			},
 		),
 		ToolDefinition(
 			name="boss_agent_stop",

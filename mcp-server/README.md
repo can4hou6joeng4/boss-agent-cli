@@ -73,7 +73,7 @@ MCP Server 内部调用 `boss` CLI 时会关闭子进程 stdin，避免子进程
 
 ## 可用工具
 
-当前 MCP Server 暴露 **90 个已实现工具**。
+当前 MCP Server 暴露 **91 个已实现工具**。
 
 ### 能力范围与恢复指引
 
@@ -100,6 +100,7 @@ MCP Server 内部调用 `boss` CLI 时会关闭子进程 stdin，避免子进程
 | `boss_schema` | 只读能力真源（命令、枚举、错误码与 wizard catalog） |
 | `boss_config` | 查看和修改配置项 |
 | `boss_clean` | 清理过期缓存和临时文件 |
+| `boss_agent_history` | 按时间倒序查看有限的招聘自动化历史事件，可按状态筛选 |
 
 ### 职位发现与本地整理
 

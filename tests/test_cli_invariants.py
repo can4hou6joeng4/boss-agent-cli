@@ -564,6 +564,7 @@ def test_every_public_option_has_help_text() -> None:
 _LEGACY_ENVELOPE_COMMANDS = frozenset({
 	"agent.control",
 	"agent.crawl",
+	"agent.history",
 	"agent.pending.list",
 	"agent.review.approve",
 	"agent.review.list",

@@ -237,7 +237,7 @@ def test_required_tools_present():
 		"boss_status", "boss_doctor", "boss_search", "boss_detail",
 		"boss_me", "boss_cities",
 		"boss_show", "boss_export", "boss_config", "boss_clean",
-		"boss_stats", "boss_agent_run", "boss_agent_review_approve",
+		"boss_stats", "boss_agent_run", "boss_agent_history", "boss_agent_review_approve",
 		"boss_agent_review_reject", "boss_agent_stop", "boss_ai_reply",
 		"boss_ai_interview_prep", "boss_ai_chat_coach",
 		"boss_resume_list", "boss_resume_show",
@@ -312,7 +312,7 @@ def test_crawl_tools_only_read_or_locally_shortlist_existing_runs():
 
 def test_tool_count():
 	"""工具总数应与当前注册一致。"""
-	assert len(TOOLS) == 90
+	assert len(TOOLS) == 91
 
 
 def test_mcp_tool_count_matches_readme():
@@ -1741,6 +1741,40 @@ def test_call_tool_passes_per_tool_write_classification(monkeypatch):
 	assert captured == {"may_write": True}
 
 
+def test_agent_history_call_maps_argv_and_read_only_semantics(monkeypatch):
+	"""历史工具必须映射完整筛选参数，并以只读语义调用子进程。"""
+	from types import SimpleNamespace
+
+	from boss_agent_cli import mcp_server
+	from mcp.types import CallToolRequestParams
+
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+	captured: dict[str, object] = {}
+
+	async def fake_run(*args, **kwargs):
+		captured["args"] = args
+		captured["may_write"] = kwargs["may_write"]
+		return {"ok": True, "error": None}
+
+	monkeypatch.setattr(mcp_server, "_run_boss_async", fake_run)
+	result = asyncio.run(
+		mcp_server.call_tool(
+			None,
+			CallToolRequestParams(
+				name="boss_agent_history",
+				arguments={"limit": 7, "status": "DRY_RUN"},
+			),
+		)
+	)
+
+	assert result.is_error is False
+	assert captured == {
+		"args": ("agent", "history", "--limit", "7", "--status", "DRY_RUN"),
+		"may_write": False,
+	}
+
+
 @patch("server.subprocess.run")
 def test_run_boss_detaches_child_stdin_from_mcp_stdio(mock_run):
 	"""boss 子进程不应继承 MCP stdio 协议输入流。"""
@@ -2068,7 +2102,7 @@ def test_build_args_favorites_list_omits_page_when_absent():
 
 def test_tool_count_after_pr41():
 	"""协议服务工具总数应与当前 MCP 暴露能力完全一致。"""
-	assert len(TOOLS) == 90
+	assert len(TOOLS) == 91
 
 
 def test_build_args_shortlist_add():

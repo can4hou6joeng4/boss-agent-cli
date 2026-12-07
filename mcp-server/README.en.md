@@ -49,7 +49,7 @@ Add the server in Cursor Settings -> MCP Servers:
 
 ## Available tools
 
-The current MCP server exposes **90 implemented tools**.
+The current MCP server exposes **91 implemented tools**.
 
 ### Capability scope and recovery hints
 
@@ -76,6 +76,7 @@ The envelope's `hints.next_actions` contains follow-up CLI commands, which canno
 | `boss_schema` | Read the capability source of truth (commands, enums, error codes, wizard catalog) |
 | `boss_config` | View or update configuration |
 | `boss_clean` | Remove stale cache and temp files |
+| `boss_agent_history` | Read a bounded, newest-first recruiter automation event history, optionally filtered by status |
 
 ### Job discovery and local organization
 

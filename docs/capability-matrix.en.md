@@ -99,6 +99,7 @@ Recruiter-side native candidate favorites are not yet supported, including addin
 
 | Capability | CLI command | Login required | Transport |
 |---|---|---|---|
+| Automation history | `boss --role recruiter agent history` | No | Local `automation/action-log.jsonl`; bounded newest-first reads, status filtering, and `pagination.has_more` |
 | Recruiter identity | `boss hr whoami` | Yes | httpx; ready only when `identity` is 1; does not switch identity |
 | Application inbox | `boss hr applications` | Yes | Recruiter platform adapter |
 | Candidate search | `boss hr candidates` | Yes | Recruiter platform adapter |

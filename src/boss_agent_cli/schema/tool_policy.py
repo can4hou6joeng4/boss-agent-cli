@@ -44,6 +44,7 @@ READ_ONLY_TOOL_NAMES = frozenset({
 	"boss_crawl_results",
 	"boss_chat_summary",
 	"boss_agent_stats",
+	"boss_agent_history",
 	"boss_agent_pending",
 	"boss_agent_review",
 	"boss_config",

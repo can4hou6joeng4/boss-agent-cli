@@ -26,6 +26,7 @@ _ENUM_KEYS: frozenset[str] = frozenset(
 		"lang",
 		"tone",
 		"type",
+		"status",
 		# resume init 的 --template 目前仅接受 default；显式空串原样下发由 CLI 拒绝。
 		"template",
 		# preset / watch / batch-greet 的筛选键是 Click Choice（Issue #1180）。
@@ -476,6 +477,14 @@ def _build_args(tool_name: str, arguments: dict[str, Any]) -> list[str]:
 
 	if name == "agent_stats":
 		return ["agent", "stats"]
+
+	if name == "agent_history":
+		args = ["agent", "history"]
+		if arguments.get("limit") is not None:
+			args.extend(_option_pair("--limit", str(arguments["limit"])))
+		if arguments.get("status") is not None:
+			args.extend(_option_pair("--status", str(arguments["status"])))
+		return args
 
 	if name == "agent_stop":
 		args = ["agent", "stop"]
