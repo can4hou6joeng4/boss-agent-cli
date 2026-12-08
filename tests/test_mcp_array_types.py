@@ -57,10 +57,13 @@ _INVALID_CASES = [
 
 def _arguments(tool) -> dict:
 	properties = tool.input_schema["properties"]
-	return {
+	arguments = {
 		key: properties[key].get("default", properties[key].get("enum", ["synthetic"])[0])
 		for key in tool.input_schema.get("required", [])
 	}
+	if tool.name == "boss_wizard":
+		arguments.update({"role": "candidate", "platform": "zhipin", "goal": "search"})
+	return arguments
 
 
 def _call(tool, arguments):

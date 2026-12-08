@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 from mcp.types import CallToolRequestParams
@@ -45,6 +46,9 @@ def test_call_tool_rejects_conditionally_required_without_subprocess(
 	arguments: dict[str, str],
 	expected: str,
 ) -> None:
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+
 	async def fail_if_called(*args: object, **kwargs: object) -> None:
 		raise AssertionError("条件必填缺失不应触达 CLI 子进程")
 
