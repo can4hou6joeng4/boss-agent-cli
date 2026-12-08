@@ -1427,7 +1427,7 @@ SCHEMA_DATA = {
 				},
 				"stats": {},
 				"history": {
-					"description": "查看招聘自动化的历史事件时间线。",
+					"description": "按追加顺序倒序查看招聘自动化历史；pagination.skipped_oversized_lines 报告本次扫描跳过的超限行数。",
 					"--limit": {
 						"type": "int",
 						"default": 50,

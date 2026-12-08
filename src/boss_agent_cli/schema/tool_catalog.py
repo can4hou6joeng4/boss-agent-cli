@@ -681,7 +681,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_agent_history",
-			description="招聘自动化：按时间倒序查看有限的历史事件，可按状态筛选；只读本地 action-log",
+			description="招聘自动化：按本地 action-log 的追加顺序倒序查看历史，可按状态筛选；pagination.skipped_oversized_lines 报告本次扫描跳过的超限行数",
 			input_schema={
 				"type": "object",
 				"properties": {
