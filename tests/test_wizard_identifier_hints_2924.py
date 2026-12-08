@@ -29,8 +29,10 @@ def _stopped_run(inner: Any) -> dict[str, Any]:
 	}
 
 
-def test_container_inner_run_id_is_not_turned_into_a_command(tmp_path: Path) -> None:
-	run = _stopped_run({"nested": [1, 2]})
+@pytest.mark.parametrize("current_id", [{"nested": [1, 2]}, [], "", "\ud800", "bad\x00id"])
+def test_invalid_inner_run_id_does_not_fall_back_to_legacy_binding(tmp_path: Path, current_id: Any) -> None:
+	run = _stopped_run(current_id)
+	run["steps"][0]["result"]["data"]["run_id"] = "unbound-legacy-crawl"
 
 	assert wizard._workflow_inner_run_id(run) == ""
 	hints = wizard._workflow_hints(_ctx(tmp_path), run)

@@ -3757,11 +3757,24 @@ def test_wizard_status_on_replayable_failed_run_still_suggests_resume(tmp_path):
 	]
 
 
-@pytest.mark.parametrize("legacy_binding", [False, True])
-def test_wizard_stopped_run_only_offers_bound_crawl_status(tmp_path, legacy_binding):
+@pytest.mark.parametrize(("legacy_binding", "parent_id", "inner_id"), [
+	(False, "wrn_crawl", "crw_inner"),
+	(True, "wrn_crawl", "-crawl fixture"),
+	(False, " wrn_crawl ", " crw_inner "),
+])
+def test_wizard_stopped_run_only_offers_bound_crawl_status(tmp_path, legacy_binding, parent_id, inner_id):
 	"""停止与后续查询都只建议检查状态，保留同一数据目录和子任务的停止请求。"""
-	inner_id = "-crawl fixture" if legacy_binding else "crw_inner"
 	binding = {"data": {"run_id": inner_id}} if legacy_binding else {"inner_run_id": inner_id}
+	settings = CrawlSettings(
+		query="Python",
+		city_code="101010100",
+		pages=1,
+		with_detail=False,
+		profile_path=tmp_path / "crawl" / "chrome-profile",
+		chrome_path=None,
+		cdp_port=9333,
+		hook_profile="none",
+	)
 	plan = WorkflowPlan(
 		role="candidate",
 		platform="zhipin",
@@ -3771,35 +3784,42 @@ def test_wizard_stopped_run_only_offers_bound_crawl_status(tmp_path, legacy_bind
 		mode="headless",
 	)
 	with WorkflowStore(tmp_path) as store:
-		store.create("wrn_crawl", plan)
-		store.update_run("wrn_crawl", status="running", current_step="crawl_start")
-		store.update_step("wrn_crawl", "crawl_start", status="running", result=binding)
+		store.create(parent_id, plan)
+		store.update_run(parent_id, status="running", current_step="crawl_start")
+		store.update_step(parent_id, "crawl_start", status="running", result=binding)
 		store.cache.create_crawl_run(
 			inner_id,
-			{"query": "Python"},
+			settings.as_dict(),
 			str(tmp_path / "crawl" / "runs" / inner_id),
 		)
 		assert store.cache.get_crawl_run(inner_id)["stop_requested"] is False
 
 	runner = CliRunner()
 	prefix = ["boss", "--data-dir", str(tmp_path.resolve())]
-	child_args = ["--", inner_id] if legacy_binding else [inner_id]
+	child_args = ["--", inner_id] if inner_id.startswith("-") else [inner_id]
 	for flag in ("--stop", "--status"):
-		result = runner.invoke(cli, ["--json", "--data-dir", str(tmp_path), "wizard", flag, "wrn_crawl"])
+		result = runner.invoke(cli, ["--json", "--data-dir", str(tmp_path), "wizard", flag, parent_id])
 		assert result.exit_code == 0, result.output
 		envelope = json.loads(result.stdout)
 		assert envelope["data"]["status"] == "stopped"
 		with WorkflowStore(tmp_path) as store:
 			assert store.cache.get_crawl_run(inner_id)["stop_requested"] is True
-		assert [shlex.split(action) for action in envelope["hints"]["next_actions"]] == [
+		actions = [shlex.split(action) for action in envelope["hints"]["next_actions"]]
+		assert actions == [
 			[*prefix, "crawl", "status", *child_args],
-			[*prefix, "wizard", "--status", "wrn_crawl"],
+			[*prefix, "wizard", "--status", parent_id],
 		]
 		assert any("恢复会清除停止标记" in action for action in envelope["hints"]["operator_actions"])
+		child_status = runner.invoke(cli, ["--json", *actions[0][1:]])
+		assert child_status.exit_code == 0, child_status.output
+		child_payload = json.loads(child_status.stdout)
+		assert child_payload["data"]["run_id"] == inner_id
+		assert child_payload["data"]["stop_requested"] is True
+		assert all("crawl resume" not in action for action in child_payload["hints"]["next_actions"])
 
 
 def test_wizard_stop_hints_quote_run_id_with_shell_metacharacters(tmp_path):
-	"""run_id 是本地自由文本，拼进可执行提示前必须按 shell 参数转义。"""
+	"""没有子绑定时，父任务状态提示也保留并转义原始 run_id。"""
 	plan = WorkflowPlan(
 		role="candidate",
 		platform="zhipin",
@@ -3808,7 +3828,7 @@ def test_wizard_stop_hints_quote_run_id_with_shell_metacharacters(tmp_path):
 		requested_steps=("local_shortlist",),
 		mode="headless",
 	)
-	run_id = "wrn; echo pwn"
+	run_id = " wrn; checkpoint "
 	with WorkflowStore(tmp_path) as store:
 		store.create(run_id, plan)
 

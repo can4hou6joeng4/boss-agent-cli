@@ -159,22 +159,15 @@ def _run_after_stop(store: WorkflowStore, run_id: str) -> dict[str, Any]:
 		return {"run_id": run_id, "status": "stopped", "steps": []}
 
 
-def _usable_identifier(value: Any) -> str | None:
+def _usable_identifier(value: Any, *, preserve_whitespace: bool = False) -> str | None:
 	"""只接受可直接放进命令参数的可读标识；容器 / 空串一律跳过。
 
 	``hints.next_actions`` 是给 Agent 执行的命令，不是展示文本。断点字段漂移成
 	对象 / 列表时 ``str()`` 只会产出 Python repr，执行必然失败（Issue #2924）。
 	"""
-	if not isinstance(value, str):
+	if not isinstance(value, str) or not value.strip() or "\x00" in value or not is_utf8_encodable(value):
 		return None
-	text = value.strip()
-	if not text:
-		return None
-	try:
-		text.encode("utf-8")
-	except UnicodeEncodeError:
-		return None
-	return text
+	return value if preserve_whitespace else value.strip()
 
 
 def _workflow_inner_run_id(run: Mapping[str, Any]) -> str:
@@ -189,9 +182,10 @@ def _workflow_inner_run_id(run: Mapping[str, Any]) -> str:
 		result = step.get("result") or {}
 		if not isinstance(result, Mapping):
 			continue
-		inner = _usable_identifier(result.get("inner_run_id"))
-		if inner is None and isinstance(result.get("data"), Mapping):
-			inner = _usable_identifier(result["data"].get("run_id"))
+		bound = result.get("inner_run_id")
+		if bound is None and isinstance(result.get("data"), Mapping):
+			bound = result["data"].get("run_id")
+		inner = _usable_identifier(bound, preserve_whitespace=True)
 		if inner:
 			return inner
 	return ""
@@ -224,31 +218,29 @@ def _workflow_hints(ctx: click.Context, run: Mapping[str, Any]) -> dict[str, lis
 			"operator_actions": list(RISK_ERROR_CONTRACTS[code]["operator_actions"]),
 		}
 	if run.get("status") == "stopped":
-		run_id = _usable_identifier(run.get("run_id"))
-		if run_id and (inner_run_id := _workflow_inner_run_id(run)):
-			child_status = boss_command_for_ctx(
-				ctx, f"crawl status {positional_hint(inner_run_id)}", include_data_dir=True,
-			)
-			parent_status = boss_command_for_ctx(
-				ctx, f"wizard --status {shell_argument(run_id)}", include_data_dir=True,
-			)
-			return {
-				"next_actions": [child_status, parent_status],
-				"operator_actions": [
-					f"先用 {child_status} 核对内部采集状态；如需继续，由操作者确认断点有效且无平台风险后明确恢复。"
-					"恢复会清除停止标记。",
-				],
-			}
+		prefix = boss_command_for_ctx(ctx, "wizard", include_data_dir=True)
+		run_id = _usable_identifier(run.get("run_id"), preserve_whitespace=True)
+		if run_id is None:
+			return {"next_actions": [prefix]}
+		parent_status = f"{prefix} --status {shell_argument(run_id)}"
+		inner_run_id = _workflow_inner_run_id(run)
+		if not inner_run_id:
+			return {"next_actions": [prefix, parent_status]}
+		child_status = boss_command_for_ctx(
+			ctx, f"crawl status {positional_hint(inner_run_id)}", include_data_dir=True,
+		)
+		return {
+			"next_actions": [child_status, parent_status],
+			"operator_actions": [
+				f"先用 {child_status} 核对内部采集状态；如需继续，由操作者确认断点有效且无平台风险后明确恢复。"
+				"恢复会清除停止标记。",
+			],
+		}
 	return {"next_actions": _workflow_next_actions(ctx, run)}
 
 
 def _workflow_next_actions(ctx: click.Context, run: Mapping[str, Any]) -> list[str]:
-	"""按 run 状态给出可直接执行的后继命令。
-
-	``--status`` / ``--stop`` 成功后此前不带 hints：Agent 查完状态或停掉任务
-	就断了，看不出该恢复、继续等待还是新建（主执行路径跑完反而给了
-	``--status <run_id>``）。``stopped`` 仍是终态，不给外层 ``--resume``（Issue #870）。
-	"""
+	"""按非停止状态给出可直接执行的后继命令。"""
 	prefix = boss_command_for_ctx(ctx, "wizard", include_data_dir=True)
 	run_id = str(run.get("run_id") or "").strip()
 	if not run_id:
