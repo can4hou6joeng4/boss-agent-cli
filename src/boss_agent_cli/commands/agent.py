@@ -846,14 +846,20 @@ def agent_history_cmd(ctx: click.Context, limit: int, status: str | None) -> Non
 	"""查看招聘自动化的历史事件时间线。"""
 	store = AutomationStore(ctx.obj["data_dir"])
 	try:
-		events, has_more = store.read_events(limit, status)
+		page = store.read_events_page(limit, status)
 	except AutomationStateError as exc:
 		_emit_state_error(ctx, "agent.history", exc)
 		return
+	hints = _agent_hints(ctx)
+	if page.skipped_oversized_lines:
+		hints["operator_actions"] = [
+			f"本次历史扫描跳过 {page.skipped_oversized_lines} 行超出单行读取上限的日志；"
+			"无法确定其中是否有符合筛选条件的事件，结果可能不完整。"
+		]
 	handle_output(
 		ctx,
 		"agent.history",
-		{"events": events},
+		{"events": page.events},
 		render=lambda data: render_list_result(
 			data.get("events", []),
 			"agent history",
@@ -862,13 +868,14 @@ def agent_history_cmd(ctx: click.Context, limit: int, status: str | None) -> Non
 		),
 		pagination={
 			"limit": limit,
-			"returned": len(events),
-			"has_more": has_more,
+			"returned": len(page.events),
+			"has_more": page.has_more,
 			"has_more_source": "action_log",
+			"skipped_oversized_lines": page.skipped_oversized_lines,
 			"order": "desc",
 			"status": status,
 		},
-		hints=_agent_hints(ctx),
+		hints=hints,
 	)
 
 

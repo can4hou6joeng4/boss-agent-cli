@@ -13,7 +13,7 @@ import stat
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -61,6 +61,13 @@ _AUTOMATION_DIR = "automation"
 _STOP_FILE = "stop.json"
 _JSONL_TAIL_CHUNK_BYTES = 64 * 1024
 _JSONL_TAIL_MAX_LINE_BYTES = 1024 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class AutomationHistoryPage:
+	events: list[dict[str, Any]]
+	has_more: bool
+	skipped_oversized_lines: int
 
 
 def _path_mode(path: Path) -> int | None:
@@ -525,14 +532,18 @@ class AutomationStore:
 		self._append_jsonl("action-log.jsonl", asdict(event))
 
 	def read_events(self, limit: int, status: str | None = None) -> tuple[list[dict[str, Any]], bool]:
-		"""读取有限的历史事件，最新事件排在前面。
+		"""按追加顺序倒序读取事件，保留原有二元返回值。"""
+		page = self.read_events_page(limit, status)
+		return page.events, page.has_more
 
-		从日志尾部扫描，找到 ``limit + 1`` 条匹配事件后停止；坏行沿用
-		``read_jsonl`` 的逐行损坏容错。调用方只拿到最多 ``limit`` 条，
-		并通过返回的标记知道是否还有更早的匹配事件。
+	def read_events_page(self, limit: int, status: str | None = None) -> AutomationHistoryPage:
+		"""按追加顺序倒序读取事件及本次扫描的超限行数。
+
+		找到 ``limit + 1`` 条可解析的匹配事件后停止；不将未解析的超限行
+		视为匹配事件，也不计入未扫描的更早行。
 		"""
-		events = self._read_jsonl_tail("action-log.jsonl", limit, status)
-		return events[:limit], len(events) > limit
+		events, skipped_oversized_lines = self._read_jsonl_tail("action-log.jsonl", limit, status)
+		return AutomationHistoryPage(events[:limit], len(events) > limit, skipped_oversized_lines)
 
 	def append_review(self, item: ReviewItem) -> None:
 		self._append_jsonl("human-review-queue.jsonl", asdict(item))
@@ -748,8 +759,8 @@ class AutomationStore:
 
 	def _read_jsonl_tail(
 		self, name: str, limit: int, status: str | None = None,
-	) -> list[dict[str, Any]]:
-		"""从 JSONL 尾部读取至多 ``limit + 1`` 条匹配的 object。"""
+	) -> tuple[list[dict[str, Any]], int]:
+		"""从 JSONL 尾部读取匹配的 object，并统计扫描中超限的行。"""
 		path = self.root / name
 		rows: list[dict[str, Any]] = []
 		try:
@@ -757,7 +768,7 @@ class AutomationStore:
 		except (OSError, ValueError) as exc:
 			raise AutomationStateError(path, f"队列文件无法读取路径状态（{exc}）") from exc
 		if mode is None:
-			return rows
+			return rows, 0
 		if stat.S_ISLNK(mode):
 			raise AutomationStateError(
 				path,
@@ -794,6 +805,7 @@ class AutomationStore:
 		position = 0
 		line_buffer = bytearray()
 		line_overflowed = False
+		skipped_oversized_lines = 0
 		try:
 			with path.open("rb") as handle:
 				handle.seek(0, os.SEEK_END)
@@ -812,7 +824,7 @@ class AutomationStore:
 								if parsed is not None:
 									rows.append(parsed)
 									if len(rows) > limit:
-										return rows
+										return rows, skipped_oversized_lines
 							line_buffer.clear()
 							line_overflowed = False
 							continue
@@ -821,6 +833,7 @@ class AutomationStore:
 						if len(line_buffer) >= max_line_bytes:
 							line_buffer.clear()
 							line_overflowed = True
+							skipped_oversized_lines += 1
 						else:
 							line_buffer.append(byte)
 				if position == 0 and line_buffer and not line_overflowed:
@@ -828,14 +841,14 @@ class AutomationStore:
 					if parsed is not None:
 						rows.append(parsed)
 		except FileNotFoundError:
-			return []
+			return [], 0
 		except OSError as exc:
 			raise AutomationStateError(
 				path,
 				f"队列文件无法读取（{exc}）；请确认文件可读（权限正常、路径不是目录）后重试，"
 				"文件损坏时先备份再修正或移除",
 			) from exc
-		return rows
+		return rows, skipped_oversized_lines
 
 	def write_jsonl(self, name: str, rows: list[dict[str, Any]]) -> None:
 		path = self.root / name

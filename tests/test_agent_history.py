@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -79,9 +79,79 @@ def test_history_cli_emits_bounded_envelope(tmp_path: Path) -> None:
 		"returned": 1,
 		"has_more": True,
 		"has_more_source": "action_log",
+		"skipped_oversized_lines": 0,
 		"order": "desc",
 		"status": EventStatus.DRY_RUN.value,
 	}
+
+
+@pytest.mark.parametrize("trailing_newline", [True, False])
+def test_history_cli_reports_oversized_lines(tmp_path: Path, trailing_newline: bool) -> None:
+	store = AutomationStore(tmp_path)
+	large_result = {"note": "x" * (1024 * 1024)}
+	store.append_event(replace(_event(0), result=large_result))
+	store.append_event(_event(1))
+	store.append_event(replace(_event(2, EventStatus.DRY_RUN), result=large_result))
+	path = store.root / "action-log.jsonl"
+	original = path.read_bytes()
+	if not trailing_newline:
+		original = original.removesuffix(b"\n")
+		path.write_bytes(original)
+
+	result = CliRunner().invoke(
+		cli,
+		[
+			"--data-dir", str(tmp_path), "--role", "recruiter", "--json", "agent", "history",
+			"--limit", "1", "--status", EventStatus.AUTO_EXECUTED.value,
+		],
+	)
+
+	assert result.exit_code == 0, result.output
+	payload = json.loads(result.stdout)
+	assert [event["candidate_key"] for event in payload["data"]["events"]] == ["candidate-1"]
+	assert payload["pagination"]["has_more"] is False
+	assert payload["pagination"]["skipped_oversized_lines"] == 2
+	assert "跳过 2 行" in payload["hints"]["operator_actions"][0]
+	assert store.stats()["auto_executed"] == 2
+	assert path.read_bytes() == original
+
+
+def test_history_page_counts_only_lines_scanned_before_extra_match(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_MAX_LINE_BYTES", 512)
+	store = AutomationStore(tmp_path)
+	large_result = {"note": "x" * 512}
+	store.append_event(replace(_event(0), result=large_result))
+	store.append_event(_event(1))
+	store.append_event(replace(_event(2), result=large_result))
+	store.append_event(_event(3))
+
+	result = CliRunner().invoke(
+		cli, ["--data-dir", str(tmp_path), "--json", "agent", "history", "--limit", "1"],
+	)
+
+	assert result.exit_code == 0, result.output
+	payload = json.loads(result.stdout)
+	assert [event["candidate_key"] for event in payload["data"]["events"]] == ["candidate-3"]
+	assert payload["pagination"]["has_more"] is True
+	assert payload["pagination"]["skipped_oversized_lines"] == 1
+
+
+def test_history_page_accepts_a_line_at_the_read_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	store = AutomationStore(tmp_path)
+	store.append_event(_event(0))
+	line_length = (store.root / "action-log.jsonl").stat().st_size - 1
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_MAX_LINE_BYTES", line_length)
+	monkeypatch.setattr(storage_module, "_JSONL_TAIL_CHUNK_BYTES", 64)
+
+	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "agent", "history"])
+
+	assert result.exit_code == 0, result.output
+	payload = json.loads(result.stdout)
+	assert [event["candidate_key"] for event in payload["data"]["events"]] == ["candidate-0"]
+	assert payload["pagination"]["skipped_oversized_lines"] == 0
+	assert not payload["hints"].get("operator_actions")
 
 
 def test_history_cli_reports_unreadable_log(tmp_path: Path) -> None:

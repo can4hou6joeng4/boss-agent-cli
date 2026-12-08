@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `boss agent history` 与 `boss_agent_history` 通过 `pagination.skipped_oversized_lines` 报告本次扫描跳过的超限日志行；保留单行读取上限、原始日志和布尔 `has_more`，避免将有限扫描误认为完整历史（Issue #3514）。
+
 ## [3.9.97] - 2026-12-08
 
 ### Fixed
