@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from anyio import CancelScope
+from jsonschema import Draft202012Validator
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import (
@@ -1126,6 +1127,46 @@ def _declared_arguments(tool_name: str) -> set[str] | None:
 	return set(tool.input_schema.get("properties", {}))
 
 
+def _schema_constraint_errors(tool_name: str, arguments: dict[str, Any]) -> list[str]:
+	"""按 MCP 公布的 JSON Schema 校验参数组合，避免无效请求启动 CLI 子进程。"""
+	tool = next((item for item in TOOLS if item.name == tool_name), None)
+	if tool is None:
+		return []
+	validation_arguments = dict(arguments)
+	properties = tool.input_schema.get("properties", {})
+	if isinstance(properties, dict):
+		for key, value in arguments.items():
+			prop = properties.get(key)
+			enum_values = prop.get("enum") if isinstance(prop, dict) else None
+			if (
+				tool_name in _CASE_INSENSITIVE_ENUM_TOOLS
+				and key in _CASE_INSENSITIVE_FILTER_ENUMS
+				and isinstance(value, str)
+				and isinstance(enum_values, list)
+			):
+				canonical = next(
+					(item for item in enum_values if isinstance(item, str) and item.casefold() == value.casefold()),
+					None,
+				)
+				if canonical is not None:
+					validation_arguments[key] = canonical
+	if tool_name == "boss_wizard" and "action" not in validation_arguments:
+		validation_arguments["action"] = "run"
+	conditional_keywords = ("anyOf", "oneOf", "allOf", "if", "then", "else", "not")
+	conditional_schema = {
+		keyword: tool.input_schema[keyword]
+		for keyword in conditional_keywords
+		if keyword in tool.input_schema
+	}
+	if not conditional_schema:
+		return []
+	try:
+		errors = list(Draft202012Validator(conditional_schema).iter_errors(validation_arguments))
+	except (RecursionError, TypeError, ValueError):
+		return ["参数结构过深或无效，无法按 tools/list 公布的 inputSchema 校验"]
+	return ["参数组合不满足 tools/list 公布的 inputSchema 条件约束"] if errors else []
+
+
 _JSON_TYPE_CHECKS: dict[str, tuple[type, ...]] = {
 	"boolean": (bool,),
 	"integer": (int,),
@@ -1432,6 +1473,9 @@ async def call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
 		if "integer string conversion" in str(exc):
 			return _tool_argument_error(params.name, "参数取值非法：存在超出本地数值表示范围的参数")
 		return _tool_argument_error(params.name, f"参数取值非法：{exc}")
+	constraint_errors = _schema_constraint_errors(params.name, arguments)
+	if constraint_errors:
+		return _tool_argument_error(params.name, "参数无效：" + "；".join(constraint_errors))
 	unsafe_reason = _unsafe_argv_reason(args)
 	if unsafe_reason is not None:
 		return _tool_argument_error(params.name, unsafe_reason)

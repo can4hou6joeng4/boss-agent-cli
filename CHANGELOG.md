@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- MCP `tools/call` 在启动 `boss` 子进程前执行公开 `inputSchema` 的条件组合校验，拦截违反 `anyOf`、`oneOf`、`not`、`if` / `then` / `else` 与 `allOf` 的请求；例如缺少搜索来源、简历优化目标或收藏标注字段时直接返回 `INVALID_PARAM`（Issue #2175）。
 - 同步社交预览 HTML 与 PNG 的公开能力统计到当前运行时真源，补充离线守卫避免命令、招聘者子命令、MCP 工具和版本再次漂移（Issue #3507）。
 - GitHub Pages 重跑使用按 workflow run 与 attempt 唯一化的 artifact 名称，避免重跑保留旧 artifact 时部署步骤因同名冲突失败（Issue #3509）。
 

@@ -4,7 +4,7 @@ import asyncio
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from mcp.types import CallToolRequestParams
@@ -80,10 +80,16 @@ def test_explicit_null_matches_omitted_key(tool, key, fake_cli):
 	arguments = {**base, key: None}
 	original = deepcopy(arguments)
 
-	result = _call(tool.name, arguments)
+	omitted_result = _call(tool.name, base)
+	null_result = _call(tool.name, arguments)
 
-	assert result.is_error is False, json.loads(result.content[0].text).get("error")
-	fake_cli.assert_awaited_once_with(*expected_args, may_write=mcp_server._tool_may_write(tool.name, base))
+	assert null_result.is_error is omitted_result.is_error
+	assert json.loads(null_result.content[0].text) == json.loads(omitted_result.content[0].text)
+	if omitted_result.is_error:
+		fake_cli.assert_not_awaited()
+	else:
+		expected_call = call(*expected_args, may_write=mcp_server._tool_may_write(tool.name, base))
+		assert fake_cli.await_args_list == [expected_call, expected_call]
 	assert arguments == original
 
 
@@ -111,12 +117,12 @@ def test_required_null_is_reported_as_missing(tool, key, fake_cli):
 
 def test_wizard_action_null_falls_back_to_run(fake_cli):
 	"""文档承诺 `boss_wizard.action` 的 null 落回默认 run（Issue #1002）。"""
-	arguments = {"role": "candidate", "goal": "search", "action": None}
+	arguments = {"role": "candidate", "platform": "zhipin", "goal": "search", "action": None}
 
 	result = _call("boss_wizard", arguments)
 
 	assert result.is_error is False
-	expected = mcp_server._build_args("boss_wizard", {"role": "candidate", "goal": "search"})
+	expected = mcp_server._build_args("boss_wizard", {"role": "candidate", "platform": "zhipin", "goal": "search"})
 	fake_cli.assert_awaited_once_with(*expected, may_write=True)
 
 

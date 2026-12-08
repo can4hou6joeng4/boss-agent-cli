@@ -451,6 +451,44 @@ def test_call_tool_reports_missing_conditional_argument(monkeypatch, tool_name, 
 
 
 @pytest.mark.parametrize(
+	("tool_name", "arguments"),
+	[
+		("boss_search", {}),
+		("boss_export", {}),
+		("boss_watch_run", {}),
+		("boss_ai_resume_optimize", {"resume": "synthetic-resume", "jd_text": "synthetic-job-description", "job_id": "synthetic-job"}),
+		("boss_ai_cover_letter", {"resume": "synthetic-resume", "jd_text": "synthetic-job-description", "job_id": "synthetic-job"}),
+		("boss_shortlist_annotate", {"security_id": "synthetic-security", "job_id": "synthetic-job"}),
+		("boss_wizard", {}),
+	],
+)
+def test_call_tool_rejects_schema_condition_failures_before_cli(monkeypatch, tool_name, arguments):
+	"""组合 schema 约束失败时必须在 MCP 边界拒绝，不启动 CLI 子进程（Issue #2175）。"""
+	from types import SimpleNamespace
+
+	from boss_agent_cli import mcp_server
+	from mcp.types import CallToolRequestParams
+
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+
+	async def fake_run(*args, **kwargs):
+		raise AssertionError("schema 条件约束失败的参数不应触达 CLI")
+
+	monkeypatch.setattr(mcp_server, "_run_boss_async", fake_run)
+
+	result = asyncio.run(
+		mcp_server.call_tool(None, CallToolRequestParams(name=tool_name, arguments=arguments))
+	)
+
+	payload = json.loads(result.content[0].text)
+	assert result.is_error is True
+	assert payload["ok"] is False
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert "条件约束" in payload["error"]["message"]
+
+
+@pytest.mark.parametrize(
 	("arguments", "shown"),
 	[
 		({"action": "resum", "run_id": "run-1"}, "resum"),
