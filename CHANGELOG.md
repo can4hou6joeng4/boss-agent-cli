@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.9.97] - 2026-12-08
+
 ### Fixed
 
 - MCP `tools/call` 在启动 `boss` 子进程前执行公开 `inputSchema` 的条件组合校验，拦截违反 `anyOf`、`oneOf`、`not`、`if` / `then` / `else` 与 `allOf` 的请求；例如缺少搜索来源、简历优化目标或收藏标注字段时直接返回 `INVALID_PARAM`（Issue #2175）。
