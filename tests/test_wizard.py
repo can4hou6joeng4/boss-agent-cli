@@ -1817,6 +1817,7 @@ def test_wizard_stop_persists_when_bound_crawl_results_are_corrupt(tmp_path):
 	assert envelope["ok"] is True
 	assert envelope["data"]["run_id"] == "run-corrupt-crawl"
 	assert envelope["data"]["status"] == "stopped"
+	assert all("crawl resume" not in action for action in envelope["hints"]["next_actions"])
 	with WorkflowStore(tmp_path) as store:
 		assert store.get_checkpoint("run-corrupt-crawl")["status"] == "stopped"
 		assert store._cache.get_crawl_run("inner-corrupt")["stop_requested"] is True
@@ -3756,8 +3757,11 @@ def test_wizard_status_on_replayable_failed_run_still_suggests_resume(tmp_path):
 	]
 
 
-def test_wizard_stopped_run_offers_bound_crawl_resume(tmp_path):
-	"""绑定了内部 crawl 的 stopped run：先给恢复了数据目录的 crawl resume（Issue #870）。"""
+@pytest.mark.parametrize("legacy_binding", [False, True])
+def test_wizard_stopped_run_only_offers_bound_crawl_status(tmp_path, legacy_binding):
+	"""停止与后续查询都只建议检查状态，保留同一数据目录和子任务的停止请求。"""
+	inner_id = "-crawl fixture" if legacy_binding else "crw_inner"
+	binding = {"data": {"run_id": inner_id}} if legacy_binding else {"inner_run_id": inner_id}
 	plan = WorkflowPlan(
 		role="candidate",
 		platform="zhipin",
@@ -3769,22 +3773,29 @@ def test_wizard_stopped_run_offers_bound_crawl_resume(tmp_path):
 	with WorkflowStore(tmp_path) as store:
 		store.create("wrn_crawl", plan)
 		store.update_run("wrn_crawl", status="running", current_step="crawl_start")
-		store.update_step("wrn_crawl", "crawl_start", status="running", result={"inner_run_id": "crw_inner"})
-		store._cache.create_crawl_run(
-			"crw_inner",
+		store.update_step("wrn_crawl", "crawl_start", status="running", result=binding)
+		store.cache.create_crawl_run(
+			inner_id,
 			{"query": "Python"},
-			str(tmp_path / "crawl" / "runs" / "crw_inner"),
+			str(tmp_path / "crawl" / "runs" / inner_id),
 		)
-		store.request_stop("wrn_crawl")
+		assert store.cache.get_crawl_run(inner_id)["stop_requested"] is False
 
-	status = CliRunner().invoke(cli, ["--json", "--data-dir", str(tmp_path), "wizard", "--status", "wrn_crawl"])
-	envelope = json.loads(status.stdout)
-	assert envelope["data"]["status"] == "stopped"
-	assert [shlex.split(action) for action in envelope["hints"]["next_actions"]] == [
-		["boss", "--data-dir", str(tmp_path.resolve()), "crawl", "resume", "crw_inner"],
-		["boss", "--data-dir", str(tmp_path.resolve()), "wizard"],
-		["boss", "--data-dir", str(tmp_path.resolve()), "wizard", "--status", "wrn_crawl"],
-	]
+	runner = CliRunner()
+	prefix = ["boss", "--data-dir", str(tmp_path.resolve())]
+	child_args = ["--", inner_id] if legacy_binding else [inner_id]
+	for flag in ("--stop", "--status"):
+		result = runner.invoke(cli, ["--json", "--data-dir", str(tmp_path), "wizard", flag, "wrn_crawl"])
+		assert result.exit_code == 0, result.output
+		envelope = json.loads(result.stdout)
+		assert envelope["data"]["status"] == "stopped"
+		with WorkflowStore(tmp_path) as store:
+			assert store.cache.get_crawl_run(inner_id)["stop_requested"] is True
+		assert [shlex.split(action) for action in envelope["hints"]["next_actions"]] == [
+			[*prefix, "crawl", "status", *child_args],
+			[*prefix, "wizard", "--status", "wrn_crawl"],
+		]
+		assert any("恢复会清除停止标记" in action for action in envelope["hints"]["operator_actions"])
 
 
 def test_wizard_stop_hints_quote_run_id_with_shell_metacharacters(tmp_path):

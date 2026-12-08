@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- `wizard --stop` 和后续 `--status` 对已停止且绑定采集子任务的向导只给出只读状态命令；恢复留给操作者明确决定，不再建议 Agent 清除已写入的停止标记（Issue #3516）。
 - `boss agent history` 与 `boss_agent_history` 通过 `pagination.skipped_oversized_lines` 报告本次扫描跳过的超限日志行；保留单行读取上限、原始日志和布尔 `has_more`，避免将有限扫描误认为完整历史（Issue #3514）。
 
 ## [3.9.97] - 2026-12-08

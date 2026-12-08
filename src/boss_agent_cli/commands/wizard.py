@@ -216,13 +216,29 @@ def _workflow_risk_code(run: Mapping[str, Any]) -> str | None:
 
 
 def _workflow_hints(ctx: click.Context, run: Mapping[str, Any]) -> dict[str, list[str]]:
-	"""状态与停止后的后继提示；风控断点不给 ``--resume``（Issue #2608）。"""
+	"""状态与停止后的提示；风控优先，停止的子采集不自动恢复。"""
 	code = _workflow_risk_code(run)
 	if code:
 		return {
 			"next_actions": [boss_command_for_ctx(ctx, "doctor", include_data_dir=True)],
 			"operator_actions": list(RISK_ERROR_CONTRACTS[code]["operator_actions"]),
 		}
+	if run.get("status") == "stopped":
+		run_id = _usable_identifier(run.get("run_id"))
+		if run_id and (inner_run_id := _workflow_inner_run_id(run)):
+			child_status = boss_command_for_ctx(
+				ctx, f"crawl status {positional_hint(inner_run_id)}", include_data_dir=True,
+			)
+			parent_status = boss_command_for_ctx(
+				ctx, f"wizard --status {shell_argument(run_id)}", include_data_dir=True,
+			)
+			return {
+				"next_actions": [child_status, parent_status],
+				"operator_actions": [
+					f"先用 {child_status} 核对内部采集状态；如需继续，由操作者确认断点有效且无平台风险后明确恢复。"
+					"恢复会清除停止标记。",
+				],
+			}
 	return {"next_actions": _workflow_next_actions(ctx, run)}
 
 
@@ -231,7 +247,7 @@ def _workflow_next_actions(ctx: click.Context, run: Mapping[str, Any]) -> list[s
 
 	``--status`` / ``--stop`` 成功后此前不带 hints：Agent 查完状态或停掉任务
 	就断了，看不出该恢复、继续等待还是新建（主执行路径跑完反而给了
-	``--status <run_id>``）。这里按状态补齐，取值来自 ``WorkflowStatus``。
+	``--status <run_id>``）。``stopped`` 仍是终态，不给外层 ``--resume``（Issue #870）。
 	"""
 	prefix = boss_command_for_ctx(ctx, "wizard", include_data_dir=True)
 	run_id = str(run.get("run_id") or "").strip()
@@ -239,20 +255,6 @@ def _workflow_next_actions(ctx: click.Context, run: Mapping[str, Any]) -> list[s
 		return [prefix]
 	status_cmd = f"{prefix} --status {shell_argument(run_id)}"
 	status = str(run.get("status") or "")
-	if status == "stopped":
-		# stopped 是终态：runner 对 stopped 直接返回原 run，preserve_stopped 也保证
-		# 状态无法离开 stopped——给 `--resume` 会让 Agent 得到一个永远 ok 的空转
-		# 循环（Issue #870）。只能新建 workflow，或恢复它当时启动的内部 crawl。
-		actions = [prefix]
-		inner_run_id = _workflow_inner_run_id(run)
-		if inner_run_id:
-			# crawl run 也只存在于同一个数据目录，指引必须带上它（同 #861 的迁移）。
-			actions.insert(
-				0,
-				boss_command_for_ctx(ctx, f"crawl resume {positional_hint(inner_run_id)}", include_data_dir=True),
-			)
-		actions.append(status_cmd)
-		return actions
 	if status == "failed":
 		busy_hints = _busy_hints(ctx, run.get("error") or {})
 		if busy_hints is not None:
