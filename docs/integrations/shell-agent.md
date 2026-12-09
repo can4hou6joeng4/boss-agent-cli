@@ -36,12 +36,23 @@ boss shortlist add <security_id> <job_id>
 If the host supports a single wrapper function, use something like:
 
 ```python
-def run_boss(*args: str) -> dict:
-	result = subprocess.run(["boss", *args], check=False, capture_output=True, text=True)
-	return json.loads(result.stdout)
+def run_boss(*args: str) -> tuple[int, dict | None, str]:
+	result = subprocess.run(
+		["boss", "--json", *args],
+		check=False, capture_output=True, text=True, encoding="utf-8",
+	)
+	try:
+		payload = json.loads(result.stdout)
+	except (ValueError, RecursionError):
+		payload = None
+	if not isinstance(payload, dict) or type(payload.get("ok")) is not bool:
+		payload = None
+	return result.returncode, payload, result.stderr
 ```
 
-Then let the upper layer depend only on the returned JSON envelope.
+Treat the call as successful only when the exit status is zero and the envelope has `ok=true`. Preserve a valid error envelope even on nonzero exit; inspect its error code, recovery action, and unknown-outcome details. If the status and envelope disagree or stdout has no valid envelope, treat this as a subprocess/protocol failure rather than assuming a write was not sent. Use stderr only as diagnostics, not as a result; redact it before logging or sharing. Handle launch or output-decoding exceptions in the host as subprocess failures.
+
+For schema version `1.0`, dispatch using the command and arguments the host originally supplied, not by splitting the envelope's `command` identifier. It can use a top-level name (`config`), a dotted name (`ai.local.status`), or a hyphenated legacy name (`favorites-list`). More than one operation can return the same identifier. Treat missing or invalid JSON as a host/subprocess failure, not evidence that a platform write did not occur. See [the command contract](../commands.en.md) and [Issue #809](https://github.com/can4hou6joeng4/boss-agent-cli/issues/809).
 
 ## Authorization boundary
 
