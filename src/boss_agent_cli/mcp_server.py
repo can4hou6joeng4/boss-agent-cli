@@ -855,7 +855,7 @@ def _parse_cli_output(
 	)
 
 
-def _dumps_tool_result(payload: dict[str, Any]) -> str:
+def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 	"""把工具结果序列化成可直接放进 ``TextContent`` 的文本。
 
 	平台字段或本地坏文件里可能出现 JSON 合法的孤立代理转义（``\\udcff`` /
@@ -873,15 +873,24 @@ def _dumps_tool_result(payload: dict[str, Any]) -> str:
 	try:
 		# 快路径：正常结果与修复前逐字节一致。
 		text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+		final_ok = payload.get("ok") is True
 	except (TypeError, ValueError, RecursionError):
 		try:
 			text = json.dumps(json_safe_value(payload), ensure_ascii=False, indent=2, allow_nan=False)
+			final_ok = payload.get("ok") is True
 		except (TypeError, ValueError, RecursionError):
 			command = payload.get("command") if isinstance(payload, dict) else None
+			fallback_payload = serialization_failure_envelope(command)
 			text = json.dumps(
-				serialization_failure_envelope(command), ensure_ascii=False, indent=2, allow_nan=False
+				fallback_payload, ensure_ascii=False, indent=2, allow_nan=False
 			)
-	return text.encode("utf-8", "backslashreplace").decode("utf-8")
+			final_ok = False
+	return text.encode("utf-8", "backslashreplace").decode("utf-8"), final_ok
+
+
+def _dumps_tool_result(payload: dict[str, Any]) -> str:
+	"""保留工具结果序列化的字符串兼容接口。"""
+	return _serialize_tool_result(payload)[0]
 
 
 def _invalid_launch_args(args: tuple[str, ...], reason: str) -> dict[str, Any]:
@@ -1482,9 +1491,10 @@ async def call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
 	result = await _run_boss_async(*args, may_write=_tool_may_write(params.name, arguments))
 	# 信封的 ok 是唯一真源，但 MCP 客户端还需要 is_error 才能把失败标成工具错误；
 	# 两者不一致时，ok:false 会被当成一次成功的工具调用。
+	text, final_ok = _serialize_tool_result(result)
 	return CallToolResult(
-		content=[TextContent(type="text", text=_dumps_tool_result(result))],
-		is_error=result.get("ok") is False,
+		content=[TextContent(type="text", text=text)],
+		is_error=not final_ok,
 	)
 
 

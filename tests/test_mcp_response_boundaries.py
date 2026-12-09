@@ -189,6 +189,33 @@ def test_call_tool_normalizes_nan_from_cli_wire(monkeypatch: pytest.MonkeyPatch)
 	assert _strict_json_loads(text)["data"]["score"] is None
 
 
+def test_call_tool_marks_serialization_fallback_as_error(monkeypatch: pytest.MonkeyPatch) -> None:
+	"""序列化兜底后的 INTERNAL_ERROR 必须同步到 MCP 的 ``is_error``。"""
+	_patch_result_types(monkeypatch)
+
+	async def fake_run(*args: str, **kwargs: Any) -> dict[str, Any]:
+		return {
+			"ok": True,
+			"schema_version": "1.0",
+			"command": "status",
+			"data": {float("nan"): 1},
+			"pagination": None,
+			"error": None,
+			"hints": None,
+		}
+
+	monkeypatch.setattr(mcp_server, "_run_boss_async", fake_run)
+
+	result = asyncio.run(
+		mcp_server.call_tool(None, SimpleNamespace(name="boss_status", arguments={}))
+	)
+
+	payload = _strict_json_loads(result.content[0].text)
+	assert payload["ok"] is False
+	assert payload["error"]["code"] == "INTERNAL_ERROR"
+	assert result.is_error is True
+
+
 _SDK_PROBE = dedent(
 	"""\
 	import asyncio
