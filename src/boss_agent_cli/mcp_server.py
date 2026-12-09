@@ -38,7 +38,12 @@ from boss_agent_cli.api.recruiter_client import CHAT_ACTION_MAX_REQUESTS
 from boss_agent_cli.display import RISK_ERROR_CONTRACTS
 from boss_agent_cli.mcp_args import _build_args
 from boss_agent_cli.mcp_tools import TOOLS
-from boss_agent_cli.output import envelope_error, json_safe_value, serialization_failure_envelope
+from boss_agent_cli.output import (
+	envelope_error,
+	json_safe_value,
+	serialization_failure_envelope,
+	serialization_safety_markers,
+)
 from boss_agent_cli.schema.tool_policy import (
 	READ_ONLY_TOOL_NAMES as _READ_ONLY_TOOL_NAMES,
 )
@@ -870,7 +875,11 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 	整数先经 :func:`json_safe_value` 归一为 ``null``；归一后仍无法严格序列化时返回
 	固定 ``INTERNAL_ERROR`` 信封，异常不会穿出工具 handler。
 	"""
+	markers: tuple[tuple[str, bool], ...] = ()
 	try:
+		error = payload.get("error") if payload.get("ok") is False else None
+		if isinstance(error, dict):
+			markers = serialization_safety_markers(dict.get(error, "details"), code=dict.get(error, "code"))
 		# 快路径：正常结果与修复前逐字节一致。
 		text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
 		final_ok = payload.get("ok") is True
@@ -880,7 +889,7 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 			final_ok = payload.get("ok") is True
 		except (TypeError, ValueError, RecursionError):
 			command = payload.get("command") if isinstance(payload, dict) else None
-			fallback_payload = serialization_failure_envelope(command)
+			fallback_payload = serialization_failure_envelope(command, safety_markers=markers)
 			text = json.dumps(
 				fallback_payload, ensure_ascii=False, indent=2, allow_nan=False
 			)

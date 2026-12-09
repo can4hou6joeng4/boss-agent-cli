@@ -836,3 +836,17 @@ def test_redaction_masks_url_userinfo_password(text, expected):
 )
 def test_redaction_leaves_urls_without_userinfo_password(text):
 	assert redact_sensitive_text(text) == text
+
+
+def test_redaction_failure_preserves_normalized_evidence(monkeypatch) -> None:
+	from boss_agent_cli import output
+
+	def fail(_):
+		raise ValueError("合成脱敏失败")
+
+	monkeypatch.setattr(output, "redact_sensitive_text", fail)
+	wire = envelope_error("status", code="NETWORK_ERROR", message="合成错误",
+	                      details={"outcome": "unknown", "replay_safe": False, "request_sent": True})
+	error = _strict_json_loads(wire)["error"]
+	assert error["code"] == "INTERNAL_ERROR"
+	assert error.get("details") == {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
