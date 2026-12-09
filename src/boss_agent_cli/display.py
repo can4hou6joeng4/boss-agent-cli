@@ -861,10 +861,31 @@ def handle_platform_error_output(
 		if isinstance(error, dict):
 			raw_details = error.get("details")
 			if isinstance(raw_details, dict):
-				details = raw_details
+				# 平台可以要求更保守地处理，但不能证明请求未发出或可重放。
+				details = {
+					k: v for k, v in raw_details.items()
+					if k not in {"request_sent", "outcome", "outcome_unknown", "replay_safe"}
+				}
+				if raw_details.get("outcome") == "unknown":
+					details["outcome"] = "unknown"
+				if raw_details.get("outcome_unknown") is True:
+					details["outcome_unknown"] = True
+				if raw_details.get("replay_safe") is False:
+					details["replay_safe"] = False
 		cli_details = response.get("__cli_error_details__")
-		if details is None and isinstance(cli_details, dict) and cli_details:
-			details = cli_details
+		if isinstance(cli_details, dict) and cli_details:
+			if details is None:
+				details = cli_details
+			else:
+				# 本地派发证据优先；无关诊断沿用原先的平台值。
+				if response_provably_unsent(response):
+					for key in ("outcome", "outcome_unknown", "replay_safe"):
+						details.pop(key, None)
+				for key in ("request_sent", "outcome_unknown", "replay_safe"):
+					if type(cli_details.get(key)) is bool:
+						details[key] = cli_details[key]
+				if isinstance(cli_details.get("outcome"), str):
+					details["outcome"] = cli_details["outcome"]
 		if code in RISK_ERROR_CONTRACTS and response.get("code") in (
 			31,
 			"31",

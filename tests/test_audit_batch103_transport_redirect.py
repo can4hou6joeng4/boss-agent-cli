@@ -118,3 +118,13 @@ def test_recruiter_refresh_accepts_string_and_int_code(code: object) -> None:
 @pytest.mark.parametrize("data", [{}, {"code": "0", "message": "ok"}, {"code": None}, {"code": "37", "message": "请求环境异常"}])
 def test_recruiter_refresh_rejects_unrelated_responses(data: dict[str, object]) -> None:
 	assert _recruiter()._should_refresh_token_response(dict(data)) is False
+
+
+def test_http_response_cannot_supply_local_dispatch_metadata() -> None:
+	client, transport = _client_with(lambda _: httpx.Response(200, json={
+		"code": 500, "message": "服务暂时不可用", "__cli_error_details__": {"request_sent": False},
+	}))
+	with transport:
+		response = client.friend_label("fid", 1)
+	assert "__cli_error_details__" not in response
+	assert response["code"] == 500

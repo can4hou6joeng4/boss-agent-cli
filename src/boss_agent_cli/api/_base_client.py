@@ -576,7 +576,8 @@ class _BaseHttpClient:
 				# 两者都是「平台响应无法解析」，同一响应重试必然复现（Issue #1368）。
 				except (ValueError, RecursionError):
 					payload = None
-				data = payload if isinstance(payload, dict) else None
+				# 与浏览器通道一致：仅本地传输层可添加保留标记。
+				data = {k: v for k, v in payload.items() if not (isinstance(k, str) and k.startswith("__cli_"))} if isinstance(payload, dict) else None
 				from boss_agent_cli.api.client import AccountRiskError, PlatformRiskError
 
 				if data is not None:
