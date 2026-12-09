@@ -1,5 +1,7 @@
 """Agent-facing CLI error envelope contract tests."""
 
+from cli_runner_helpers import separated_cli_runner
+
 import json
 import shlex
 import sys
@@ -23,7 +25,7 @@ def _assert_single_stdout_json_error(result: Result, *, command: str, code: str 
 	assert "\n" not in result.output.strip()
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is False
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == command
 	assert parsed["data"] is None
 	assert parsed["pagination"] is None
@@ -41,19 +43,19 @@ def _assert_single_stdout_json_error(result: Result, *, command: str, code: str 
 		(("--delay", "fast", "status"), "boss", "--delay"),
 		(("--role", "admin", "status"), "boss", "--role"),
 		(("detail",), "detail", "SECURITY_ID"),
-		# 子命令的用法错误归到最外层命令上，与同一命令成功信封的 command 一致
-		(("config", "get"), "config", "KEY"),
-		(("shortlist", "add"), "shortlist", "SECURITY_ID"),
+		# 已确定叶子的用法错误使用与成功一致的完整操作身份
+		(("config", "get"), "config.get", "KEY"),
+		(("shortlist", "add"), "shortlist.add", "SECURITY_ID"),
 		# 选项缺取值时 Click 在 parser 层报错、不挂 ctx：仍要落在对应子命令上
 		(("search", "--city"), "search", "--city"),
-		(("wizard", "--resume"), "wizard", "--resume"),
-		(("crawl", "start", "--city"), "crawl", "--city"),
+		(("wizard", "--resume"), "wizard.resume", "--resume"),
+		(("crawl", "start", "--city"), "crawl.start", "--city"),
 		(("--data-dir",), "boss", "--data-dir"),
 	],
 )
 def test_agent_facing_usage_errors_emit_stdout_json_envelope(tmp_path, args, command, message_fragment):
 	"""Global parameter and high-frequency usage errors keep the JSON error contract."""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), *args])
 
 	parsed = _assert_single_stdout_json_error(result, command=command)
@@ -67,10 +69,10 @@ def test_group_without_subcommand_reports_subcommand_hints(tmp_path):
 	「Options: …」几百字符），Agent 既读不到「缺子命令」这个原因，也没有
 	可执行的下一步。现在换成一句中文说明，并把子命令清单放进 hints。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, path in (
 		(("resume",), "resume", "boss resume"),
-		(("agent", "pending"), "agent", "boss agent pending"),
+		(("agent", "pending"), "agent.pending", "boss agent pending"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -93,10 +95,10 @@ def test_unknown_option_points_at_command_help(tmp_path):
 	``boss search golang --limit 10`` 拿到的 ``Did you mean '--city'?`` 与「限制结果
 	数」的意图无关；信封应点名命令与选项，并给出可执行的 ``--help``。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, path in (
 		(("search", "golang", "--limit", "10"), "search", "boss search"),
-		(("resume", "show", "--format", "x"), "resume", "boss resume show"),
+		(("resume", "show", "--format", "x"), "resume.show", "boss resume show"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -114,10 +116,10 @@ def test_unknown_subcommand_reports_available_commands(tmp_path):
 	命令组、有哪些可选值，`hints` 也是 null，只能再猜一次；`boss agent review bogus`
 	这类二级组同样如此。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, path in (
 		(("resume", "bogus"), "resume", "boss resume"),
-		(("agent", "review", "bogus"), "agent", "boss agent review"),
+		(("agent", "review", "bogus"), "agent.review", "boss agent review"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -163,9 +165,9 @@ def test_subcommand_error_hints_display_help_without_invoking_actions(tmp_path, 
 	for command in group.commands.values():
 		monkeypatch.setattr(command, "callback", forbidden_action)
 
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	args = [*group_path, *(["bogus"] if unknown else [])]
-	parsed = _assert_single_stdout_json_error(runner.invoke(cli, args), command=group_path[0])
+	parsed = _assert_single_stdout_json_error(runner.invoke(cli, args), command=".".join(group_path))
 	actions = parsed["hints"]["next_actions"]
 	assert actions
 	for action in actions:
@@ -185,10 +187,10 @@ def test_missing_required_parameter_points_at_command_help(tmp_path):
 	'NAME2'.`` 与笼统的「修正参数」：Agent 看不出缺的是选项还是位置参数，也没有
 	可执行的下一步。现在按类型给出中文说明，并指向该命令的 ``--help``。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, fragment, path in (
 		(("mark", "abc"), "mark", "缺少必填选项 '--label'", "boss mark"),
-		(("resume", "diff", "a"), "resume", "缺少必填参数 'NAME2'", "boss resume diff"),
+		(("resume", "diff", "a"), "resume.diff", "缺少必填参数 'NAME2'", "boss resume diff"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -207,10 +209,10 @@ def test_unexpected_extra_argument_is_reported_in_chinese(tmp_path):
 	``Got unexpected extra argument (extra)``——读起来像内部错误而不是「你多写了
 	一个参数」，Agent 不知道下一步该删掉它。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, shown, path in (
 		(("search", "golang", "extra"), "search", "'extra'", "boss search"),
-		(("resume", "init", "a", "b"), "resume", "'a b'", "boss resume init"),
+		(("resume", "init", "a", "b"), "resume.init", "'a b'", "boss resume init"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -230,7 +232,7 @@ def test_invalid_option_value_is_reported_in_chinese(tmp_path):
 	``'u1' is not a valid integer.``：错误码正确，但正文英文、``hints`` 为 null，
 	Agent 读不出该把参数改成什么。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for args, command, expected, path in (
 		(("search", "golang", "--page", "0"), "search", "boss search 的 --page 取值无效：0 不在范围 1<=x<=1000000 内", "boss search"),
 		(
@@ -239,7 +241,7 @@ def test_invalid_option_value_is_reported_in_chinese(tmp_path):
 			"boss export 的 --format 取值无效：'pdf' 不在可选值 'html', 'csv', 'json' 中",
 			"boss export",
 		),
-		(("hr", "reply", "u1", "hi"), "hr", "boss hr reply 的 FRIEND_ID 取值无效：'u1' 不是整数", "boss hr reply"),
+		(("hr", "reply", "u1", "hi"), "hr.reply", "boss hr reply 的 FRIEND_ID 取值无效：'u1' 不是整数", "boss hr reply"),
 	):
 		result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 		parsed = _assert_single_stdout_json_error(result, command=command)
@@ -258,8 +260,8 @@ def test_chinese_choice_values_are_still_translated(tmp_path):
 	``hints`` 为 null。不能按「消息含中文」判断是不是自家文案——``--industry`` /
 	``--stage`` 这类选项的候选值本来就是中文。
 	"""
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "ai", "reply", "--tone", "不存在"])
-	parsed = _assert_single_stdout_json_error(result, command="ai")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "ai", "reply", "--tone", "不存在"])
+	parsed = _assert_single_stdout_json_error(result, command="ai.reply")
 	message = parsed["error"]["message"]
 	assert "is not one of" not in message
 	assert message == "boss ai reply 的 --tone 取值无效：'不存在' 不在可选值 '简洁专业', '热情积极', '谨慎确认' 中"
@@ -274,13 +276,13 @@ def test_chinese_paths_are_still_reported_in_chinese(tmp_path):
 	such file or directory`` 都含中文；按「消息含中文」跳过翻译会让英文正文、
 	默认「修正参数」和 null ``hints`` 直接透给用户。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	missing_dir = tmp_path / "不存在的模型目录"
 	result = runner.invoke(
 		cli,
 		["--data-dir", str(tmp_path), "--json", "ai", "local", "import", "--path", str(missing_dir), "--model", "qwen3"],
 	)
-	parsed = _assert_single_stdout_json_error(result, command="ai")
+	parsed = _assert_single_stdout_json_error(result, command="ai.local.import")
 	assert parsed["error"]["message"] == f"boss ai local import 的 --path 无效：路径 '{missing_dir}' 不存在"
 	assert parsed["error"]["recovery_action"] == "用 boss ai local import --help 查看参数说明"
 	assert parsed["hints"]["next_actions"] == ["boss ai local import --help"]
@@ -299,13 +301,13 @@ def test_invalid_path_value_is_reported_in_chinese(tmp_path):
 	``boss ai local import --path ""`` 原来只回 ``Invalid value for '--path':
 	Path '' does not exist.``，Agent 看不出是路径为空、不存在还是类型不对。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	for value in ("", str(tmp_path / "missing.gguf")):
 		result = runner.invoke(
 			cli,
 			["--data-dir", str(tmp_path), "--json", "ai", "local", "import", "--path", value, "--model", "qwen3"],
 		)
-		parsed = _assert_single_stdout_json_error(result, command="ai")
+		parsed = _assert_single_stdout_json_error(result, command="ai.local.import")
 		message = parsed["error"]["message"]
 		assert "Invalid value for" not in message
 		assert message == f"boss ai local import 的 --path 无效：路径 '{value}' 不存在"
@@ -321,7 +323,7 @@ def test_file_typed_path_error_is_reported_in_chinese(tmp_path):
 	Click 的 ``Path`` 按 ``dir_okay`` / ``file_okay`` 生成 ``Path`` / ``File`` /
 	``Directory`` 三种前缀。
 	"""
-	result = CliRunner().invoke(
+	result = separated_cli_runner().invoke(
 		cli, ["--data-dir", str(tmp_path), "--json", "stats", "--output", str(tmp_path)]
 	)
 	parsed = _assert_single_stdout_json_error(result, command="stats")
@@ -339,7 +341,7 @@ def test_unopenable_file_error_is_reported_in_chinese(tmp_path):
 	No such file or directory``，``--curl-file <目录>`` 回 ``'/tmp': Is a
 	directory``：错误码正确，但正文英文、``hints`` 为 null，Agent 读不出该改什么。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	missing = tmp_path / "missing.txt"
 	for value, expected in (
 		("", "boss login 的 --curl-file 的值不能为空"),
@@ -362,7 +364,7 @@ def test_agent_run_requires_login_returns_envelope_not_traceback(tmp_path):
 	自动化适配器在扫描会话时抛出的 `AuthRequired` 一路冒到顶层，stdout 没有任何
 	信封、stderr 是完整 traceback，MCP 子进程只能解析失败回成 `CLI_ERROR`。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "agent", "run"])
 
 	parsed = _assert_single_stdout_json_error(result, command="agent.run", code="AUTH_REQUIRED")
@@ -373,7 +375,7 @@ def test_agent_run_requires_login_returns_envelope_not_traceback(tmp_path):
 @pytest.mark.parametrize("args", [("search", "golang"), ("status",), ("interviews",)])
 def test_auth_required_points_at_login_with_operator_hint(tmp_path, args):
 	"""未登录信封不能只有「boss login」：还要给出可执行的下一步与真人扫码说明。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 	parsed = _assert_single_stdout_json_error(result, command=args[0], code="AUTH_REQUIRED")
@@ -388,7 +390,7 @@ def test_auth_required_points_at_login_with_operator_hint(tmp_path, args):
 
 def test_agent_train_live_requires_login_returns_envelope(tmp_path):
 	"""`agent train --live` 的登录态检查同样走信封。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "agent", "train", "--live"])
 
 	parsed = _assert_single_stdout_json_error(result, command="agent.train", code="AUTH_REQUIRED")
@@ -397,7 +399,7 @@ def test_agent_train_live_requires_login_returns_envelope(tmp_path):
 
 def test_invalid_delay_reports_chinese_message(tmp_path):
 	"""--delay 的范围错误要给出中文说明和示例，而不是 Click 的英文原文。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--delay", "5-1", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss")
@@ -436,7 +438,7 @@ def test_custom_parameter_errors_point_at_help(tmp_path, args, command, recovery
 	在命令体里 raise：原来都没有可执行的下一步；``mark`` 甚至会被
 	``handle_auth_errors`` 兜成可重试的 ``NETWORK_ERROR``。
 	"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 	parsed = _assert_single_stdout_json_error(result, command=command, code="INVALID_PARAM")
@@ -449,7 +451,7 @@ def test_custom_parameter_errors_point_at_help(tmp_path, args, command, recovery
 def test_invalid_cdp_url_is_rejected_at_startup(tmp_path, value):
 	"""非 http(s) / 无主机 / 端口非法的 CDP 地址要当成参数错误，
 	不能让 doctor 把同一个坏地址写进 next_actions 反复执行。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "--cdp-url", value, "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
@@ -477,7 +479,7 @@ def test_blank_data_dir_is_param_error_not_current_directory(tmp_path, monkeypat
 	workdir.mkdir()
 	monkeypatch.chdir(workdir)
 
-	result = CliRunner().invoke(cli, ["--data-dir", value, "--json", "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", value, "--json", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "不能为空" in parsed["error"]["message"]
@@ -489,7 +491,7 @@ def test_data_dir_with_surrounding_whitespace_is_rejected(tmp_path):
 	"""首尾空白会被当成目录名的一部分，静默建出一个几乎看不见的目录。"""
 	target = tmp_path / "padded"
 
-	result = CliRunner().invoke(cli, ["--data-dir", f" {target} ", "--json", "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", f" {target} ", "--json", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "首尾不能有空白" in parsed["error"]["message"]
@@ -501,7 +503,7 @@ def test_data_dir_pointing_at_a_file_is_param_error(tmp_path):
 	target = tmp_path / "occupied"
 	target.write_text("not a directory", encoding="utf-8")
 
-	result = CliRunner().invoke(cli, ["--data-dir", str(target), "--json", "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(target), "--json", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "--data-dir" in parsed["error"]["message"]
@@ -514,7 +516,7 @@ def test_data_dir_under_a_file_is_param_error(tmp_path):
 	target = tmp_path / "occupied"
 	target.write_text("not a directory", encoding="utf-8")
 
-	result = CliRunner().invoke(cli, ["--data-dir", str(target / "child"), "--json", "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(target / "child"), "--json", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "上级路径不是目录" in parsed["error"]["message"]
@@ -523,7 +525,7 @@ def test_data_dir_under_a_file_is_param_error(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 Path.expanduser 不解析 ~user")
 def test_unknown_tilde_user_is_param_error_not_traceback():
 	"""`~某用户` 查不到家目录时 expanduser 抛 RuntimeError：原来只有 traceback、没有信封。"""
-	result = CliRunner().invoke(cli, ["--data-dir", "~boss_cli_no_such_user_zzz/data", "--json", "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", "~boss_cli_no_such_user_zzz/data", "--json", "status"])
 
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "无法展开家目录写法" in parsed["error"]["message"]
@@ -541,7 +543,7 @@ def test_unknown_tilde_user_is_param_error_not_traceback():
 )
 def test_agent_param_errors_point_at_recovery_command(tmp_path, args, command, recovery_fragment):
 	"""复核项不存在、crawl 参数冲突原来只回登记表的「修正参数」，Agent 拿不到下一步。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 	parsed = _assert_single_stdout_json_error(result, command=command)
@@ -553,13 +555,13 @@ def test_agent_param_errors_point_at_recovery_command(tmp_path, args, command, r
 	("args", "command", "message", "help_path"),
 	[
 		(("search", "--city"), "search", "boss search 的选项 --city 缺少取值", "boss search"),
-		(("crawl", "start", "--city"), "crawl", "boss crawl start 的选项 --city 缺少取值", "boss crawl start"),
+		(("crawl", "start", "--city"), "crawl.start", "boss crawl start 的选项 --city 缺少取值", "boss crawl start"),
 	],
 )
 def test_missing_option_value_is_reported_in_chinese(tmp_path, args, command, message, help_path):
 	"""``boss search --city`` 原来把 Click 的英文原文直接交给 Agent，``recovery_action``
 	也只有「修正参数」；解析器层异常不挂 ctx，命令路径要从 argv 推断。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 	parsed = _assert_single_stdout_json_error(result, command=command)
@@ -571,7 +573,7 @@ def test_missing_option_value_is_reported_in_chinese(tmp_path, args, command, me
 
 def test_empty_extra_argument_is_reported_in_chinese(tmp_path):
 	"""``boss chat ""`` 也是多给了一个参数：Click 的括号里为空，翻译不能漏掉这条路径。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "chat", ""])
 
 	parsed = _assert_single_stdout_json_error(result, command="chat")

@@ -20,9 +20,9 @@ def _invoke(runner, tmp_path, args):
 	return runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "resume"] + args)
 
 
-def _assert_success_envelope(parsed, *, command="resume"):
+def _assert_success_envelope(parsed, *, command):
 	assert parsed["ok"] is True
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == command
 	assert parsed["pagination"] is None
 	assert parsed["error"] is None
@@ -30,9 +30,9 @@ def _assert_success_envelope(parsed, *, command="resume"):
 	assert parsed["hints"]["next_actions"]
 
 
-def _assert_error_envelope(parsed, code: str, *, command="resume"):
+def _assert_error_envelope(parsed, code: str, *, command):
 	assert parsed["ok"] is False
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == command
 	assert parsed["data"] is None
 	assert parsed["pagination"] is None
@@ -49,7 +49,7 @@ def test_init_with_template(tmp_path):
 	result = _invoke(runner, tmp_path, ["init", "--name", "myresume", "--template", "default"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.init')
 	assert parsed["data"] == {"action": "init", "name": "myresume", "template": "default"}
 	assert parsed["hints"]["next_actions"] == [
 		_hint("resume show myresume", tmp_path),
@@ -101,7 +101,7 @@ def test_list_empty(tmp_path):
 	result = _invoke(runner, tmp_path, ["list"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.list')
 	assert parsed["data"] == []
 	# 空列表里没有简历名可 show：照抄只会换回 RESUME_NOT_FOUND。
 	assert parsed["hints"]["next_actions"] == [_hint("resume init --template default", tmp_path)]
@@ -114,7 +114,7 @@ def test_list_with_items(tmp_path):
 	result = _invoke(runner, tmp_path, ["list"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.list')
 	assert [item["name"] for item in parsed["data"]] == ["r1", "r2"]
 	assert all({"name", "title", "updated_at"}.issubset(item) for item in parsed["data"])
 
@@ -128,7 +128,7 @@ def test_show_existing(tmp_path):
 	result = _invoke(runner, tmp_path, ["show", "showme"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.show')
 	assert parsed["data"]["name"] == "showme"
 	assert parsed["data"]["title"] == "我的简历"
 	assert parsed["data"]["personal_info"] == {"items": [], "layout": "inline"}
@@ -144,7 +144,7 @@ def test_show_not_found(tmp_path):
 	result = _invoke(runner, tmp_path, ["show", "nonexist"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_NOT_FOUND")
+	_assert_error_envelope(parsed, "RESUME_NOT_FOUND", command='resume.show')
 
 
 @pytest.mark.parametrize(
@@ -168,7 +168,7 @@ def test_not_found_points_at_resume_list(tmp_path, args):
 	result = _invoke(CliRunner(), tmp_path, args)
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_NOT_FOUND")
+	_assert_error_envelope(parsed, "RESUME_NOT_FOUND", command="resume." + args[0])
 	assert parsed["hints"]["next_actions"] == [_hint("resume list", tmp_path)]
 
 
@@ -181,7 +181,7 @@ def test_edit_existing_field(tmp_path):
 	result = _invoke(runner, tmp_path, ["edit", "editable", "--field", "title", "--value", "Senior Dev"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.edit')
 	assert parsed["data"] == {"action": "edit", "name": "editable", "field": "title", "value": "Senior Dev"}
 	assert parsed["hints"]["next_actions"] == [_hint("resume show editable", tmp_path)]
 
@@ -208,7 +208,7 @@ def test_edit_container_field_is_rejected(tmp_path):
 		result = _invoke(runner, tmp_path, ["edit", "container", "--field", field, "--value", "x"])
 		assert result.exit_code == 1, field
 		parsed = json.loads(result.output)
-		_assert_error_envelope(parsed, "INVALID_PARAM")
+		_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.edit')
 		assert "不是文本字段" in parsed["error"]["message"]
 		assert parsed["hints"]["next_actions"] == [
 			_hint("resume export container --format json", tmp_path),
@@ -228,7 +228,7 @@ def test_edit_unknown_field_lists_next_steps(tmp_path):
 	result = _invoke(runner, tmp_path, ["edit", "typo", "--field", "titl", "--value", "x"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.edit')
 	assert "不存在" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"][0] == _hint("resume export typo --format json", tmp_path)
 	assert "文本子字段" in parsed["error"]["recovery_action"]
@@ -266,7 +266,7 @@ def test_edit_name_field_points_to_clone(tmp_path):
 	result = _invoke(runner, tmp_path, ["edit", "oldname", "--field", "name", "--value", "newname"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.edit')
 	assert parsed["hints"]["next_actions"] == [_hint("resume clone oldname <新名>", tmp_path)]
 	assert "clone" in parsed["error"]["recovery_action"]
 
@@ -279,7 +279,7 @@ def test_edit_not_found(tmp_path):
 	result = _invoke(runner, tmp_path, ["edit", "ghost", "--field", "title", "--value", "X"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_NOT_FOUND")
+	_assert_error_envelope(parsed, "RESUME_NOT_FOUND", command='resume.edit')
 
 
 # ── delete ────────────────────────────────────────────────────
@@ -409,7 +409,7 @@ def test_export_pdf_success(tmp_path):
 		result = _invoke(runner, tmp_path, ["export", "pdftest", "--format", "pdf", "-o", str(out_file)])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.export')
 	assert parsed["data"]["format"] == "pdf"
 	assert parsed["data"]["path"] == str(out_file)
 	assert parsed["hints"]["next_actions"] == [_hint("resume show pdftest", tmp_path)]
@@ -442,7 +442,7 @@ def test_import_valid(tmp_path):
 	result = _invoke(runner, tmp_path, ["import", str(resume_file)])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.import')
 	assert parsed["data"] == {"action": "import", "name": "imported", "title": "Imported Resume"}
 	assert parsed["hints"]["next_actions"] == [_hint("resume show imported", tmp_path)]
 
@@ -462,7 +462,7 @@ def test_import_refuses_to_overwrite_existing_resume(tmp_path):
 	result = _invoke(runner, tmp_path, ["import", str(src)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_ALREADY_EXISTS")
+	_assert_error_envelope(parsed, "RESUME_ALREADY_EXISTS", command='resume.import')
 	assert "--force" in parsed["error"]["recovery_action"]
 
 	show = json.loads(_invoke(runner, tmp_path, ["show", "mine"]).output)
@@ -500,7 +500,7 @@ def test_import_parse_failure_points_at_export_template(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(bad_file)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "UTF-8" in parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
 		_hint("resume export <简历> --format json", tmp_path),
@@ -515,7 +515,7 @@ def test_import_malformed_structure_points_at_export_template(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(bad_file)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "解析失败" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"] == [
 		_hint("resume export <简历> --format json", tmp_path),
@@ -540,7 +540,7 @@ def test_import_rejects_blank_path(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", ""])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert parsed["error"]["message"] == "文件路径不能为空"
 	assert parsed["hints"]["next_actions"]
 
@@ -550,7 +550,7 @@ def test_import_rejects_directory_path(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(tmp_path)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "是目录" in parsed["error"]["message"]
 
 
@@ -563,7 +563,7 @@ def test_import_missing_file_points_at_import_flow(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(tmp_path / "missing.json")])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "不存在" in parsed["error"]["message"]
 	assert parsed["error"]["recovery_action"] == _hint("resume import <简历JSON路径>", tmp_path)
 	assert parsed["hints"]["next_actions"] == [_hint("resume import <file>", tmp_path), _hint("resume list", tmp_path)]
@@ -576,7 +576,7 @@ def test_import_non_utf8_file_returns_invalid_param(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(bad_file)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert str(bad_file) in parsed["error"]["message"]
 	assert "UTF-8" in parsed["error"]["message"]
 
@@ -589,7 +589,7 @@ def test_import_non_object_json_returns_invalid_param(tmp_path, content):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(bad_file)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "顶层必须是 JSON 对象" in parsed["error"]["message"]
 
 
@@ -601,7 +601,7 @@ def test_import_missing_name_returns_invalid_param(tmp_path, content):
 	result = _invoke(CliRunner(), tmp_path, ["import", str(bad_file)])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "name" in parsed["error"]["message"]
 
 
@@ -690,7 +690,7 @@ def test_link_resume_to_job(tmp_path):
 	result = _invoke(runner, tmp_path, ["link", "linktest", "sid-001", "jid-001", "--title", "后端工程师", "--company", "测试公司"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.link')
 	assert parsed["data"] == {
 		"action": "link",
 		"name": "linktest",
@@ -746,7 +746,7 @@ def test_applications_list(tmp_path):
 	result = _invoke(runner, tmp_path, ["applications", "apptest"])
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	_assert_success_envelope(parsed)
+	_assert_success_envelope(parsed, command='resume.applications')
 	assert [(item["security_id"], item["job_id"], item["job_title"], item["company"]) for item in parsed["data"]] == [
 		("sid-b", "jid-b", "后端", "公司乙"),
 		("sid-a", "jid-a", "前端", "公司甲"),
@@ -904,7 +904,7 @@ def test_show_corrupt_resume_reports_file_invalid(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["show", "broken"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_FILE_INVALID")
+	_assert_error_envelope(parsed, "RESUME_FILE_INVALID", command='resume.show')
 	assert parsed["error"]["recoverable"] is True
 	assert "resume delete" in parsed["error"]["recovery_action"]
 	assert "--data-dir" in parsed["error"]["recovery_action"]
@@ -924,7 +924,7 @@ def test_show_corrupt_resume_quotes_delete_hint(tmp_path, name):
 
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_FILE_INVALID")
+	_assert_error_envelope(parsed, "RESUME_FILE_INVALID", command='resume.show')
 	hint = parsed["hints"]["next_actions"][0]
 	assert shlex.split(hint) == ["boss", "--data-dir", str(tmp_path.resolve()), "resume", "delete", name]
 
@@ -935,7 +935,7 @@ def test_clone_corrupt_resume_not_local_io_error(tmp_path):
 	result = _invoke(CliRunner(), tmp_path, ["clone", "broken", "newone"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "RESUME_FILE_INVALID")
+	_assert_error_envelope(parsed, "RESUME_FILE_INVALID", command='resume.clone')
 	assert not (tmp_path / "resumes" / "newone.json").exists()
 
 
@@ -984,6 +984,6 @@ def test_export_default_pdf_fifo_is_rejected_before_browser(tmp_path, monkeypatc
 		result = _invoke(runner, tmp_path, ["export", "defaultpdf", "--format", "pdf"])
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
-	_assert_error_envelope(parsed, "INVALID_PARAM")
+	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.export')
 	assert stat.S_ISFIFO(fifo.lstat().st_mode)
 	playwright.assert_not_called()

@@ -12,6 +12,7 @@ from click.testing import CliRunner
 
 from boss_agent_cli.commands import config_cmd
 from boss_agent_cli.main import cli
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import envelope_error, envelope_success
 from boss_agent_cli.services.json_files import write_json_atomic
 from boss_agent_cli.services.text_files import write_text_atomic
@@ -50,7 +51,7 @@ def test_write_text_atomic_persists_lone_surrogate(tmp_path):
 
 
 def test_envelope_success_encodes_lone_surrogate():
-	text = envelope_success("config", {"export_dir": f"x{_LONE}y"})
+	text = envelope_success("config", {"export_dir": f"x{_LONE}y"}, identity=identity_for_name('config.list'))
 
 	text.encode("utf-8")  # 不抛 UnicodeEncodeError
 	assert json.loads(text)["data"]["export_dir"] == f"x{_LONE}y"

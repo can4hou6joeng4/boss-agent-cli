@@ -8,6 +8,7 @@ from typing import Any
 import click
 
 from boss_agent_cli.schema.error_codes import ERROR_CODES
+from boss_agent_cli.services.operation_identity import SCHEMA_VERSION, WireIdentity, output_identity
 
 #: 日志级别取值域：`--log-level` 的 Choice 与 `config set log_level` 共用，
 #: 未知级别不会被 Logger 拒绝，而是静默回退到 error 阈值。
@@ -309,7 +310,7 @@ def serialization_safety_markers(details: Any, *, code: Any = None) -> _SafetyMa
 
 
 def serialization_failure_envelope(
-	command: Any = None, *, safety_markers: _SafetyMarkers = (),
+	command: Any = None, *, safety_markers: _SafetyMarkers = (), identity: WireIdentity | None = None,
 ) -> dict[str, Any]:
 	"""构造不含调用方数据、必然可严格序列化的错误信封。
 
@@ -329,8 +330,8 @@ def serialization_failure_envelope(
 		error["details"] = dict(safety_markers)
 	return {
 		"ok": False,
-		"schema_version": "1.0",
-		"command": command if isinstance(command, str) else "unknown",
+		"schema_version": SCHEMA_VERSION,
+		"command": output_identity(identity).name,
 		"data": None,
 		"pagination": None,
 		"error": error,
@@ -345,7 +346,7 @@ def _stdout_encoding() -> str:
 
 
 def _dumps_strict_envelope(
-	payload: dict[str, Any], *, safety_markers: _SafetyMarkers = (),
+	payload: dict[str, Any], *, safety_markers: _SafetyMarkers = (), identity: WireIdentity | None = None,
 ) -> tuple[str, bool]:
 	"""按严格 JSON 序列化信封；必要时归一，最后防线返回固定错误信封。
 
@@ -382,7 +383,7 @@ def _dumps_strict_envelope(
 		# 归一后仍无法严格序列化（NaN 键、bytes、循环引用等）：返回固定错误信封。
 		command = payload.get("command") if isinstance(payload, dict) else None
 		return json.dumps(
-			serialization_failure_envelope(command, safety_markers=safety_markers),
+			serialization_failure_envelope(command, safety_markers=safety_markers, identity=identity),
 			ensure_ascii=True, allow_nan=False,
 		), True
 
@@ -393,7 +394,7 @@ def _encode_stdout_text(text: str) -> str:
 
 
 def _dumps_envelope(
-	payload: dict[str, Any], *, safety_markers: _SafetyMarkers = (),
+	payload: dict[str, Any], *, safety_markers: _SafetyMarkers = (), identity: WireIdentity | None = None,
 ) -> tuple[str, bool]:
 	"""序列化信封并保证结果一定能按 UTF-8 写出（Issue #1294）。
 
@@ -407,7 +408,7 @@ def _dumps_envelope(
 输出固定的 ``INTERNAL_ERROR`` 信封，异常不会穿出 stdout 边界。第二个返回值
 透传「是否走了兜底」（Issue #2053）。
 	"""
-	text, fallback = _dumps_strict_envelope(payload, safety_markers=safety_markers)
+	text, fallback = _dumps_strict_envelope(payload, safety_markers=safety_markers, identity=identity)
 	return _encode_stdout_text(text), fallback
 
 
@@ -418,8 +419,15 @@ def _success_envelope(
 	pagination: dict[str, Any] | None = None,
 	hints: dict[str, Any] | None = None,
 	schema_parameter_paths: SchemaParameterPaths | None = None,
+	identity: WireIdentity | None = None,
 ) -> tuple[str, bool]:
 	"""构造成功信封；第二个返回值表示是否退化成固定错误信封（Issue #2053）。"""
+	identity = output_identity(identity)
+	if identity.kind != "operation":
+		return envelope_error(
+			command, code="INTERNAL_ERROR", message="缺少操作身份：成功输出需要已校验的完整操作身份",
+			recoverable=False, recovery_action="从真实 CLI 调用建立作用域，或显式传入已校验的 identity", identity=identity,
+		), True
 	# 只有 schema 命令从内置目录显式声明的参数路径可保留元数据。
 	# 任意业务字典自称 type=object 不能获得豁免，参数默认值/示例仍按敏感名称脱敏。
 	public_parameters = (schema_parameter_paths or {}) if command == "schema" else {}
@@ -427,19 +435,20 @@ def _success_envelope(
 		return _dumps_envelope(
 			{
 				"ok": True,
-				"schema_version": "1.0",
-				"command": command,
+				"schema_version": SCHEMA_VERSION,
+				"command": identity.name,
 				"data": _redact_sensitive(data, public_parameters, (), 0),
 				"pagination": redact_sensitive(pagination),
 				"error": None,
 				"hints": redact_sensitive(hints),
-			}
+			},
+			identity=identity,
 		)
 	except (RecursionError, ValueError, TypeError):
 		# 脱敏阶段仍可能因容器自身深度、调用方构造的异常结构或无法 str() 的
 		# 键爆栈 / 抛错；stdout 必须保留七键信封，不能只留空文本
 		# （Issue #1474 #1897）。
-		return _dumps_envelope(serialization_failure_envelope(command))[0], True
+		return _dumps_envelope(serialization_failure_envelope(command, identity=identity), identity=identity)[0], True
 
 
 def envelope_success(
@@ -449,6 +458,7 @@ def envelope_success(
 	pagination: dict[str, Any] | None = None,
 	hints: dict[str, Any] | None = None,
 	schema_parameter_paths: SchemaParameterPaths | None = None,
+	identity: WireIdentity | None = None,
 ) -> str:
 	return _success_envelope(
 		command,
@@ -456,6 +466,7 @@ def envelope_success(
 		pagination=pagination,
 		hints=hints,
 		schema_parameter_paths=schema_parameter_paths,
+		identity=identity,
 	)[0]
 
 
@@ -469,7 +480,9 @@ def envelope_error(
 	details: dict[str, Any] | None = None,
 	hints: dict[str, Any] | None = None,
 	data: Any = None,
+	identity: WireIdentity | None = None,
 ) -> str:
+	identity = output_identity(identity)
 	# ``data`` 默认 None（绝大多数错误没有可带回的结果）；批量删除这类
 	# 「部分完成」失败必须让调用方看到已完成 / 失败项（Issue #1497），
 	# 但仍保持七键信封不变。
@@ -484,8 +497,9 @@ def envelope_error(
 	# ``error.details`` 读到与文案一致的判定，而不是只看到 ``sent: null``（Issue #988）。
 	# ``outcome_unknown`` 只在本码确实「结果未知」时补齐：``LOCAL_STATE_WRITE_FAILED``
 	# 的平台结果已确认，只是本地记账失败。调用方给出的更精确值优先。
+	implied: dict[str, Any] = {}
 	if spec.get("replay_safe") is False:
-		implied: dict[str, Any] = {"replay_safe": False}
+		implied = {"replay_safe": False}
 		if spec.get("outcome_unknown") is True:
 			implied["outcome_unknown"] = True
 		# 非映射 details（list / str 漂移）不能在这里抛 TypeError 穿出 stdout 边界：
@@ -525,8 +539,8 @@ def envelope_error(
 		return _dumps_envelope(
 			{
 				"ok": False,
-				"schema_version": "1.0",
-				"command": command,
+				"schema_version": SCHEMA_VERSION,
+				"command": identity.name,
 				# 部分完成的清理需要带回已完成项；其余错误保持 data=null。
 				"data": None if data is None else redact_sensitive(data),
 				"pagination": None,
@@ -534,11 +548,12 @@ def envelope_error(
 				"hints": redact_sensitive(hints),
 			},
 			safety_markers=safety_markers,
+			identity=identity,
 		)[0]
 	except (RecursionError, ValueError, TypeError):
 		# 与成功信封同理：details / hints 或错误码登记表结构过深、含无法 str()
 		# 的键时也要保住七键信封，不能让异常穿出 stdout 边界（Issue #1474 #1897）。
-		return _dumps_envelope(serialization_failure_envelope(command, safety_markers=safety_markers))[0]
+		return _dumps_envelope(serialization_failure_envelope(command, safety_markers=safety_markers, identity=identity))[0]
 
 
 def emit_success(command: str, data: Any, **kwargs: Any) -> None:

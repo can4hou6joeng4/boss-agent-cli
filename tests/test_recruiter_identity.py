@@ -73,7 +73,7 @@ def test_hr_whoami_reports_recruiter_side(factory, _auth):
 	result = CliRunner().invoke(cli, ["--json", "hr", "whoami"])
 	parsed = json.loads(result.output)
 	assert result.exit_code == 0
-	assert parsed["command"] == "recruiter-whoami"
+	assert parsed["command"] == "hr.whoami"
 	assert parsed["data"]["ready"] is True
 	assert parsed["data"]["profile_recruit"] is False
 	assert "hidden" not in result.output

@@ -87,7 +87,7 @@ def test_smoke_runner_distinguishes_step_failure_types():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=0,
-			stdout='{"ok": true, "schema_version": "1.0", "command": "doctor", "data": {}, "pagination": null, "error": null, "hints": null}',
+			stdout='{"ok": true, "schema_version": "2.0", "command": "doctor", "data": {}, "pagination": null, "error": null, "hints": null}',
 			stderr="",
 		)
 
@@ -158,7 +158,7 @@ def test_smoke_runner_marks_ok_false_envelope_as_command_error():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=1,
-			stdout='{"ok": false, "schema_version": "1.0", "command": "status", "data": null, "pagination": null, "error": {"code": "AUTH_REQUIRED", "message": "未登录", "recoverable": true, "recovery_action": "boss login"}, "hints": null}',
+			stdout='{"ok": false, "schema_version": "2.0", "command": "status", "data": null, "pagination": null, "error": {"code": "AUTH_REQUIRED", "message": "未登录", "recoverable": true, "recovery_action": "boss login"}, "hints": null}',
 			stderr="",
 		)
 
@@ -193,7 +193,7 @@ def test_smoke_runner_redacts_detail_security_id_from_reported_command():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=0,
-			stdout='{"ok": true, "schema_version": "1.0", "command": "detail", "data": {}, "pagination": null, "error": null, "hints": null}',
+			stdout='{"ok": true, "schema_version": "2.0", "command": "detail", "data": {}, "pagination": null, "error": null, "hints": null}',
 			stderr="",
 		)
 
@@ -225,7 +225,7 @@ def test_smoke_runner_marks_exit_code_ok_mismatch_as_contract_error():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=1,
-			stdout='{"ok": true, "schema_version": "1.0", "command": "status", "data": {}, "pagination": null, "error": null, "hints": null}',
+			stdout='{"ok": true, "schema_version": "2.0", "command": "status", "data": {}, "pagination": null, "error": null, "hints": null}',
 			stderr="",
 		)
 
@@ -259,7 +259,7 @@ def test_smoke_runner_marks_ok_false_exit_zero_as_contract_error():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=0,
-			stdout='{"ok": false, "schema_version": "1.0", "command": "status", "data": null, "pagination": null, "error": {"code": "AUTH_REQUIRED", "message": "未登录", "recoverable": true, "recovery_action": "boss login"}, "hints": null}',
+			stdout='{"ok": false, "schema_version": "2.0", "command": "status", "data": null, "pagination": null, "error": {"code": "AUTH_REQUIRED", "message": "未登录", "recoverable": true, "recovery_action": "boss login"}, "hints": null}',
 			stderr="",
 		)
 
@@ -293,7 +293,7 @@ def test_smoke_runner_marks_missing_error_fields_as_contract_error():
 	def fake_run(command, cwd, capture_output, text, timeout, check):
 		return module.CommandResult(
 			returncode=1,
-			stdout='{"ok": false, "schema_version": "1.0", "command": "status", "data": null, "pagination": null, "error": {"message": "未登录"}, "hints": null}',
+			stdout='{"ok": false, "schema_version": "2.0", "command": "status", "data": null, "pagination": null, "error": {"message": "未登录"}, "hints": null}',
 			stderr="",
 		)
 

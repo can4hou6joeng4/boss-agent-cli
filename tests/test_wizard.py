@@ -1,3 +1,5 @@
+
+from cli_runner_helpers import click_80, separated_cli_runner
 import json
 import os
 import pty
@@ -3179,7 +3181,7 @@ def test_interactive_wizard_loops_follow_up_from_original_list_results(tmp_path,
 
 	monkeypatch.setattr("boss_agent_cli.commands.wizard.collect_wizard_input", collect)
 
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"])
 
 	assert result.exit_code == 0
 	assert executed_goals == ["job_search", "job_detail"]
@@ -3196,6 +3198,9 @@ def test_interactive_wizard_exit_during_entity_follow_up_does_not_traceback(tmp_
 	from boss_agent_cli.commands import wizard as wizard_mod
 	from boss_agent_cli.wizard.prompts import WizardCancelled
 
+	_gate_logged_in(monkeypatch)
+	calls = {"plan": 0, "extract_cookies": 0, "login": 0}
+
 	def collect(**kwargs):
 		return WizardInput(
 			role="candidate",
@@ -3207,7 +3212,16 @@ def test_interactive_wizard_exit_during_entity_follow_up_does_not_traceback(tmp_
 
 	def fake_run_plan(*args, **kwargs):
 		# Simulate: plan completed and entity follow-up raised cancel (退出向导).
+		calls["plan"] += 1
 		raise WizardCancelled
+
+	def forbidden_extract_cookies(*args, **kwargs):
+		calls["extract_cookies"] += 1
+		raise AssertionError("已登录时不应读取磁盘 Cookie")
+
+	def forbidden_login(*args, **kwargs):
+		calls["login"] += 1
+		raise AssertionError("已登录时不应再次登录")
 
 	cancelled = {"n": 0}
 
@@ -3218,10 +3232,13 @@ def test_interactive_wizard_exit_during_entity_follow_up_does_not_traceback(tmp_
 	monkeypatch.setattr("boss_agent_cli.commands.wizard.collect_wizard_input", collect)
 	monkeypatch.setattr("boss_agent_cli.commands.wizard._run_plan", fake_run_plan)
 	monkeypatch.setattr(wizard_mod, "render_cancelled", note_cancelled)
+	monkeypatch.setattr("boss_agent_cli.auth.manager.extract_cookies", forbidden_extract_cookies)
+	monkeypatch.setattr("boss_agent_cli.auth.manager.AuthManager.login", forbidden_login)
 
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"])
 	assert result.exit_code == 0
 	assert cancelled["n"] == 1
+	assert calls == {"plan": 1, "extract_cookies": 0, "login": 0}
 	assert "Traceback" not in (result.stderr or "")
 	assert "WizardCancelled" not in (result.stderr or "")
 
@@ -3295,12 +3312,26 @@ def test_prompt_toolkit_terminal_failure_falls_back_to_click(monkeypatch):
 
 
 def test_click_fallback_cancel_is_chinese_stderr_only(tmp_path, monkeypatch):
+	_gate_logged_in(monkeypatch)
 	monkeypatch.setattr("boss_agent_cli.commands.wizard._is_interactive", lambda ctx: True)
+	from boss_agent_cli.commands import wizard as wizard_commands
+
+	menu_calls = []
+	original_collect = wizard_commands.collect_wizard_input
+
+	def collecting(**kwargs):
+		menu_calls.append(kwargs)
+		return original_collect(**kwargs)
+
+	monkeypatch.setattr("boss_agent_cli.commands.wizard.collect_wizard_input", collecting)
 	# 无历史任务时主菜单只有「开始新任务」+ 自动「退出向导」
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"], input="2\n")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "wizard"], input="2\n")
 
 	assert result.exit_code == 0
-	assert result.stdout == ""
+	assert menu_calls, "登录门提前退出：主菜单的 collect_wizard_input 未被调用"
+	# Click 8.0 的 visible_input 把菜单输入回显到 stdout（err=True 只影响提示文本）；
+	# 8.5 的 _readline_prompt 在 err=True 时把回显一并重定向到 stderr。
+	assert result.stdout == (" 2\n" if click_80() else "")
 	assert "请选择要进行的操作" in result.stderr
 	assert "退出向导" in result.stderr
 	assert "已退出向导" in result.stderr
@@ -3482,7 +3513,7 @@ def test_root_headless_without_input_returns_structured_error(tmp_path):
 
 def test_mixed_tty_headless_forces_json_envelope(tmp_path, monkeypatch):
 	monkeypatch.setattr("boss_agent_cli.commands.wizard._is_interactive", lambda ctx: False)
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path)])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path)])
 	payload = json.loads(result.stdout)
 	assert result.exit_code == 1
 	assert payload["error"]["code"] == "WIZARD_INPUT_REQUIRED"
@@ -3527,6 +3558,7 @@ def _once_then_cancel(value):
 
 
 def test_root_tty_and_explicit_wizard_share_prompt_collector(tmp_path, monkeypatch):
+	_gate_logged_in(monkeypatch)
 	collected = WizardInput(
 		role="candidate",
 		platform="zhipin",
@@ -3537,12 +3569,25 @@ def test_root_tty_and_explicit_wizard_share_prompt_collector(tmp_path, monkeypat
 	monkeypatch.setattr("boss_agent_cli.commands.wizard._is_interactive", lambda ctx: True)
 	monkeypatch.setattr("boss_agent_cli.commands.wizard.collect_entity_follow_up", lambda *a, **k: None)
 	for args in (["--data-dir", str(tmp_path)], ["--data-dir", str(tmp_path), "wizard"]):
+		calls = {"total": 0, "cancelled": 0}
+		inner = _once_then_cancel(collected)
+
+		def collecting(**kwargs):
+			calls["total"] += 1
+			try:
+				return inner(**kwargs)
+			except WizardCancelled:
+				calls["cancelled"] += 1
+				raise
+
 		monkeypatch.setattr(
 			"boss_agent_cli.commands.wizard.collect_wizard_input",
-			_once_then_cancel(collected),
+			collecting,
 		)
 		result = CliRunner().invoke(cli, args)
 		assert result.exit_code == 0
+		assert calls["cancelled"] == 1, "登录门提前退出：collector 的取消分支未被走到"
+		assert calls["total"] >= 1
 
 
 def test_tty_root_and_explicit_wizard_render_only_to_stderr(tmp_path, monkeypatch):
@@ -3563,7 +3608,7 @@ def test_tty_root_and_explicit_wizard_render_only_to_stderr(tmp_path, monkeypatc
 			"boss_agent_cli.commands.wizard.collect_wizard_input",
 			_once_then_cancel(collected),
 		)
-		result = CliRunner().invoke(cli, args)
+		result = separated_cli_runner().invoke(cli, args)
 		assert result.exit_code == 0
 		assert result.stdout == ""
 		assert "读取本地候选池" in result.stderr or "查看本地候选池" in result.stderr

@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.main import cli
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import (
 	envelope_success,
 	envelope_error,
@@ -32,10 +33,10 @@ def _strict_json_loads(text: str):
 
 
 def test_envelope_success_minimal():
-	result = envelope_success("status", {"logged_in": True})
+	result = envelope_success("status", {"logged_in": True}, identity=identity_for_name('status'))
 	parsed = json.loads(result)
 	assert parsed["ok"] is True
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == "status"
 	assert parsed["data"] == {"logged_in": True}
 	assert parsed["pagination"] is None
@@ -57,7 +58,7 @@ def test_envelope_success_with_pagination():
 		},
 		pagination={"page": 1, "total_pages": 5, "total_count": 50, "has_next": True},
 		hints={"next_actions": ["boss search q --page 2"]},
-	)
+	 identity=identity_for_name('search'))
 	parsed = json.loads(result)
 	assert parsed["ok"] is True
 	assert parsed["pagination"]["has_next"] is True
@@ -82,7 +83,7 @@ def test_redaction_preserves_public_error_code_metadata():
 			},
 			"real_token": "secret-token",
 		},
-	)
+	 identity=identity_for_name('schema'))
 	parsed = json.loads(result)
 	assert parsed["data"]["error_codes"]["TOKEN_REFRESH_FAILED"]["message"] == "Token 刷新失败"
 	assert parsed["data"]["error_codes"]["TOKEN_REFRESH_FAILED"]["recovery_action"] == "boss login"
@@ -96,7 +97,7 @@ def test_redaction_preserves_public_private_fields_metadata():
 			"private_fields": "omitted",
 			"private_token": "secret-token",
 		},
-	)
+	 identity=identity_for_name('export'))
 	parsed = json.loads(result)
 	assert parsed["data"]["private_fields"] == "omitted"
 	assert parsed["data"]["private_token"] == "[REDACTED]"
@@ -131,7 +132,7 @@ def test_schema_parameters_preserve_metadata_and_redact_payload_values():
 	}
 	paths = schema_parameter_paths(data)
 	assert ("tools", 0, "inputSchema", "properties", "inputs", "default", "private_token") not in paths
-	parsed = json.loads(envelope_success("schema", data, schema_parameter_paths=paths))
+	parsed = json.loads(envelope_success("schema", data, schema_parameter_paths=paths, identity=identity_for_name('schema')))
 	properties = parsed["data"]["tools"][0]["inputSchema"]["properties"]
 	assert properties["include_private"] == data["tools"][0]["inputSchema"]["properties"]["include_private"]
 	assert properties["access_token"]["type"] == "string"
@@ -153,13 +154,13 @@ def test_schema_parameters_preserve_metadata_and_redact_payload_values():
 
 def test_schema_parameter_paths_are_ignored_for_business_commands():
 	data = {"private_token": {"type": "object", "description": "业务字典"}}
-	parsed = json.loads(envelope_success("search", data, schema_parameter_paths={("private_token",): "private_token"}))
+	parsed = json.loads(envelope_success("search", data, schema_parameter_paths={("private_token",): "private_token"}, identity=identity_for_name('search')))
 	assert parsed["data"]["private_token"] == "[REDACTED]"
 
 
 def test_schema_shape_alone_cannot_bypass_redaction():
 	data = {"private_token": {"type": "object", "properties": {"token": "test-token"}}}
-	parsed = json.loads(envelope_success("schema", data))
+	parsed = json.loads(envelope_success("schema", data, identity=identity_for_name('schema')))
 	assert parsed["data"]["private_token"] == "[REDACTED]"
 
 
@@ -175,7 +176,7 @@ def test_native_schema_parameter_metadata_remains_visible_with_private_defaults_
 		"global_options": {},
 		"credentials": {"type": "object", "properties": {"token": "test-business"}},
 	}
-	parsed = json.loads(envelope_success("schema", data, schema_parameter_paths=schema_parameter_paths(data)))
+	parsed = json.loads(envelope_success("schema", data, schema_parameter_paths=schema_parameter_paths(data), identity=identity_for_name('schema')))
 	command = parsed["data"]["commands"]["fixture"]
 	assert command["options"]["group"]["--include-private"]["default"] is False
 	assert command["options"]["group"]["--api-key"]["type"] == "string"
@@ -313,7 +314,7 @@ def test_logger_redacts_sensitive_values_inside_message(capsys):
 
 
 def test_emit_success_redacts_sensitive_text_at_stdout_boundary(capsys):
-	emit_success("status", {"message": "token=secret-token", "cookie": "secret-cookie"})
+	emit_success("status", {"message": "token=secret-token", "cookie": "secret-cookie"}, identity=identity_for_name('status'))
 	captured = capsys.readouterr()
 	assert "secret-token" not in captured.out
 	assert "secret-cookie" not in captured.out
@@ -361,7 +362,7 @@ def test_envelope_success_preserves_operator_actions():
 			"next_actions": ["boss wizard --resume wrn_x9k2"],
 			"operator_actions": ["扫码登录后回到终端"],
 		},
-	)
+	 identity=identity_for_name('wizard.run'))
 	parsed = json.loads(result)
 	assert parsed["hints"]["operator_actions"] == ["扫码登录后回到终端"]
 	assert parsed["hints"]["next_actions"] == ["boss wizard --resume wrn_x9k2"]
@@ -397,7 +398,7 @@ def test_operator_actions_values_still_redact_credentials():
 		"wizard",
 		{},
 		hints={"operator_actions": ["把 token=abc123 填进去"]},
-	)
+	 identity=identity_for_name('wizard.run'))
 	parsed = json.loads(result)
 	assert parsed["hints"]["operator_actions"] == ["把 token=[REDACTED] 填进去"]
 
@@ -494,7 +495,7 @@ def test_status_envelope_exposes_token_expiry():
 
 	from boss_agent_cli.output import envelope_success
 
-	payload = json.loads(envelope_success("status", {"logged_in": True, "token_expires_in": 7200}))
+	payload = json.loads(envelope_success("status", {"logged_in": True, "token_expires_in": 7200}, identity=identity_for_name('status')))
 
 	assert payload["data"]["token_expires_in"] == 7200
 
@@ -634,7 +635,7 @@ def test_envelope_success_normalizes_non_finite_floats_to_null() -> None:
 		"config",
 		{"value": [float("nan"), 5.0, float("inf"), float("-inf")]},
 		hints={"next_actions": ["boss config list"], "score": float("nan")},
-	)
+	 identity=identity_for_name('config.list'))
 
 	parsed = _strict_json_loads(result)
 	assert parsed["data"]["value"] == [None, 5.0, None, None]
@@ -654,7 +655,7 @@ def test_envelope_success_normalizes_nested_tuple_and_keeps_regular_values() -> 
 			"big_but_safe": 2**63,
 			"zero": 0.0,
 		},
-	)
+	 identity=identity_for_name('status'))
 
 	parsed = _strict_json_loads(result)
 	assert parsed["data"]["pair"] == [1, None]
@@ -668,7 +669,7 @@ def test_envelope_success_normalizes_nested_tuple_and_keeps_regular_values() -> 
 def test_envelope_success_normalizes_oversized_integer_to_null() -> None:
 	"""超过 int→str 上限的整数不能让出口抛 ValueError（默认上限 4300 位）。"""
 	huge = 10**5000
-	result = envelope_success("status", {"value": huge, "items": [huge, 1]})
+	result = envelope_success("status", {"value": huge, "items": [huge, 1]}, identity=identity_for_name('status'))
 
 	parsed = _strict_json_loads(result)
 	assert parsed["ok"] is True
@@ -681,7 +682,7 @@ def test_envelope_success_normalizes_oversized_integer_to_null() -> None:
 def test_envelope_success_keeps_largest_serializable_integer() -> None:
 	"""4300 位以内（bit_length <= 14284）的整数仍按原值输出。"""
 	value = 10**4300 - 1
-	parsed = _strict_json_loads(envelope_success("status", {"value": value}))
+	parsed = _strict_json_loads(envelope_success("status", {"value": value}, identity=identity_for_name('status')))
 	assert parsed["data"]["value"] == value
 
 
@@ -693,7 +694,7 @@ def test_json_safe_value_preserves_bool_before_int_branch() -> None:
 
 def test_envelope_success_last_resort_returns_error_envelope_for_nan_key() -> None:
 	"""NaN 作为 dict 键时键保持原样，归一无法救回——出口返回可解析的错误信封。"""
-	result = envelope_success("status", {float("nan"): "value"})
+	result = envelope_success("status", {float("nan"): "value"}, identity=identity_for_name('status'))
 
 	parsed = _strict_json_loads(result)
 	assert parsed["ok"] is False
@@ -704,11 +705,158 @@ def test_envelope_success_last_resort_returns_error_envelope_for_nan_key() -> No
 
 
 def test_envelope_success_last_resort_handles_unserializable_type() -> None:
-	result = envelope_success("status", {"blob": b"not-json"})
+	result = envelope_success("status", {"blob": b"not-json"}, identity=identity_for_name('status'))
 
 	parsed = _strict_json_loads(result)
 	assert parsed["ok"] is False
 	assert parsed["error"]["code"] == "INTERNAL_ERROR"
+
+
+def test_error_serialization_fallback_keeps_safety_evidence(monkeypatch) -> None:
+	"""真实 helper 的最终兜底不得丢掉结果未知写操作的安全证据。"""
+	from boss_agent_cli import output
+
+	fallback_calls = []
+	original = output.serialization_failure_envelope
+
+	def recorded_fallback(*args, **kwargs):
+		fallback_calls.append(1)
+		return original(*args, **kwargs)
+
+	monkeypatch.setattr(output, "serialization_failure_envelope", recorded_fallback)
+	text = envelope_error(
+		"recruiter-reply", code="ACTION_UNCONFIRMED", message="合成写结果未确认",
+		details={"outcome_unknown": True, "replay_safe": False, "request_sent": True, "probe": b"synthetic"},
+		hints={"next_actions": ["不可回填的合成恢复文案"]},
+	)
+	parsed = _strict_json_loads(text)
+	assert fallback_calls == [1]
+	assert set(parsed) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+	assert parsed["ok"] is False
+	assert parsed["schema_version"] == "2.0"
+	assert parsed["command"] == "boss"
+	assert parsed["error"]["code"] == "INTERNAL_ERROR"
+	assert parsed["error"].get("details") == {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
+	assert parsed["hints"] is None
+	assert "不可回填" not in text
+
+
+@pytest.mark.parametrize("behavior", ["raises", "changes-value"])
+def test_error_details_dict_subclass_preserves_underlying_boolean(behavior) -> None:
+	"""原本接受的 dict 子类不应因新增 sidecar 调用自定义 get 而逃逸。"""
+	class CustomGet(dict):
+		calls = 0
+
+		def get(self, key, default=None):
+			self.calls += 1
+			if behavior == "raises":
+				raise TypeError("合成自定义 get 失败")
+			return True
+
+		def __getitem__(self, key):
+			self.calls += 1
+			return "false"
+
+	details = CustomGet({"request_sent": False})
+	text = envelope_error("status", code="INVALID_PARAM", message="合成说明", details=details)
+	parsed = _strict_json_loads(text)
+	assert set(parsed) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert parsed["error"]["details"] == {"request_sent": False}
+	assert details.calls == 0
+
+
+@pytest.mark.parametrize(
+	("code", "details", "expected"),
+	[
+		("INVALID_PARAM", {}, {}),
+		("INVALID_PARAM", {"outcome_unknown": False, "replay_safe": True, "request_sent": False},
+		 {"outcome_unknown": False, "replay_safe": True, "request_sent": False}),
+		("NETWORK_ERROR", {"request_sent": True}, {"request_sent": True}),
+		("NETWORK_ERROR", {"request_sent": False}, {"request_sent": False}),
+		("LOCAL_STATE_WRITE_FAILED", {"request_sent": True}, {"replay_safe": False, "request_sent": True}),
+		("ACTION_UNCONFIRMED", {"outcome_unknown": False, "replay_safe": True},
+		 {"outcome_unknown": False, "replay_safe": True}),
+		("NETWORK_ERROR", {"outcome": "unknown", "replay_safe": False},
+		 {"outcome_unknown": True, "replay_safe": False}),
+		("INVALID_PARAM", {"outcome_unknown": 0, "replay_safe": "false", "request_sent": None}, {}),
+		("INVALID_PARAM", {"outcome_unknown": "false", "replay_safe": None, "request_sent": 0}, {}),
+		("INVALID_PARAM", {"outcome_unknown": None, "replay_safe": 0, "request_sent": "true"}, {}),
+		("LOCAL_STATE_WRITE_FAILED", {"replay_safe": "false", "request_sent": 0}, {"replay_safe": False}),
+	],
+)
+def test_error_fallback_only_keeps_normalized_boolean_evidence(code, details, expected) -> None:
+	"""仅兜底改变字段集，正常错误原有字段与精确布尔覆盖保持。"""
+	normal = _strict_json_loads(envelope_error("recruiter-reply", code=code, message="合成错误", details=details))
+	assert normal["error"]["code"] == code
+	for key, value in details.items():
+		assert normal["error"]["details"][key] == value
+	fallback = _strict_json_loads(envelope_error(
+		"recruiter-reply", code=code, message="合成错误", details={**details, "probe": b"synthetic"},
+	))
+	assert fallback["error"]["code"] == "INTERNAL_ERROR"
+	assert fallback["error"].get("details", {}) == expected
+	assert fallback["data"] is None
+	assert fallback["hints"] is None
+	assert "不要直接重试" in fallback["error"]["recovery_action"]
+
+
+@pytest.mark.parametrize("shape", ["cycle", "deep", "redaction-message", "redaction-details"])
+def test_error_safety_evidence_survives_all_fallback_paths(shape, monkeypatch) -> None:
+	from boss_agent_cli import output
+
+	details = {"outcome": "unknown", "replay_safe": False, "request_sent": True}
+	if shape == "cycle":
+		details["child"] = details
+	elif shape == "deep":
+		details["child"] = _nested_mapping(1100, {"value": "synthetic"})
+	# 循环和超深子树原本由有界脱敏截断，不能把截断误报成序列化失败。
+	if shape in {"cycle", "deep"}:
+		normal = _strict_json_loads(envelope_error("recruiter-reply", code="ACTION_UNCONFIRMED", message="合成错误", details=details))
+		assert normal["error"]["code"] == "ACTION_UNCONFIRMED"
+		details["probe"] = b"synthetic"
+	else:
+		def fail_redaction(value):
+			if shape == "redaction-details" and isinstance(value, dict):
+				# 脱敏过程中即使输入被改动，冻结的 sidecar 也不得跟着丢失。
+				value.clear()
+			raise ValueError("合成脱敏失败")
+
+		monkeypatch.setattr(output, "redact_sensitive_text" if shape == "redaction-message" else "redact_sensitive", fail_redaction)
+	fallback_calls = []
+	original = output.serialization_failure_envelope
+
+	def recorded_fallback(*args, **kwargs):
+		fallback_calls.append(1)
+		return original(*args, **kwargs)
+
+	monkeypatch.setattr(output, "serialization_failure_envelope", recorded_fallback)
+	parsed = _strict_json_loads(envelope_error("recruiter-reply", code="ACTION_UNCONFIRMED", message="合成错误", details=details))
+	assert fallback_calls == [1]
+	assert parsed["error"]["code"] == "INTERNAL_ERROR"
+	assert parsed["error"]["details"] == {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
+	assert parsed["command"] == "boss"
+	assert parsed["schema_version"] == "2.0"
+
+
+@pytest.mark.parametrize("shape", ["cycle", "deep"])
+def test_strict_envelope_recursive_fallback_keeps_sidecar(shape) -> None:
+	from boss_agent_cli import output
+
+	child = {}
+	if shape == "cycle":
+		child["child"] = child
+	else:
+		# 先由 NaN 触发归一，再超过当前 Python 递归上限，不依赖 dumps 的实现版本。
+		import sys
+
+		child = _nested_mapping(sys.getrecursionlimit() + 100, {"value": float("nan")})
+	text, degraded = output._dumps_envelope(
+		{"ok": False, "command": "recruiter-reply", "error": {"details": child}},
+		safety_markers=(("outcome_unknown", True), ("replay_safe", False), ("request_sent", True)),
+	)
+	assert degraded is True
+	assert _strict_json_loads(text)["error"]["details"] == {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
 
 
 def test_config_get_with_non_finite_value_emits_strict_json(tmp_path: Path) -> None:
@@ -779,7 +927,7 @@ def test_envelope_success_truncates_deeply_nested_data() -> None:
 	"""200+ 层 data 不能再让脱敏阶段爆栈、丢掉七键信封。"""
 	deep = _nested_mapping(_MAX_REDACTION_DEPTH * 3, {"token": "token-secret", "value": "value-secret"})
 
-	result = envelope_success("deep", deep)
+	result = envelope_success("deep", deep, identity=identity_for_name('status'))
 
 	parsed = json.loads(result)
 	assert set(parsed) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}

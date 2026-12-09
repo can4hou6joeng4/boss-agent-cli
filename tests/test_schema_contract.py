@@ -31,7 +31,7 @@ def test_schema_output_is_json_envelope():
 
 	# 信封顶层字段
 	assert parsed["ok"] is True
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == "schema"
 	assert parsed["error"] is None
 

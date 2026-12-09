@@ -36,7 +36,9 @@ from mcp.types import (
 from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.api.recruiter_client import CHAT_ACTION_MAX_REQUESTS
 from boss_agent_cli.display import RISK_ERROR_CONTRACTS
-from boss_agent_cli.mcp_args import _build_args
+from boss_agent_cli.mcp_args import _build_args, invocation_plan
+from boss_agent_cli.cli_operation import identity_for_name, resolve_argv
+from boss_agent_cli.services.operation_identity import MCP_IDENTITY, SCHEMA_VERSION, WireIdentity, operation_scope, output_identity
 from boss_agent_cli.mcp_tools import TOOLS
 from boss_agent_cli.output import (
 	envelope_error,
@@ -770,6 +772,11 @@ def _cli_timeout(args: tuple[str, ...]) -> float:
 	return min(max(estimate, _CLI_TIMEOUT_SECONDS), _MAX_CLI_TIMEOUT_SECONDS)
 
 
+def _launch_identity(args: tuple[str, ...]) -> WireIdentity:
+	"""宿主注入参数与最终 child argv 共用同一身份解析。"""
+	return resolve_argv(("--json", *_BOSS_GLOBAL_ARGS, *args)).identity if args else MCP_IDENTITY
+
+
 def _cli_failure(
 	args: tuple[str, ...],
 	code: str,
@@ -778,9 +785,8 @@ def _cli_failure(
 	recovery_action: str | None = None,
 	**details: Any,
 ) -> dict[str, Any]:
-	command = args[0] if args else "mcp"
-	if command in {"agent", "hr", "ai", "resume", "watch", "crawl"} and len(args) > 1:
-		command = f"{command}.{args[1]}"
+	identity = _launch_identity(args)
+	command = identity.name
 	return cast(
 		"dict[str, Any]",
 		json.loads(
@@ -791,6 +797,7 @@ def _cli_failure(
 				recoverable=code != "CLI_ERROR" and not details.get("outcome_unknown", False),
 				recovery_action=recovery_action or _WRITE_INTERRUPT_RECOVERY,
 				details=details or None,
+				identity=identity,
 			)
 		),
 	)
@@ -838,6 +845,38 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 	)
 
 
+def _supported_child(args: tuple[str, ...], payload: dict[str, Any]) -> bool:
+	"""正常结果须属于实际 argv；祖先仅允许参数拒绝，不作为业务结果。"""
+	if payload["schema_version"] != SCHEMA_VERSION:
+		return False
+	try:
+		identity = identity_for_name(payload["command"])
+	except ValueError:
+		return False
+	requested = _launch_identity(args)
+	if payload["ok"] is True:
+		return identity.kind == "operation" and identity == requested
+	if identity == requested:
+		return True
+	# 低层 parser 不做类型转换／参数 callback。实际 child 可能先在根或
+	# 已经过的组／分支参数阶段拒绝，只允许该路径上的 INVALID_PARAM。
+	# 已注册 namespace 的点号层级来自真实树，不由工具名或旧 command 猜测。
+	return payload["error"]["code"] == "INVALID_PARAM" and (
+		identity.name == "boss"
+		or (identity.kind == "namespace" and requested.name.startswith(identity.name + "."))
+	)
+
+
+def _risk_child(args: tuple[str, ...], payload: dict[str, Any]) -> dict[str, Any] | None:
+	"""风险停止优先于版本拒绝；保留原 error/recovery/hints/checkpoint。"""
+	error = payload.get("error")
+	if payload.get("ok") is not False or not isinstance(error, dict) or error.get("code") not in RISK_ERROR_CONTRACTS:
+		return None
+	if _supported_child(args, payload):
+		return payload
+	return {**payload, "schema_version": SCHEMA_VERSION, "command": _launch_identity(args).name}
+
+
 def _parse_cli_output(
 	args: tuple[str, ...], stdout: str, stderr: str, *, returncode: int | None = None, may_write: bool = True,
 ) -> dict[str, Any]:
@@ -847,14 +886,19 @@ def _parse_cli_output(
 		# 超长整数抛裸 ValueError、超深嵌套抛 RecursionError，都不是
 		# JSONDecodeError；逃逸出去会让 handler 抛异常而不是返回信封（Issue #1942）。
 		parsed = None
+	diagnostic = "底层 CLI 未返回与退出码一致的 JSON 信封"
 	if isinstance(parsed, dict) and _is_cli_envelope(parsed, returncode):
-		return parsed
+		if risk := _risk_child(args, parsed):
+			return risk
+		if _supported_child(args, parsed):
+			return parsed
+		diagnostic = "底层 CLI 信封版本或操作身份不受支持；需要信封 2.0 且操作身份属于本次实际请求"
 	# 可解码的对象也可能不是信封；退出码与 ok 矛盾时同样不能确认结果。
 	# 进程已经运行过，不能把缺失或失真的写结果当作未发出（Issue #962）。
 	return _cli_failure(
 		args,
 		"CLI_ERROR",
-		stderr or "底层 CLI 未返回与退出码一致的 JSON 信封",
+		stderr or diagnostic,
 		recovery_action=_write_interrupt_recovery(args) if may_write else _READ_UNPARSEABLE_RECOVERY,
 		outcome_unknown=may_write,
 	)
@@ -875,6 +919,12 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 	整数先经 :func:`json_safe_value` 归一为 ``null``；归一后仍无法严格序列化时返回
 	固定 ``INTERNAL_ERROR`` 信封，异常不会穿出工具 handler。
 	"""
+	identity = output_identity()
+	if payload.get("schema_version") == SCHEMA_VERSION and isinstance(payload.get("command"), str):
+		try:
+			identity = identity_for_name(payload["command"])
+		except ValueError:
+			pass
 	markers: tuple[tuple[str, bool], ...] = ()
 	try:
 		error = payload.get("error") if payload.get("ok") is False else None
@@ -889,7 +939,7 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 			final_ok = payload.get("ok") is True
 		except (TypeError, ValueError, RecursionError):
 			command = payload.get("command") if isinstance(payload, dict) else None
-			fallback_payload = serialization_failure_envelope(command, safety_markers=markers)
+			fallback_payload = serialization_failure_envelope(command, safety_markers=markers, identity=identity)
 			text = json.dumps(
 				fallback_payload, ensure_ascii=False, indent=2, allow_nan=False
 			)
@@ -1018,7 +1068,7 @@ def _interrupted_failure(
 		if isinstance(child_error, dict) and child_error.get("code") in RISK_ERROR_CONTRACTS:
 			# 清理阶段已经收到风控终止信封：保留人工恢复动作、hints 与断点，
 			# 不能用可重试的超时 / 取消覆盖平台硬边界（Issue #3000）。
-			return checkpoint_result
+			return _risk_child(args, checkpoint_result) or checkpoint_result
 	return _cli_failure(
 		args,
 		code,
@@ -1029,11 +1079,17 @@ def _interrupted_failure(
 	)
 
 
-async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
+def _async_launch_args(args: tuple[str, ...]) -> tuple[str, ...]:
+	"""实际启动与身份核对共用同一组 timeout 注入后的参数。"""
 	if args and args[0] == "wizard" and not any(
 		_option_value(args, flag) is not None for flag in ("--timeout", "--status", "--stop")
 	):
-		args = (*args, "--timeout", str(_CLI_TIMEOUT_SECONDS))
+		return (*args, "--timeout", str(_CLI_TIMEOUT_SECONDS))
+	return args
+
+
+async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
+	args = _async_launch_args(args)
 	# 估算在启动前完成，参数错误不会启动可能产生写入的子进程。
 	try:
 		timeout = _cli_timeout(args)
@@ -1115,7 +1171,7 @@ def _tool_argument_error(tool_name: str, message: str) -> CallToolResult:
 		content=[
 			TextContent(
 				type="text",
-				text=envelope_error(tool_name, code="INVALID_PARAM", message=message),
+				text=envelope_error(tool_name, code="INVALID_PARAM", message=message, details={"tool": tool_name}),
 			)
 		],
 		is_error=True,
@@ -1440,6 +1496,16 @@ def _argument_type_errors(tool_name: str, arguments: dict[str, Any]) -> list[str
 
 async def call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
 	arguments = dict(params.arguments or {})
+	identity = MCP_IDENTITY
+	if _declared_arguments(params.name) is not None:
+		plan = invocation_plan(params.name, arguments)
+		identity = resolve_argv(plan.route_tokens, defaults=False).identity
+	with operation_scope(identity):
+		return await _call_tool(ctx, params)
+
+
+async def _call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
+	arguments = dict(params.arguments or {})
 	declared = _declared_arguments(params.name)
 	if declared is None:
 		# 未知工具名不能落到 `boss <name>`：那只会得到 Click 的 "No such command"，
@@ -1497,14 +1563,17 @@ async def call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
 	unsafe_reason = _unsafe_argv_reason(args)
 	if unsafe_reason is not None:
 		return _tool_argument_error(params.name, unsafe_reason)
-	result = await _run_boss_async(*args, may_write=_tool_may_write(params.name, arguments))
-	# 信封的 ok 是唯一真源，但 MCP 客户端还需要 is_error 才能把失败标成工具错误；
-	# 两者不一致时，ok:false 会被当成一次成功的工具调用。
-	text, final_ok = _serialize_tool_result(result)
-	return CallToolResult(
-		content=[TextContent(type="text", text=text)],
-		is_error=not final_ok,
-	)
+	# plan 提供映射前身份；渲染后核对真实 argv（含宿主选项与 timeout）。
+	# 宿主根选项可能先被拒绝，最终归属必须服从实际启动路径。
+	identity = _launch_identity(_async_launch_args(tuple(args)))
+	with operation_scope(identity):
+		result = await _run_boss_async(*args, may_write=_tool_may_write(params.name, arguments))
+		# 最终序列化的 ok 同时决定 MCP 的 is_error，包含降级失败。
+		text, final_ok = _serialize_tool_result(result)
+		return CallToolResult(
+			content=[TextContent(type="text", text=text)],
+			is_error=not final_ok,
+		)
 
 
 server.add_request_handler("tools/list", PaginatedRequestParams, list_tools)

@@ -44,7 +44,7 @@ def test_recommendations_cli_returns_full_cards() -> None:
 	payload = json.loads(result.output)
 	assert payload["ok"] is True
 	assert payload["data"] == cards
-	assert payload["command"] == "recruiter-recommendations"
+	assert payload["command"] == "hr.recommendations"
 	client.recommend_geeks.assert_called_once_with("job", page=2)
 	client.start_chat.assert_not_called()
 

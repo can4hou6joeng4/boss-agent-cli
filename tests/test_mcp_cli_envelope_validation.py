@@ -12,7 +12,7 @@ from mcp.types import CallToolRequestParams
 
 def _success_wire(**overrides):
 	return json.dumps({
-		"ok": True, "schema_version": "1.0", "command": "wizard", "data": {"state": "complete"},
+		"ok": True, "schema_version": "2.0", "command": "wizard.resume", "data": {"state": "complete"},
 		"pagination": None, "error": None, "hints": None, **overrides,
 	})
 
@@ -64,7 +64,7 @@ def test_sync_host_checks_exit_code(monkeypatch):
 def test_valid_error_envelope_retains_recovery_fields():
 	error = {"code": "INVALID_PARAM", "recoverable": False, "recovery_action": "修正参数"}
 	wire = _success_wire(ok=False, error=error)
-	assert mcp_server._parse_cli_output(("wizard",), wire, "", returncode=1) == json.loads(wire)
+	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
 
 
 @pytest.mark.parametrize(("value", "problem"), [("bad\0path", "NUL"), ("bad\ud800path", "代理项")])

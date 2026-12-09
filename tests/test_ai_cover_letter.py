@@ -65,7 +65,7 @@ def test_ai_cover_letter_with_jd_text_drafts_letter(tmp_path):
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert parsed["command"] == "ai-cover-letter"
+	assert parsed["command"] == "ai.cover-letter"
 	assert parsed["data"]["greeting_opener"].startswith("您好")
 	assert "Kubernetes" in parsed["data"]["highlights"][1]
 	# draft-only 声明存在

@@ -144,7 +144,7 @@ def test_ai_polish_corrupt_resume_reports_file_invalid(tmp_path: Path, monkeypat
 
 	assert result.exit_code == 1, result.output
 	payload = json.loads(result.output)
-	assert payload["command"] == "ai"
+	assert payload["command"] == "ai.polish"
 	error = payload["error"]
 	assert error["code"] == "RESUME_FILE_INVALID"
 	assert "broken" in error["message"]

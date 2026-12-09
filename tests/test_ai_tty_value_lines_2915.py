@@ -12,6 +12,8 @@ import pytest
 from rich.console import Console
 
 from boss_agent_cli import display
+from boss_agent_cli.cli_operation import identity_for_name
+from boss_agent_cli.services.operation_identity import operation_scope
 
 
 @pytest.fixture
@@ -51,7 +53,7 @@ def test_json_envelope_keeps_original_ai_values() -> None:
 	stdout = io.StringIO()
 	ctx = SimpleNamespace(obj={"json_output": True})
 
-	with redirect_stdout(stdout), patch.object(stdout, "isatty", return_value=False):
+	with operation_scope(identity_for_name("ai.analyze-jd")), redirect_stdout(stdout), patch.object(stdout, "isatty", return_value=False):
 		display.handle_output(ctx, "ai", data, render=lambda x: display.render_ai_result(x, title="audit"))
 
 	envelope = json.loads(stdout.getvalue())

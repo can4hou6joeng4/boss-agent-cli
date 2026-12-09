@@ -10,14 +10,15 @@ import pytest
 from boss_agent_cli import mcp_server
 from boss_agent_cli.display import RISK_ERROR_CONTRACTS, risk_error_contract
 from boss_agent_cli.output import envelope_error
+from boss_agent_cli.cli_operation import identity_for_name
 
 
-def _risk_payload(code: str) -> dict:
+def _risk_payload(code: str, operation: str = "wizard.resume") -> dict:
 	recovery, hints = risk_error_contract(code)
 	return json.loads(envelope_error(
 		"wizard", code=code, message="离线风控夹具", recoverable=False,
 		recovery_action=recovery, hints=hints,
-		details={"run_id": "fixture-run", "replay_safe": False},
+		details={"run_id": "fixture-run", "replay_safe": False}, identity=identity_for_name(operation),
 	))
 
 
@@ -50,7 +51,7 @@ def test_incomplete_risk_output_keeps_existing_interrupt_contract(stdout):
 
 @pytest.mark.parametrize("phase", ["spawning", "running", "timeout"])
 def test_risk_result_survives_actual_async_cleanup_paths(monkeypatch, phase):
-	child = _risk_payload("ENVIRONMENT_RISK")
+	child = _risk_payload("ENVIRONMENT_RISK", "chatmsg")
 
 	async def exercise():
 		stopped = asyncio.Event()

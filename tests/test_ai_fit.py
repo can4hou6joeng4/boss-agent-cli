@@ -95,7 +95,7 @@ def test_ai_fit_uses_local_resume_and_cached_job_details(tmp_path):
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert parsed["command"] == "ai-fit"
+	assert parsed["command"] == "ai.fit"
 	assert parsed["data"]["results"][0]["match_score"] == 86
 	assert parsed["data"]["missing"] == [
 		{

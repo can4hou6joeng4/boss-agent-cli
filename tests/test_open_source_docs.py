@@ -340,13 +340,13 @@ def test_security_policy_supported_versions_match_current_minor():
 	它曾停在 1.17.x，而项目已到 3.2.0：用户会以为当前版本不再接收安全修复，
 	报告漏洞前也可能先降级到旧版本。
 	"""
-	from boss_agent_cli import __version__
-
-	minor = ".".join(__version__.split(".")[:2])
+	# 发行支持按 CHANGELOG 最近的已发布段，而非未发布源码的候选版本。
+	released = re.search(r"^## \[([0-9]+\.[0-9]+)\.[0-9]+\] - ", read("CHANGELOG.md"), re.MULTILINE)
+	assert released is not None
+	minor = re.escape(released.group(1))
 	content = read("SECURITY.md")
-
-	assert f"| {minor}.x" in content, f"SECURITY.md 支持版本表未更新到 {minor}.x"
-	assert f"< {minor}" in content, f"SECURITY.md 的「不再支持」区间未更新到 < {minor}"
+	assert re.search(rf"^\| {minor}\.x +\| :white_check_mark: +\|$", content, re.MULTILINE)
+	assert re.search(rf"^\| < {minor} +\| :x: +\|$", content, re.MULTILINE)
 
 
 def test_platform_research_template_covers_adapter_admission_gate():

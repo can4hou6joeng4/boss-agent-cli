@@ -1156,7 +1156,7 @@ def test_run_boss_parses_json_output(mock_run, monkeypatch):
 	monkeypatch.setattr(server._impl, "_BOSS_BIN", "boss")
 	mock_run.return_value = MagicMock(
 		stdout=json.dumps({
-			"ok": True, "schema_version": "1.0", "command": "status", "data": {"status": "logged_in"},
+			"ok": True, "schema_version": "2.0", "command": "status", "data": {"status": "logged_in"},
 			"pagination": None, "error": None, "hints": None,
 		}),
 		stderr="",
@@ -1209,7 +1209,7 @@ def test_run_boss_export_empty_url_reaches_cli_dedicated_error(mock_run, monkeyp
 	empty_url_envelope = json.dumps(
 		{
 			"ok": False,
-			"schema_version": "1.0",
+			"schema_version": "2.0",
 			"command": "export",
 			"data": None,
 			"pagination": None,
@@ -1510,7 +1510,7 @@ class _InterruptibleProcess:
 			json.dumps(
 				{
 					"ok": False,
-					"schema_version": "1.0",
+					"schema_version": "2.0",
 					"command": "wizard",
 					"data": None,
 					"pagination": None,

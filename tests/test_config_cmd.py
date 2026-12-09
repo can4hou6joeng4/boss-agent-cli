@@ -1,5 +1,7 @@
 """config 命令测试 — 覆盖查看、设置、重置配置项。"""
 
+from cli_runner_helpers import separated_cli_runner
+
 import json
 import os
 import sys
@@ -30,7 +32,7 @@ def _assert_single_stdout_json_error(result: Result, *, command: str, code: str)
 	assert "\n" not in result.output.strip()
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is False
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == command
 	assert parsed["data"] is None
 	assert parsed["pagination"] is None
@@ -169,9 +171,9 @@ def test_config_get_renders_override_and_default_when_different(tmp_path, monkey
 
 def test_config_get_unknown_key(tmp_path):
 	"""获取未知配置项应返回 Agent 可消费的 stdout JSON 错误包络。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "config", "get", "nonexistent"])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	parsed = _assert_single_stdout_json_error(result, command="config.get", code="INVALID_PARAM")
 	assert "可用项" in parsed["error"]["message"]
 	# 消息里已经列了可用项，hints 再给出能看到当前值的 config list。
 	assert parsed["hints"]["next_actions"] == [_hint("config list", tmp_path)]
@@ -247,8 +249,8 @@ def test_config_set_invalid_platform_does_not_write(tmp_path, value, existing):
 	if existing:
 		config_file.write_bytes(original)
 
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "platform", value])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "platform", value])
+	parsed = _assert_single_stdout_json_error(result, command="config.set", code="INVALID_PARAM")
 	assert "zhipin" in parsed["error"]["message"]
 	if existing:
 		assert config_file.read_bytes() == original
@@ -571,8 +573,8 @@ def test_config_set_null_value(tmp_path):
 @pytest.mark.parametrize("value", ["foo", "[]", "42", "null"])
 def test_config_set_structured_value_requires_json_object(tmp_path, key, value):
 	"""structured key 不接受标量文本：写进去会让后续读取方在 .get() 上崩溃。"""
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", key, value])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", key, value])
+	parsed = _assert_single_stdout_json_error(result, command="config.set", code="INVALID_PARAM")
 	assert "JSON object" in parsed["error"]["message"]
 	assert not (tmp_path / "config.json").exists()
 
@@ -598,8 +600,8 @@ def test_config_set_structured_value_accepts_json_object(tmp_path):
 )
 def test_config_set_automation_rejects_invalid_values(tmp_path, value):
 	"""枚举 / 数值字段写错时不能先落盘，否则 agent run/train 运行时才炸。"""
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "automation", value])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "automation", value])
+	parsed = _assert_single_stdout_json_error(result, command="config.set", code="INVALID_PARAM")
 	assert "automation 配置无效" in parsed["error"]["message"]
 	assert not (tmp_path / "config.json").exists()
 
@@ -654,8 +656,8 @@ def test_defaults_crawl_lists_only_consumed_keys():
 )
 def test_config_set_crawl_rejects_invalid_values(tmp_path, value):
 	"""采集配置写错时不能先落盘，否则每次 crawl run/start 都要报一次 INVALID_PARAM。"""
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "crawl", value])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "crawl", value])
+	parsed = _assert_single_stdout_json_error(result, command="config.set", code="INVALID_PARAM")
 	assert "crawl 配置无效" in parsed["error"]["message"]
 	assert not (tmp_path / "config.json").exists()
 
@@ -672,7 +674,7 @@ def test_config_set_crawl_accepts_partial_object(tmp_path):
 def test_agent_run_rejects_non_object_automation_config(tmp_path):
 	"""手工编辑 config.json 写成字符串时，agent 也要给信封与修复入口，而不是 traceback。"""
 	(tmp_path / "config.json").write_text('{"automation": "foo"}', encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "agent", "run", "--dry-run"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "agent", "run", "--dry-run"])
 	parsed = _assert_single_stdout_json_error(result, command="agent.run", code="CONFIG_INVALID")
 	assert "JSON object" in parsed["error"]["message"]
 	assert parsed["error"]["recoverable"] is True
@@ -689,7 +691,7 @@ def test_agent_run_rejects_non_object_automation_config(tmp_path):
 def test_agent_rejects_invalid_automation_value(tmp_path, args, command):
 	"""手工写入非法枚举值时，agent run/train 同样要给信封而不是 traceback。"""
 	(tmp_path / "config.json").write_text('{"automation": {"mode": "nonsense"}}', encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), *args])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), *args])
 	parsed = _assert_single_stdout_json_error(result, command=command, code="CONFIG_INVALID")
 	assert "automation 配置无效" in parsed["error"]["message"]
 	assert parsed["error"]["recoverable"] is True
@@ -698,9 +700,9 @@ def test_agent_rejects_invalid_automation_value(tmp_path, args, command):
 
 def test_config_set_unknown_key(tmp_path):
 	"""设置未知配置项应返回 Agent 可消费的 stdout JSON 错误包络。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "bad_key", "val"])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	parsed = _assert_single_stdout_json_error(result, command="config.set", code="INVALID_PARAM")
 	assert "可用项" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"] == [_hint("config list", tmp_path)]
 
@@ -758,9 +760,9 @@ def test_config_reset_renders_structured_default_as_json(tmp_path, monkeypatch):
 
 def test_config_reset_unknown_key(tmp_path):
 	"""重置未知配置项应返回 Agent 可消费的 stdout JSON 错误包络。"""
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "config", "reset", "bad_key"])
-	parsed = _assert_single_stdout_json_error(result, command="config", code="INVALID_PARAM")
+	parsed = _assert_single_stdout_json_error(result, command="config.reset", code="INVALID_PARAM")
 	assert "可用项" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"] == [_hint("config list", tmp_path)]
 
@@ -768,7 +770,7 @@ def test_config_reset_unknown_key(tmp_path):
 def test_unreadable_config_file_returns_envelope_instead_of_traceback(tmp_path):
 	"""config.json 读不出来时，连 config list 都要给信封和修复路径。"""
 	(tmp_path / "config.json").mkdir()
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "list"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "list"])
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "无法读取" in parsed["error"]["message"]
 	assert "config.json" in parsed["error"]["message"]
@@ -778,7 +780,7 @@ def test_corrupt_config_json_names_the_file_and_position(tmp_path):
 	"""语法坏掉的 config.json 会挡住所有命令，消息必须给出要修的文件与行列。"""
 	config_file = tmp_path / "config.json"
 	config_file.write_text('{"log_level":', encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "reset", "log_level"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "reset", "log_level"])
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	message = parsed["error"]["message"]
 	assert str(config_file) in message
@@ -791,7 +793,7 @@ def test_corrupt_config_json_names_the_file_and_position(tmp_path):
 def test_non_object_config_json_names_the_file(tmp_path, content):
 	config_path = tmp_path / "config.json"
 	config_path.write_text(content, encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "list"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "list"])
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "必须是 JSON 对象" in parsed["error"]["message"]
 	assert str(config_path) in parsed["error"]["message"]
@@ -814,10 +816,10 @@ def test_config_write_failure_returns_local_io_error(tmp_path, args):
 	data_dir.mkdir()
 	data_dir.chmod(0o500)
 	try:
-		result = CliRunner().invoke(cli, ["--data-dir", str(data_dir), "config", *args])
+		result = separated_cli_runner().invoke(cli, ["--data-dir", str(data_dir), "config", *args])
 	finally:
 		data_dir.chmod(0o700)
-	parsed = _assert_single_stdout_json_error(result, command="config", code="LOCAL_IO_ERROR")
+	parsed = _assert_single_stdout_json_error(result, command="config." + args[0], code="LOCAL_IO_ERROR")
 	assert "写入" in parsed["error"]["message"]
 	assert parsed["error"]["recoverable"] is False
 	assert "不要自动重试" in parsed["error"]["recovery_action"]
@@ -833,9 +835,9 @@ def test_config_write_failure_keeps_previous_file(tmp_path, monkeypatch):
 		raise OSError("disk full")
 
 	monkeypatch.setattr(os, "replace", fail_replace)
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "log_level", "info"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "config", "set", "log_level", "info"])
 
-	_assert_single_stdout_json_error(result, command="config", code="LOCAL_IO_ERROR")
+	_assert_single_stdout_json_error(result, command="config.set", code="LOCAL_IO_ERROR")
 	assert config_file.read_bytes() == original
 
 
@@ -849,7 +851,7 @@ def test_config_json_envelope_structure(tmp_path):
 	assert "schema_version" in parsed
 	assert "command" in parsed
 	assert "data" in parsed
-	assert parsed["command"] == "config"
+	assert parsed["command"] == "config.list"
 
 
 @pytest.mark.parametrize("raw", ['"debug "', "3", "[]", "null", '"verbose"'])
@@ -860,7 +862,7 @@ def test_startup_rejects_invalid_config_log_level(tmp_path, raw):
 	debug 却什么都看不到；非字符串值还会在字典查找处抛 TypeError。
 	"""
 	(tmp_path / "config.json").write_text(f'{{"log_level": {raw}}}', encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "status"])
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "log_level" in parsed["error"]["message"]
 
@@ -869,7 +871,7 @@ def test_startup_rejects_invalid_config_log_level(tmp_path, raw):
 def test_startup_rejects_invalid_request_delay_shape(tmp_path, raw):
 	"""坏形状不能被静默换成默认区间：用户以为节流生效，实际跑的是 30-60。"""
 	(tmp_path / "config.json").write_text(f'{{"request_delay": {raw}}}', encoding="utf-8")
-	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "status"])
+	result = separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "status"])
 	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
 	assert "request_delay" in parsed["error"]["message"]
 

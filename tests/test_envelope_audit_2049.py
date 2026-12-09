@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from boss_agent_cli import display
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import (
 	envelope_error,
 	emit_success,
@@ -103,7 +104,7 @@ def test_tty_error_exit_code_defaults_to_one(monkeypatch) -> None:
 
 def test_emit_success_falls_back_to_failure_exit_code(capsys) -> None:
 	with pytest.raises(SystemExit) as caught:
-		emit_success("x", {float("nan"): 1})
+		emit_success("x", {float("nan"): 1}, identity=identity_for_name('status'))
 
 	assert caught.value.code == 1
 	assert json.loads(capsys.readouterr().out)["ok"] is False
@@ -113,7 +114,7 @@ def test_emit_success_fallback_uses_sysexits_internal_error(capsys) -> None:
 	set_exit_codes_mode("sysexits")
 
 	with pytest.raises(SystemExit) as caught:
-		emit_success("x", {float("nan"): 1})
+		emit_success("x", {float("nan"): 1}, identity=identity_for_name('status'))
 
 	assert caught.value.code == 70
 	assert json.loads(capsys.readouterr().out)["error"]["code"] == "INTERNAL_ERROR"

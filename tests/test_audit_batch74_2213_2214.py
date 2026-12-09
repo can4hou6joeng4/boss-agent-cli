@@ -14,6 +14,7 @@ from click.testing import CliRunner
 from boss_agent_cli import output as output_module
 from boss_agent_cli.digest import render_digest_markdown
 from boss_agent_cli.main import cli
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import envelope_error, envelope_success, write_document_stdout
 
 
@@ -24,7 +25,7 @@ def test_envelope_success_falls_back_to_ascii_for_gbk_stdout(monkeypatch):
 	"""cp936 重定向下 emoji 不能让整条命令丢掉信封（Issue #2213）。"""
 	monkeypatch.setattr(output_module, "_stdout_encoding", lambda: "gbk")
 
-	text = envelope_success("stats", {"title": "📊 报表", "value": 1})
+	text = envelope_success("stats", {"title": "📊 报表", "value": 1}, identity=identity_for_name('stats'))
 
 	assert json.loads(text)["data"]["title"] == "📊 报表"
 	assert text.encode("gbk"), "兜底输出必须能按 stdout 编码写出"
@@ -45,7 +46,7 @@ def test_envelope_success_keeps_non_ascii_on_utf8_stdout(monkeypatch):
 	"""UTF-8 stdout 的信封保持原样，不为兜底改写成 ASCII（Issue #2213）。"""
 	monkeypatch.setattr(output_module, "_stdout_encoding", lambda: "utf-8")
 
-	text = envelope_success("stats", {"title": "📊 报表"})
+	text = envelope_success("stats", {"title": "📊 报表"}, identity=identity_for_name('stats'))
 
 	assert "📊" in text
 

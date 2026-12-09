@@ -39,9 +39,9 @@ def test_default_mode_enters_platform_data_aggregation_business_layer(tmp_path):
 
 def test_default_mode_enters_recruiter_candidate_screening_business_layer(tmp_path):
 	for args, command in [
-		(("hr", "candidates", "python"), "recruiter-candidates"),
-		(("hr", "resume", "geek_001", "--job-id", "job_001", "--security-id", "sec_001"), "recruiter-resume"),
-		(("hr", "request-resume", "12345"), "recruiter-request-resume"),
+		(("hr", "candidates", "python"), "hr.candidates"),
+		(("hr", "resume", "geek_001", "--job-id", "job_001", "--security-id", "sec_001"), "hr.resume.show"),
+		(("hr", "request-resume", "12345"), "hr.request-resume"),
 	]:
 		code, parsed = _invoke(*args, data_dir=tmp_path)
 		assert code == 1

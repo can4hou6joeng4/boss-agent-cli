@@ -69,7 +69,7 @@ boss detail <security_id>
 ```json
 {
 	"ok": true,
-	"schema_version": "1.0",
+	"schema_version": "2.0",
 	"command": "schema",
 	"data": {},
 	"pagination": null,
@@ -83,7 +83,7 @@ boss detail <security_id>
 ```json
 {
 	"ok": false,
-	"schema_version": "1.0",
+	"schema_version": "2.0",
 	"command": "status",
 	"data": null,
 	"pagination": null,

@@ -76,7 +76,7 @@ def test_hr_jobs_list_returns_unwrapped_management_payload() -> None:
 	assert result.exit_code == 0
 	payload = json.loads(result.output)
 	assert payload["ok"] is True
-	assert payload["command"] == "recruiter-jobs-list"
+	assert payload["command"] == "hr.jobs.list"
 	assert payload["data"] == page
 	client.list_jobs.assert_called_once_with(page=2)
 
@@ -96,7 +96,7 @@ def test_hr_jobs_list_defaults_page_to_one() -> None:
 
 	assert result.exit_code == 0
 	payload = json.loads(result.output)
-	assert payload["command"] == "recruiter-jobs-list"
+	assert payload["command"] == "hr.jobs.list"
 	assert payload["data"]["page"] == 1
 	assert payload["data"]["data"] == []
 	client.list_jobs.assert_called_once_with(page=1)
