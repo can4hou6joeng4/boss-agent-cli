@@ -19,7 +19,7 @@ from boss_agent_cli.cache.store import (
 	is_cache_busy_error,
 )
 from boss_agent_cli.commands.register import register_candidate_commands, register_recruiter_commands
-from boss_agent_cli.cli_operation import MissingSubcommandError, install_operation_tree
+from boss_agent_cli.cli_operation import MCP_LITERAL_ARGV_ENV, MissingSubcommandError, install_operation_tree
 from boss_agent_cli.commands.config_cmd import config_group, config_list_cmd
 from boss_agent_cli.commands.recruiter.resume import resume_cmd as recruiter_resume_cmd
 from boss_agent_cli.commands.wizard import wizard_cmd
@@ -858,7 +858,7 @@ class BossCliGroup(click.Group):
 
 		if args is None:
 			args = sys.argv[1:]
-			if os.name == "nt" and extra.get("windows_expand_args", True):
+			if os.name == "nt" and extra.get("windows_expand_args", True) and os.environ.get(MCP_LITERAL_ARGV_ENV) != "1":
 				# Click 只展开隐式 argv。让身份解析和 Click 执行共用展开后的参数。
 				from click.utils import _expand_args
 

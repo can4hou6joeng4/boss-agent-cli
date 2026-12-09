@@ -1,4 +1,5 @@
 """控制台入口与 Python 调用共享身份，但仅 Windows 的隐式 argv 做 Click 展开。"""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -56,3 +57,26 @@ def test_unexpanded_invocation(tmp_path, monkeypatch, capsys, explicit):
 	assert stopped.value.code == 1
 	payload = json.loads(capsys.readouterr().out)
 	assert payload["command"] == "config.get" and payload["error"]["code"] == "INVALID_PARAM"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_machine_dispatch_preserves_literal_argv(tmp_path, monkeypatch, asynchronous):
+	from boss_agent_cli import mcp_server
+
+	launcher = Path(sysconfig.get_path("scripts")) / ("boss.exe" if os.name == "nt" else "boss")
+	data_dir = tmp_path / "data"
+	monkeypatch.setattr(mcp_server, "_BOSS_BIN", str(launcher))
+	monkeypatch.setattr(mcp_server, "_BOSS_GLOBAL_ARGS", ["--data-dir", str(data_dir)])
+	monkeypatch.chdir(tmp_path)
+	monkeypatch.setenv("TEST_LITERAL_VALUE", "fixture-only")
+	for name in ("fixture-one.txt", "fixture-two.txt"):
+		(tmp_path / name).touch()
+	for literal in ("$TEST_LITERAL_VALUE", "fixture-*.txt"):
+		args = ("config", "set", "export_dir", literal)
+		if asynchronous:
+			payload = asyncio.run(mcp_server._run_boss_async(*args))
+		else:
+			payload = mcp_server._run_boss(*args)
+		assert payload["ok"] and payload["command"] == "config.set", payload
+		assert payload["data"]["value"] == literal
+		assert json.loads((data_dir / "config.json").read_text(encoding="utf-8"))["export_dir"] == literal

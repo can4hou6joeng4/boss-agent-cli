@@ -19,6 +19,8 @@ from boss_agent_cli.services.operation_identity import (
 	set_identity,
 )
 
+MCP_LITERAL_ARGV_ENV = "BOSS_MCP_LITERAL_ARGV"
+
 _root: click.Group | None = None
 _paths: dict[click.Command, tuple[str, ...]] = {}
 _identities: dict[str, WireIdentity] = {"boss": BOSS_IDENTITY, "mcp": MCP_IDENTITY}

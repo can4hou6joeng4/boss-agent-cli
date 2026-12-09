@@ -37,7 +37,7 @@ from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.api.recruiter_client import CHAT_ACTION_MAX_REQUESTS
 from boss_agent_cli.display import RISK_ERROR_CONTRACTS, risk_error_contract, risk_error_message
 from boss_agent_cli.mcp_args import _build_args, invocation_plan
-from boss_agent_cli.cli_operation import identity_for_name, resolve_argv
+from boss_agent_cli.cli_operation import MCP_LITERAL_ARGV_ENV, identity_for_name, resolve_argv
 from boss_agent_cli.services.operation_identity import MCP_IDENTITY, SCHEMA_VERSION, WireIdentity, operation_scope, output_identity
 from boss_agent_cli.mcp_tools import TOOLS
 from boss_agent_cli.output import (
@@ -969,6 +969,11 @@ def _invalid_launch_args(args: tuple[str, ...], reason: str) -> dict[str, Any]:
 	)
 
 
+def _boss_child_env() -> dict[str, str] | None:
+	"""机器调用已生成最终 argv；Windows 子进程不应再做控制台参数展开。"""
+	return {**os.environ, MCP_LITERAL_ARGV_ENV: "1"} if os.name == "nt" else None
+
+
 def _run_boss(*args: str, may_write: bool = True) -> dict[str, Any]:
 	"""Synchronous compatibility entrypoint; MCP handlers use the async path."""
 	cmd = [_BOSS_BIN, "--json", *_BOSS_GLOBAL_ARGS, *args]
@@ -998,6 +1003,7 @@ def _run_boss(*args: str, may_write: bool = True) -> dict[str, Any]:
 			text=True,
 			timeout=timeout,
 			stdin=subprocess.DEVNULL,
+			env=_boss_child_env(),
 		)
 	except subprocess.TimeoutExpired:
 		return _cli_failure(
@@ -1117,6 +1123,7 @@ async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
 			stdout=asyncio.subprocess.PIPE,
 			stderr=asyncio.subprocess.PIPE,
 			stdin=asyncio.subprocess.DEVNULL,
+			env=_boss_child_env(),
 		)
 	)
 	try:
