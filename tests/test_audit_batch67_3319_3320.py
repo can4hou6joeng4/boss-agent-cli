@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import click
+import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.display import handle_platform_error_output
@@ -68,3 +69,33 @@ def test_explicit_caller_override_still_wins() -> None:
 
 	assert payload["error"]["details"]["replay_safe"] is True
 	assert payload["error"]["details"]["outcome_unknown"] is False
+
+
+@pytest.mark.parametrize("degraded", [False, True])
+@pytest.mark.parametrize(("remote", "local", "expected"), [
+	({}, {}, {"outcome_unknown": True, "replay_safe": False}),
+	({"request_sent": False, "outcome": "not_sent", "outcome_unknown": False, "replay_safe": True},
+	 {}, {"outcome_unknown": True, "replay_safe": False}),
+	({"request_sent": False, "replay_safe": True}, {"request_sent": True},
+	 {"request_sent": True, "outcome_unknown": True, "replay_safe": False}),
+	({"request_sent": True, "outcome_unknown": True, "replay_safe": False},
+	 {"request_sent": False, "replay_safe": True}, {"request_sent": False, "replay_safe": True}),
+])
+def test_write_error_evidence_sources(degraded, remote, local, expected) -> None:
+	response = {"error": {"details": {**remote, "stage": "test"}}, "__cli_error_details__": local}
+
+	def callback() -> None:
+		handle_platform_error_output(
+			None, "hr reply", _Platform("NETWORK_ERROR"), response, write_response=True,
+			fallback_message="错误", extra_hints={"bad": b"x"} if degraded else None,
+		)
+
+	result = CliRunner().invoke(click.Command("probe", callback=callback))
+	assert result.exit_code == 1
+	error = json.loads(result.output)["error"]
+	if degraded:
+		assert error["code"] == "INTERNAL_ERROR"
+		assert error["details"] == expected
+	else:
+		assert error["code"] == ("NETWORK_ERROR" if local.get("request_sent") is False else "ACTION_UNCONFIRMED")
+		assert error["details"] == {**expected, "stage": "test"}

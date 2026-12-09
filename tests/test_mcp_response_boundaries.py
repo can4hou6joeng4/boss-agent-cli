@@ -430,3 +430,28 @@ def test_stats_empty_output_call_tool_returns_error_without_file(
 	assert payload["ok"] is False
 	assert result.is_error is True
 	assert captured["files"] == []
+
+
+@pytest.mark.parametrize(("code", "details", "expected"), [
+	("ACTION_UNCONFIRMED", {"request_sent": True},
+	 {"request_sent": True, "outcome_unknown": True, "replay_safe": False}),
+	("LOCAL_STATE_WRITE_FAILED", {"replay_safe": "false"}, {"replay_safe": False}),
+	("NETWORK_ERROR", {"request_sent": False}, {"request_sent": False}),
+	("ACTION_UNCONFIRMED", {"outcome_unknown": False, "replay_safe": True},
+	 {"outcome_unknown": False, "replay_safe": True}),
+	("INVALID_PARAM", {"request_sent": 1, "outcome_unknown": "false", "replay_safe": 0}, {}),
+])
+def test_serialization_failure_preserves_boolean_evidence(code, details, expected) -> None:
+	from boss_agent_cli.output import envelope_error
+
+	wire = envelope_error("status", code=code, message="合成错误", details=details, hints={"bad": b"x"})
+	payload = {"ok": False, "command": "status", "error": {"code": code, "details": details}, "hints": b"x"}
+	mcp_wire, final_ok = mcp_server._serialize_tool_result(payload)
+	assert final_ok is False
+	for text in (wire, mcp_wire):
+		parsed = _strict_json_loads(text)
+		assert (parsed["ok"], parsed["command"], parsed["schema_version"]) == (False, "status", "1.0")
+		assert parsed["error"]["code"] == "INTERNAL_ERROR"
+		assert parsed["error"].get("details", {}) == expected
+		assert all(type(v) is bool for v in parsed["error"].get("details", {}).values())
+		assert parsed["hints"] is None
