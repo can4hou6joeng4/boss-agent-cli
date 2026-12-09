@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP 工具结果在严格 JSON 序列化最终兜底为 `INTERNAL_ERROR` 时，现在同步将 `CallToolResult.is_error` 标记为失败，避免客户端把错误信封识别为成功（Issue #3519）。
+
 ## [3.9.98] - 2026-12-09
 
 ### Fixed
