@@ -1,3 +1,4 @@
+import os
 import re
 import sqlite3
 import sys
@@ -855,7 +856,14 @@ class BossCliGroup(click.Group):
 		from boss_agent_cli.cli_operation import resolve_argv
 		from boss_agent_cli.services.operation_identity import operation_scope
 
-		effective_args = _declare_dash_prefixed_positionals(self, None, list(sys.argv[1:] if args is None else args))
+		if args is None:
+			args = sys.argv[1:]
+			if os.name == "nt" and extra.get("windows_expand_args", True):
+				# Click 只展开隐式 argv。让身份解析和 Click 执行共用展开后的参数。
+				from click.utils import _expand_args
+
+				args = _expand_args(args)
+		effective_args = _declare_dash_prefixed_positionals(self, None, args)
 		with operation_scope(resolve_argv(effective_args, preprocess=False).identity):
 			return self._main(
 				args=effective_args, prog_name=prog_name, complete_var=complete_var,
