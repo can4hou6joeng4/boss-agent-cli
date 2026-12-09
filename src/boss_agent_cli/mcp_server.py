@@ -35,7 +35,7 @@ from mcp.types import (
 
 from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.api.recruiter_client import CHAT_ACTION_MAX_REQUESTS
-from boss_agent_cli.display import RISK_ERROR_CONTRACTS
+from boss_agent_cli.display import RISK_ERROR_CONTRACTS, risk_error_contract, risk_error_message
 from boss_agent_cli.mcp_args import _build_args, invocation_plan
 from boss_agent_cli.cli_operation import identity_for_name, resolve_argv
 from boss_agent_cli.services.operation_identity import MCP_IDENTITY, SCHEMA_VERSION, WireIdentity, operation_scope, output_identity
@@ -868,13 +868,19 @@ def _supported_child(args: tuple[str, ...], payload: dict[str, Any]) -> bool:
 
 
 def _risk_child(args: tuple[str, ...], payload: dict[str, Any]) -> dict[str, Any] | None:
-	"""风险停止优先于版本拒绝；保留原 error/recovery/hints/checkpoint。"""
+	"""保留风控停止；仅受支持且归属正确的结果可透传诊断。"""
 	error = payload.get("error")
 	if payload.get("ok") is not False or not isinstance(error, dict) or error.get("code") not in RISK_ERROR_CONTRACTS:
 		return None
 	if _supported_child(args, payload):
 		return payload
-	return {**payload, "schema_version": SCHEMA_VERSION, "command": _launch_identity(args).name}
+	identity = _launch_identity(args)
+	code = error["code"]
+	recovery, hints = risk_error_contract(code)
+	return cast("dict[str, Any]", json.loads(envelope_error(
+		identity.name, code=code, message=risk_error_message(code), recoverable=False,
+		recovery_action=recovery, hints=hints, identity=identity,
+	)))
 
 
 def _parse_cli_output(

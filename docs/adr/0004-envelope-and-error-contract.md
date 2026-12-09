@@ -24,7 +24,7 @@ Every command writes exactly one JSON object to stdout with exactly seven keys:
 - Logging and terminal rendering never write to stdout. The output layer redacts sensitive keys before serializing.
 - Envelope 2.0 uses validated identities derived from registered Click paths, not old internal policy keys. Dotted layers preserve hyphens; recruiter paths start with `hr`. Wizard and recruiter resume have explicit action branches. Names carry no safety semantics.
 - Identity is frozen before redaction/serialization. Explicit validated identity wins over invocation scope. Direct output helpers cannot infer identity from their historical `command` argument: success without an operation becomes `INTERNAL_ERROR`; errors without identity keep their original classification and safety evidence under diagnostic `boss` (or request-level `mcp`).
-- MCP accepts normal children only at 2.0 with a registered identity; unsupported versions fail conservatively without replay. Risk children take precedence over version/identity rejection and retain stop/checkpoint/recovery evidence.
+- MCP accepts normal children only at 2.0 with a registered identity; unsupported versions fail conservatively without replay. Risk children take precedence over version/identity rejection and always stop. If identity or version does not match, only the recognized risk code survives; the server supplies recovery guidance instead of attributing another operation’s checkpoint, hints or replay evidence to this request.
 - Package 4.0.0 and envelope 2.0 change together. See the [migration contract](../maintainer/envelope-command-migration.en.md); historical one-to-many records cannot be rewritten without request-side evidence.
 
 ## Consequences

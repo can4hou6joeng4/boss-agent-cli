@@ -339,5 +339,8 @@ def test_child_version_and_risk_priority(schema):
 	child.update(ok=False, command="legacy-unregistered", error={"code": "ACCOUNT_RISK", "message": "stop", "recoverable": False, "recovery_action": "do not retry", "details": {"checkpoint": "synthetic"}}, hints={"operator_actions": ["stop"]})
 	result = mcp_server._parse_cli_output(("config", "get", "log_level"), json.dumps(child), "", returncode=1)
 	assert (result["schema_version"], result["command"]) == ("2.0", "config.get")
-	assert result["error"] == child["error"]
-	assert result["hints"] == child["hints"]
+	from boss_agent_cli.display import risk_error_contract
+	assert result["error"]["code"] == "ACCOUNT_RISK" and result["error"]["recoverable"] is False
+	assert (result["error"]["recovery_action"], result["hints"]) == risk_error_contract("ACCOUNT_RISK")
+	assert result["data"] is None and result["pagination"] is None
+	assert "checkpoint" not in result["error"].get("details", {})

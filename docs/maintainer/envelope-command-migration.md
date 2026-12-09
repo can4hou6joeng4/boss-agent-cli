@@ -34,7 +34,7 @@
 
 MCP 同一 dispatcher 形成惰性 `InvocationPlan(route_tokens, render_tail)`，`_build_args` 兼容接口保留；真实 prefix 只声明一次，required/action/null/default/KeyError/ValueError 和 unknown-key 校验优先级不变。缺/非法 config action 为 `config`；合法 get 缺 key 为 `config.get`；hr_jobs 默认 list；wizard 无 run_id 默认 run，有非空 run_id 缺 action 为 `wizard` 和原 INVALID_PARAM；status 缺 run_id 仍 `wizard.status`。工具诊断放 `error.details.tool`。
 
-实际 launch argv（含宿主全局参数和 wizard timeout 注入）是权威。有效叶子 spawn 失败保留叶子及原未派发语义。正常 child 只接受 2.0 和合法身份，受支持 child 原样透传；旧/未知正常 child 沿 CLI_ERROR 保守失败，已运行写操作按原 may_write 报未知且不重发。ACCOUNT_RISK/ENVIRONMENT_RISK 先于版本/身份拒绝，保留停止、恢复、hints/checkpoint；必要时仅包装外层为 2.0 和请求身份。无额外版本探针或网络请求。
+实际 launch argv（含宿主全局参数和 wizard timeout 注入）是权威。有效叶子 spawn 失败保留叶子及原未派发语义。正常 child 只接受 2.0 和合法身份，受支持 child 原样透传；旧/未知正常 child 沿 CLI_ERROR 保守失败，已运行写操作按原 may_write 报未知且不重发。ACCOUNT_RISK/ENVIRONMENT_RISK 先于版本/身份拒绝，始终停止。仅版本和身份匹配时透传恢复指引和断点；不匹配时只采用已登记的风险码，以服务端指引生成新信封，不关联子进程的断点、数据或重放标记。无额外版本探针或网络请求。
 
 ## 历史迁移映射
 

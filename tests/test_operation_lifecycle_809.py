@@ -60,7 +60,12 @@ def test_real_local_child_interruption_and_risk_priority(tmp_path, monkeypatch, 
 		os.kill(started["pid"], 0)
 	assert set(payload) == ENVELOPE_KEYS
 	assert (payload["command"], payload["schema_version"], payload["ok"]) == ("wizard.resume", "2.0", False)
-	if mode.endswith("risk"):
+	if mode == "old-risk":
+		from boss_agent_cli.display import risk_error_contract
+		assert payload["error"]["code"] == "ACCOUNT_RISK"
+		assert (payload["error"]["recovery_action"], payload["hints"]) == risk_error_contract("ACCOUNT_RISK")
+		assert "checkpoint" not in payload["error"].get("details", {})
+	elif mode == "new-risk":
 		assert payload["error"]["code"] == "ACCOUNT_RISK"
 		assert payload["error"]["details"] == {"checkpoint": "synthetic"}
 		assert payload["error"]["recovery_action"] == "no retry"
@@ -292,7 +297,13 @@ def test_child_request_attribution_through_real_parser_handler_sdk(monkeypatch, 
 	assert set(payload) == ENVELOPE_KEYS and wire["isError"] is (not payload["ok"])
 	if accepted:
 		if code in ("ACCOUNT_RISK", "ENVIRONMENT_RISK"):
-			assert payload == {**child, "schema_version": "2.0", "command": expected}
+			from boss_agent_cli.display import risk_error_contract
+			assert (payload["schema_version"], payload["command"]) == ("2.0", expected)
+			assert payload["error"]["code"] == code and payload["error"]["recoverable"] is False
+			assert (payload["error"]["recovery_action"], payload["hints"]) == risk_error_contract(code)
+			assert payload["data"] is None and payload["pagination"] is None
+			assert "checkpoint" not in payload["error"].get("details", {})
+			assert "request_sent" not in payload["error"].get("details", {})
 		else:
 			assert payload == child
 	else:
