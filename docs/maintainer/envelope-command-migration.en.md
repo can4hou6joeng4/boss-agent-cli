@@ -174,6 +174,16 @@ Generate recovery and safety decisions from internal operation evidence before c
 - Error paths must not change the meaning of `replay_safe` / `outcome_unknown`; deterministic failures carry no "unknown outcome" marker.
 - Beyond the static AST guard, keep at least one offline fixture contract test covering the exit differences confirmed in this round; complete runtime coverage still needs a separate matrix.
 
+### Desktop host release checks (boss-cli)
+
+Backend fixtures passing does not establish desktop host compatibility. Before releasing the next major, feed offline process fixtures (fixed exit status, stdout, and stderr; no login or platform access) through the actual boss-cli CLI adapter and result handling entry points. Record the version or commit and results for both repositories in the release verification record.
+
+| Case | Pass condition |
+| --- | --- |
+| Two different operations under the same command group both return the 3.x `config` identifier (`schema_version=1.0`) | Each result stays associated with its original invocation; the shared legacy identifier must not drive dispatch. |
+| Next-major success, MCP argument rejection, and nested subprocess failure | Select the parser by envelope version first. Use the same identifier for the same operation when it can be determined. An unsupported version must not lead to a follow-on write. |
+| A write returns an unknown outcome (or exits nonzero with invalid stdout) | Preserve reconciliation guidance when available. The host neither replays automatically nor presents the result as a confirmed failure or an unsent request. |
+
 ## Non-goals
 
 - This round does not change the runtime behavior of `command`, `schema_version`, the CLI or MCP, and adds no schema field or production registry.
