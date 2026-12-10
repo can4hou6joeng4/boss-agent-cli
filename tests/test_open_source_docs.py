@@ -690,9 +690,9 @@ def test_release_workflow_does_not_restore_caches():
 	"""发布构建不吃缓存：master 上的 CI 写入的缓存会被带进持有 PyPI 令牌的环境。"""
 	steps = _workflow_steps(".github/workflows/release.yml")
 	setup_uv = [step for _, step in steps if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")]
-	assert len(setup_uv) == 1
+	assert len(setup_uv) == 2
 	# setup-uv 的 enable-cache 默认值是 auto，在托管 runner 上等于开启，必须显式关闭
-	assert setup_uv[0]["with"]["enable-cache"] is False
+	assert all(step["with"]["enable-cache"] is False for step in setup_uv)
 	for _, step in steps:
 		assert not str(step.get("uses", "")).startswith("actions/cache"), "发布工作流不得使用 actions/cache"
 

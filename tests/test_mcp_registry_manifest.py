@@ -52,6 +52,6 @@ def test_release_workflow_publishes_image_and_registry_with_trusted_publishing()
 	assert "mcp-publisher publish" in text
 
 	jobs = workflow["jobs"]
-	assert jobs["registry"]["needs"] == ["release", "container"]
+	assert jobs["registry"]["needs"] == ["preflight", "release", "container"]
 	assert jobs["registry"]["continue-on-error"] is True
 	assert "${GITHUB_REPOSITORY,,}" in text

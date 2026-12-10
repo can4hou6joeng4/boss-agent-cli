@@ -1,6 +1,6 @@
 # 信封 command 迁移契约（3.x → 4.0）
 
-> 状态：4.0.0 未发布源码集成，信封 2.0；不是已发布版本或线上解决声明。
+> 适用版本：后端 4.0.0，信封 2.0。[发行说明与升级顺序](../releases/4.0.0.md)
 > [命令参考](../commands.md) · [ADR0004](../adr/0004-envelope-and-error-contract.md) · [English](envelope-command-migration.en.md)
 
 ## 协议与真源

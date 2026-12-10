@@ -106,6 +106,7 @@ exclude = [
 	"/.ruff_cache",
 	"/.mypy_cache",
 	"/dist",
+	"/release-receipts",
 	"/build",
 	"/demo/**/*.mp4",
 	"/demo/**/*.gif",

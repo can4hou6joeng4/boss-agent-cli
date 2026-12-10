@@ -9,7 +9,9 @@
 
 ARG PYTHON_VERSION=3.12
 
-FROM python:${PYTHON_VERSION}-slim AS builder
+ARG PROJECT_STAGE=source
+
+FROM python:${PYTHON_VERSION}-slim AS deps
 
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
 
@@ -25,9 +27,16 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project --extra mcp
 
 # 项目层：--no-editable 让 .venv 自包含，运行阶段不必再带上 src/。
+FROM deps AS source
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable --extra mcp
 
+
+FROM deps AS accepted
+COPY --from=signed_dist /*.whl /tmp/wheels/
+RUN uv pip install --no-index --no-deps --python /app/.venv/bin/python /tmp/wheels/*.whl
+
+FROM ${PROJECT_STAGE} AS builder
 
 FROM python:${PYTHON_VERSION}-slim AS runtime
 

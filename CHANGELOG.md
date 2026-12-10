@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [4.0.0]
+
+[4.0.0 发行说明 / Release notes](docs/releases/4.0.0.md)
+
 ### Changed
 
 - **破坏性变更（4.0 / 信封 2.0）**：CLI 与 MCP 的 `command` 使用具体操作标识（如 `config.list`、`config.get`），无法确定操作时才返回已确定的命名空间。七个顶层键和写结果核对、禁止重放的语义不变。宿主须按版本解析并用调用 ID 关联历史记录；旧宿主请继续使用 3.x。见[迁移表与桌面验收要求](docs/maintainer/envelope-command-migration.md)。

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (recorded retrospectively on 2026-11-06). Updated for the unreleased package 4.0.0 / envelope 2.0 source integration; no release is claimed.
+Accepted (recorded retrospectively on 2026-11-06). Package 4.0.0 uses envelope 2.0; see the [release notes](../releases/4.0.0.md#english).
 
 ## Context
 

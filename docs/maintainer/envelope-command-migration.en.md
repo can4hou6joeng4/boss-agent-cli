@@ -1,6 +1,6 @@
 # Envelope command migration contract (3.x → 4.0)
 
-> Status: unreleased 4.0.0 source integration, envelope 2.0. This is not a release or an online-resolution claim.
+> Applies to backend 4.0.0, envelope 2.0. [Release notes and upgrade order](../releases/4.0.0.md#english)
 > [Command reference](../commands.en.md) · [ADR0004](../adr/0004-envelope-and-error-contract.md) · [中文](envelope-command-migration.md)
 
 ## Protocol and authority
