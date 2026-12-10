@@ -1,3 +1,5 @@
+
+from cli_runner_helpers import separated_cli_runner
 import json
 import shlex
 import tempfile
@@ -43,7 +45,7 @@ def test_schema_command():
 @patch("boss_agent_cli.commands.login.AuthManager")
 def test_login_cdp_connection_error_returns_json_envelope(mock_auth_cls):
 	mock_auth_cls.return_value.login.side_effect = ConnectionError("CDP 不可用")
-	runner = CliRunner()
+	runner = separated_cli_runner()
 	result = runner.invoke(cli, ["login", "--cdp"])
 	assert result.exit_code == 1
 	assert result.stderr == ""
@@ -2696,7 +2698,7 @@ def test_corrupt_cache_database_returns_envelope_not_traceback(tmp_path):
 	assert result.exit_code == 1, result.output
 	payload = json.loads(result.output)
 	assert payload["ok"] is False
-	assert payload["command"] == "preset"
+	assert payload["command"] == "preset.list"
 	assert payload["error"]["code"] == "CACHE_DATABASE_INVALID"
 	assert payload["error"]["recoverable"] is True
 	assert str(db) in payload["error"]["message"]

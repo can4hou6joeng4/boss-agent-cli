@@ -46,7 +46,7 @@ TTY 下只把 `operator_actions` 渲染到 stderr；`next_actions` 是纯 Agent 
 
 **信封与退出码**：每条命令在 stdout 只输出一个七键 JSON 信封；默认 `exit 0` ⇔ `ok=true`、`exit 1` ⇔ `ok=false`。可选全局 `--exit-codes sysexits` 按错误类别返回语义化退出码（77 认证；75 限流/预算/超时/workflow 占用；78 参数/配置；69 风控/平台不支持；70 内部错误；其余 1），供脚本按失败类型分支；信封内容不变。全局选项（`--json`、`--data-dir`、`--platform`、`--cdp-url` 等）必须写在子命令之前，例如 `boss --json search 关键词`；写在子命令后面会返回 `INVALID_PARAM`，并说明该选项是全局的。
 
-信封的 `command` 字段是稳定的命令标识，Agent 应按完整字符串匹配，不要按 CLI 拼写推断。目前同时存在三种历史风格：一级命令名（`config`、`resume`）、点号层级（`crawl.status`、`ai.local.status`）与连字符扁平（`favorites-list`、`recruiter-jobs-list`）；新增取值必须先登记词汇表（`tests/test_cli_invariants.py` 守卫），统一命名属于破坏性契约变更，见 Issue #809；major 迁移的候选词汇表与映射表结构见 [信封 command 迁移设计](maintainer/envelope-command-migration.md)。
+后端 **4.0.0** 使用信封 `schema_version="2.0"`。`command` 从真实 CLI 注册路径生成：点号分层、段内连字符保留、招聘者根为 `hr`（如 `config.get`、`hr.jobs.list`、`ai.analyze-jd`）；`chat-summary` 等单段命令不拆分。wizard 四动作使用 `wizard.run/resume/status/stop`，`hr resume` 分为 `hr.resume.show/exchange`。无法确定动作的失败使用最深 namespace；入口诊断根为 `boss` / `mcp`，均不能用于成功。按完整字符串匹配，不由名字推断读写、权限或重放。旧 3.x 的一对多值不能反向还原操作，需结合请求 argv / tool / action 迁移；详见 [信封 command 迁移契约](maintainer/envelope-command-migration.md)。发行版仍须按自己的信封版本消费，本文不是发布公告。
 
 ## 基础操作
 

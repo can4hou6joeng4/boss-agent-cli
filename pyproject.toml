@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "boss-agent-cli"
-version = "3.9.98"
+version = "4.0.0"
 description = "AI Agent 专用的 BOSS 直聘求职 CLI 工具"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -106,6 +106,7 @@ exclude = [
 	"/.ruff_cache",
 	"/.mypy_cache",
 	"/dist",
+	"/release-receipts",
 	"/build",
 	"/demo/**/*.mp4",
 	"/demo/**/*.gif",
@@ -203,6 +204,8 @@ module = [
 	"boss_agent_cli.commands.ai_cmd",
 	"boss_agent_cli.commands.resume_cmd",
 	"boss_agent_cli.main",
+	"boss_agent_cli.cli_operation",
+	"boss_agent_cli.services.operation_identity",
 	"boss_agent_cli.ai.config",
 	"boss_agent_cli.ai.service",
 	"boss_agent_cli.ai.prompts",

@@ -10,6 +10,8 @@ from typing import Any, Callable, Mapping, NoReturn, Sequence
 import click
 
 from boss_agent_cli.cache.store import CacheRecordInvalid
+from boss_agent_cli.cli_operation import identity_for_invocation, identity_for_name
+from boss_agent_cli.services.operation_identity import operation_scope
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
 from boss_agent_cli.display import (
 	RISK_ERROR_CONTRACTS,
@@ -587,179 +589,107 @@ def _run_interactive_session(
 				return
 			continue
 
-		resume_run_id: str | None = None
-		turn_retries = max_retries
-		plan: WorkflowPlan | None = None
-		browse_run: dict[str, Any] | None = None
-		try:
-			if isinstance(selection, WizardControl):
-				if selection.action == "status":
-					run = store.get(str(selection.run_id))
-					if run is None:
-						render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
-						if not ask_continue_session(clear_before=False):
-							return
-						continue
-					# 先清掉任务列表，再只展示状态（避免列表+状态+继续 三层叠屏）。
-					clear_wizard_screen()
-					render_run(run)
-					if str(run.get("status")) == "waiting_input" and not run.get("effective_completed"):
-						try:
-							recovery = collect_waiting_recovery(run, clear_before=False)
-						except WizardCancelled:
-							render_cancelled()
-							return
-						except WizardReturnHome:
+		action = ("resume" if selection.action == "retry" else selection.action) if isinstance(selection, WizardControl) else "run"
+		with operation_scope(identity_for_name(f"wizard.{action}")):
+			resume_run_id: str | None = None
+			turn_retries = max_retries
+			plan: WorkflowPlan | None = None
+			browse_run: dict[str, Any] | None = None
+			try:
+				if isinstance(selection, WizardControl):
+					if selection.action == "status":
+						run = store.get(str(selection.run_id))
+						if run is None:
+							render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
+							if not ask_continue_session(clear_before=False):
+								return
 							continue
-						if recovery is None:
-							continue
-						if recovery.goal == "__view_crawl_jobs__":
-							browse_run = run
-						else:
-							plan = build_plan(recovery)
-							resume_run_id = None
-					elif has_result_follow_up(run):
-						try:
-							choice = collect_completed_crawl_follow_up(run, clear_before=False)
-						except WizardCancelled:
-							render_cancelled()
-							return
-						if choice == "browse":
-							browse_run = run
-						else:
-							continue
-					else:
-						if not ask_continue_session(clear_before=False):
-							return
-						continue
-				elif selection.action == "stop":
-					if not store.request_stop(str(selection.run_id)):
-						render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
-					else:
+						# 先清掉任务列表，再只展示状态（避免列表+状态+继续 三层叠屏）。
 						clear_wizard_screen()
-						render_run(_run_after_stop(store, str(selection.run_id)))
-					if not ask_continue_session(clear_before=False):
-						return
-					continue
-				else:
-					resume_run_id = selection.run_id
-					if selection.action == "retry":
-						turn_retries = max(1, max_retries)
-					# 恢复只认断点：展示用的实时采集叠加损坏不能挡住 resume（Issue #1176）。
-					existing = store.get_checkpoint(str(resume_run_id))
-					if existing is None:
-						render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
+						render_run(run)
+						if str(run.get("status")) == "waiting_input" and not run.get("effective_completed"):
+							try:
+								recovery = collect_waiting_recovery(run, clear_before=False)
+							except WizardCancelled:
+								render_cancelled()
+								return
+							except WizardReturnHome:
+								continue
+							if recovery is None:
+								continue
+							if recovery.goal == "__view_crawl_jobs__":
+								browse_run = run
+							else:
+								plan = build_plan(recovery)
+								resume_run_id = None
+						elif has_result_follow_up(run):
+							try:
+								choice = collect_completed_crawl_follow_up(run, clear_before=False)
+							except WizardCancelled:
+								render_cancelled()
+								return
+							if choice == "browse":
+								browse_run = run
+							else:
+								continue
+						else:
+							if not ask_continue_session(clear_before=False):
+								return
+							continue
+					elif selection.action == "stop":
+						if not store.request_stop(str(selection.run_id)):
+							render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
+						else:
+							clear_wizard_screen()
+							render_run(_run_after_stop(store, str(selection.run_id)))
+						if not ask_continue_session(clear_before=False):
+							return
+						continue
+					else:
+						resume_run_id = selection.run_id
+						if selection.action == "retry":
+							turn_retries = max(1, max_retries)
+						# 恢复只认断点：展示用的实时采集叠加损坏不能挡住 resume（Issue #1176）。
+						existing = store.get_checkpoint(str(resume_run_id))
+						if existing is None:
+							render_error(code="WORKFLOW_NOT_FOUND", command_for=_command_for_ctx(ctx))
+							if not ask_continue_session():
+								return
+							continue
+						plan = _plan_from_run(existing)
+				elif isinstance(selection, WizardInput) and selection.goal == "__view_crawl_jobs__":
+					source_id = str(selection.inputs.get("source_run_id") or "")
+					browse_run = store.get(source_id) if source_id else None
+					if browse_run is None:
+						render_error(
+							code="WORKFLOW_NOT_FOUND",
+							message="找不到可浏览的采集结果",
+							command_for=_command_for_ctx(ctx),
+						)
 						if not ask_continue_session():
 							return
 						continue
-					plan = _plan_from_run(existing)
-			elif isinstance(selection, WizardInput) and selection.goal == "__view_crawl_jobs__":
-				source_id = str(selection.inputs.get("source_run_id") or "")
-				browse_run = store.get(source_id) if source_id else None
-				if browse_run is None:
-					render_error(
-						code="WORKFLOW_NOT_FOUND",
-						message="找不到可浏览的采集结果",
-						command_for=_command_for_ctx(ctx),
-					)
-					if not ask_continue_session():
-						return
-					continue
-			else:
-				plan = build_plan(selection)
-		except WorkflowInputError as exc:
-			render_error(
-				code="INVALID_PARAM",
-				message=str(exc),
-				recovery_action="请返回并重新输入",
-				command_for=_command_for_ctx(ctx),
-			)
-			if not ask_continue_session():
-				return
-			continue
-
-		if browse_run is not None:
-			try:
-				runner = WorkflowRunner(store, DEFAULT_ACTIONS)
-				_browse_list_results(
-					ctx,
-					store,
-					runner,
-					browse_run,
-					timeout_seconds=timeout_seconds,
-					max_retries=turn_retries,
-				)
-			except WizardCancelled:
-				render_cancelled()
-				return
-			except WizardReturnHome:
-				continue
-			except WorkflowActionError as exc:
+				else:
+					plan = build_plan(selection)
+			except WorkflowInputError as exc:
 				render_error(
-					code=exc.code,
+					code="INVALID_PARAM",
 					message=str(exc),
-					recovery_action=exc.recovery_action,
+					recovery_action="请返回并重新输入",
 					command_for=_command_for_ctx(ctx),
 				)
-			if not ask_continue_session(clear_before=False):
-				return
-			continue
-
-		if plan is None:
-			continue
-
-		try:
-			run = _run_plan(
-				ctx,
-				store,
-				plan,
-				interactive=True,
-				resume_run_id=resume_run_id,
-				timeout_seconds=timeout_seconds,
-				max_retries=turn_retries,
-			)
-		except WizardCancelled:
-			# 列表/职位后续菜单里选「退出向导」或 Esc/q：干净退出，不抛 traceback。
-			render_cancelled()
-			return
-		except WizardReturnHome:
-			# 职位操作里选「返回主菜单」：直接回到主循环，不再多问一层。
-			continue
-		except WorkflowActionError as exc:
-			render_error(
-				code=exc.code,
-				message=str(exc),
-				recovery_action=exc.recovery_action,
-				command_for=_command_for_ctx(ctx),
-			)
-			if not ask_continue_session():
-				return
-			continue
-
-		_emit_run(ctx, run, interactive=True)
-		if run.get("status") == "waiting_input":
-			# 执行后仍 waiting：就地给出继续采集 / 浏览已有结果。
-			clear_wizard_screen()
-			# Re-load so live crawl completion + jobs surface after concurrent resume.
-			fresh = store.get_for_result(str(run.get("run_id") or "")) or run
-			render_run(fresh)
-			try:
-				recovery = collect_waiting_recovery(fresh, clear_before=False)
-			except WizardCancelled:
-				render_cancelled()
-				return
-			except WizardReturnHome:
+				if not ask_continue_session():
+					return
 				continue
-			if recovery is None:
-				continue
-			if recovery.goal == "__view_crawl_jobs__":
+
+			if browse_run is not None:
 				try:
 					runner = WorkflowRunner(store, DEFAULT_ACTIONS)
 					_browse_list_results(
 						ctx,
 						store,
 						runner,
-						fresh,
+						browse_run,
 						timeout_seconds=timeout_seconds,
 						max_retries=turn_retries,
 					)
@@ -778,21 +708,26 @@ def _run_interactive_session(
 				if not ask_continue_session(clear_before=False):
 					return
 				continue
+
+			if plan is None:
+				continue
+
 			try:
-				recovery_plan = build_plan(recovery)
 				run = _run_plan(
 					ctx,
 					store,
-					recovery_plan,
+					plan,
 					interactive=True,
-					resume_run_id=None,
+					resume_run_id=resume_run_id,
 					timeout_seconds=timeout_seconds,
 					max_retries=turn_retries,
 				)
 			except WizardCancelled:
+				# 列表/职位后续菜单里选「退出向导」或 Esc/q：干净退出，不抛 traceback。
 				render_cancelled()
 				return
 			except WizardReturnHome:
+				# 职位操作里选「返回主菜单」：直接回到主循环，不再多问一层。
 				continue
 			except WorkflowActionError as exc:
 				render_error(
@@ -801,19 +736,88 @@ def _run_interactive_session(
 					recovery_action=exc.recovery_action,
 					command_for=_command_for_ctx(ctx),
 				)
-				if not ask_continue_session(clear_before=False):
+				if not ask_continue_session():
 					return
 				continue
+
 			_emit_run(ctx, run, interactive=True)
-			if run.get("status") == "failed":
-				if not ask_continue_session(clear_before=False):
+			if run.get("status") == "waiting_input":
+				# 执行后仍 waiting：就地给出继续采集 / 浏览已有结果。
+				clear_wizard_screen()
+				# Re-load so live crawl completion + jobs surface after concurrent resume.
+				fresh = store.get_for_result(str(run.get("run_id") or "")) or run
+				render_run(fresh)
+				try:
+					recovery = collect_waiting_recovery(fresh, clear_before=False)
+				except WizardCancelled:
+					render_cancelled()
 					return
-			continue
-		if run.get("status") == "failed":
-			if not ask_continue_session():
-				return
-			continue
-		# 成功结束一轮后直接回主菜单（主菜单更清晰），不再强制「继续使用」确认。
+				except WizardReturnHome:
+					continue
+				if recovery is None:
+					continue
+				if recovery.goal == "__view_crawl_jobs__":
+					try:
+						runner = WorkflowRunner(store, DEFAULT_ACTIONS)
+						_browse_list_results(
+							ctx,
+							store,
+							runner,
+							fresh,
+							timeout_seconds=timeout_seconds,
+							max_retries=turn_retries,
+						)
+					except WizardCancelled:
+						render_cancelled()
+						return
+					except WizardReturnHome:
+						continue
+					except WorkflowActionError as exc:
+						render_error(
+							code=exc.code,
+							message=str(exc),
+							recovery_action=exc.recovery_action,
+							command_for=_command_for_ctx(ctx),
+						)
+					if not ask_continue_session(clear_before=False):
+						return
+					continue
+				try:
+					recovery_plan = build_plan(recovery)
+					run = _run_plan(
+						ctx,
+						store,
+						recovery_plan,
+						interactive=True,
+						resume_run_id=None,
+						timeout_seconds=timeout_seconds,
+						max_retries=turn_retries,
+					)
+				except WizardCancelled:
+					render_cancelled()
+					return
+				except WizardReturnHome:
+					continue
+				except WorkflowActionError as exc:
+					render_error(
+						code=exc.code,
+						message=str(exc),
+						recovery_action=exc.recovery_action,
+						command_for=_command_for_ctx(ctx),
+					)
+					if not ask_continue_session(clear_before=False):
+						return
+					continue
+				_emit_run(ctx, run, interactive=True)
+				if run.get("status") == "failed":
+					if not ask_continue_session(clear_before=False):
+						return
+				continue
+			if run.get("status") == "failed":
+				if not ask_continue_session():
+					return
+				continue
+			# 成功结束一轮后直接回主菜单（主菜单更清晰），不再强制「继续使用」确认。
 
 
 def run_wizard_command(
@@ -826,39 +830,41 @@ def run_wizard_command(
 	timeout_seconds: float | None = None,
 	max_retries: int = 0,
 ) -> None:
-	try:
-		_run_wizard_command(
-			ctx,
-			input_json=input_json,
-			resume_run_id=resume_run_id,
-			status_run_id=status_run_id,
-			stop_run_id=stop_run_id,
-			timeout_seconds=timeout_seconds,
-			max_retries=max_retries,
-		)
-	except CacheRecordInvalid as exc:
-		# 本地 run 记录写坏后断点读不出来：重试同样的 run_id 只会再失败一次，
-		# 统一在这里给信封和重建指引，不让古老的坏行把 TTY 也打成 traceback。
-		_wizard_error(
-			ctx,
-			_is_interactive(ctx),
-			code="CACHE_RECORD_INVALID",
-			message=str(exc),
-			recoverable=True,
-			recovery_action=f"{boss_command_for_ctx(ctx, 'wizard --input-json <object>', include_data_dir=True)} 重新创建任务；原记录无法恢复，已导出的文件不会自动删除",
-		)
-	except WorkflowActionError as exc:
-		# 断点落盘失败：runner 已把原始失败原因合成到这条错误里（Issue #1963）。
-		# 不能落到全局兜底变成 INTERNAL_ERROR，否则风控 / 预算的停止语义会丢。
-		_wizard_error(
-			ctx,
-			_is_interactive(ctx),
-			code=exc.code,
-			message=str(exc),
-			recoverable=exc.recoverable,
-			recovery_action=exc.recovery_action,
-			details=exc.details,
-		)
+	identity = identity_for_invocation(wizard_cmd, {"input_json": input_json, "resume_run_id": resume_run_id, "status_run_id": status_run_id, "stop_run_id": stop_run_id})
+	with operation_scope(identity):
+		try:
+			_run_wizard_command(
+				ctx,
+				input_json=input_json,
+				resume_run_id=resume_run_id,
+				status_run_id=status_run_id,
+				stop_run_id=stop_run_id,
+				timeout_seconds=timeout_seconds,
+				max_retries=max_retries,
+			)
+		except CacheRecordInvalid as exc:
+			# 本地 run 记录写坏后断点读不出来：重试同样的 run_id 只会再失败一次，
+			# 统一在这里给信封和重建指引，不让古老的坏行把 TTY 也打成 traceback。
+			_wizard_error(
+				ctx,
+				_is_interactive(ctx),
+				code="CACHE_RECORD_INVALID",
+				message=str(exc),
+				recoverable=True,
+				recovery_action=f"{boss_command_for_ctx(ctx, 'wizard --input-json <object>', include_data_dir=True)} 重新创建任务；原记录无法恢复，已导出的文件不会自动删除",
+			)
+		except WorkflowActionError as exc:
+			# 断点落盘失败：runner 已把原始失败原因合成到这条错误里（Issue #1963）。
+			# 不能落到全局兜底变成 INTERNAL_ERROR，否则风控 / 预算的停止语义会丢。
+			_wizard_error(
+				ctx,
+				_is_interactive(ctx),
+				code=exc.code,
+				message=str(exc),
+				recoverable=exc.recoverable,
+				recovery_action=exc.recovery_action,
+				details=exc.details,
+			)
 
 
 def _run_wizard_command(

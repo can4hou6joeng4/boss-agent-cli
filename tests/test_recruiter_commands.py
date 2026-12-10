@@ -239,7 +239,7 @@ def test_recruiter_chatmsg_returns_history_envelope(mock_auth_cls, mock_platform
 	result = _invoke("hr", "chatmsg", "12345", "--count", "10")
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	assert parsed["command"] == "recruiter-chatmsg"
+	assert parsed["command"] == "hr.chatmsg"
 	assert parsed["data"]["messages"][0]["content"] == "您好，看了您的简历想进一步沟通"
 	assert parsed["data"]["hasMore"] is False
 	mock_platform.chat_history.assert_called_once_with(12345, count=10, max_msg_id=None)
@@ -284,7 +284,7 @@ def test_recruiter_last_messages_returns_batch_summary(mock_auth_cls, mock_platf
 	result = _invoke("hr", "last-messages")
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
-	assert parsed["command"] == "recruiter-last-messages"
+	assert parsed["command"] == "hr.last-messages"
 	assert parsed["data"]["friend_ids"] == [12345]
 	assert parsed["data"]["messages"][0]["msg_status"] == "未读"
 	assert parsed["data"]["messages"][0]["last_msg"] == "请问还在招聘吗"

@@ -45,7 +45,7 @@ def _surrogate_wire() -> str:
 	return json.dumps(
 		{
 			"ok": True,
-			"schema_version": "1.0",
+			"schema_version": "2.0",
 			"command": "status",
 			"data": {"name": bad},
 			"pagination": None,
@@ -123,7 +123,7 @@ def _strict_json_loads(text: str):
 def test_dumps_tool_result_normalizes_non_finite_floats() -> None:
 	payload = {
 		"ok": True,
-		"schema_version": "1.0",
+		"schema_version": "2.0",
 		"command": "status",
 		"data": {"score": float("nan"), "limits": [float("inf"), float("-inf"), 1]},
 		"pagination": None,
@@ -144,7 +144,7 @@ def test_dumps_tool_result_normalizes_non_finite_floats() -> None:
 def test_dumps_tool_result_normalizes_oversized_integer() -> None:
 	payload = {
 		"ok": True,
-		"schema_version": "1.0",
+		"schema_version": "2.0",
 		"command": "status",
 		"data": {"value": 10**5000},
 		"pagination": None,
@@ -159,7 +159,7 @@ def test_dumps_tool_result_normalizes_oversized_integer() -> None:
 def test_dumps_tool_result_last_resort_returns_error_envelope_for_nan_key() -> None:
 	"""NaN 键无法归一：出口返回可解析的 INTERNAL_ERROR 信封，而不是抛异常。"""
 	parsed = _strict_json_loads(
-		mcp_server._dumps_tool_result({"ok": True, "command": "status", "data": {float("nan"): 1}})
+		mcp_server._dumps_tool_result({"ok": True, "schema_version": "2.0", "command": "status", "data": {float("nan"): 1}})
 	)
 	assert parsed["ok"] is False
 	assert parsed["command"] == "status"
@@ -170,7 +170,7 @@ def test_call_tool_normalizes_nan_from_cli_wire(monkeypatch: pytest.MonkeyPatch)
 	"""旧版 CLI 输出里的 NaN 被 ``json.loads`` 接受后，MCP 结果仍必须是严格 JSON。"""
 	_patch_result_types(monkeypatch)
 	wire = (
-		'{"ok": true, "schema_version": "1.0", "command": "status", '
+		'{"ok": true, "schema_version": "2.0", "command": "status", '
 		'"data": {"score": NaN}, "pagination": null, "error": null, "hints": null}'
 	)
 
@@ -228,7 +228,7 @@ _SDK_PROBE = dedent(
 	bad = "bad" + chr(0xDCFF) + "name"
 	wire = json.dumps({
 		"ok": True,
-		"schema_version": "1.0",
+		"schema_version": "2.0",
 		"command": "status",
 		"data": {"name": bad},
 		"pagination": None,
@@ -276,6 +276,195 @@ def test_real_sdk_serializes_surrogate_tool_result() -> None:
 		"contains_escape": True,
 		"dumped_is_str": True,
 	}
+
+
+@pytest.mark.parametrize("case", ["plain", "nan", "bytes", "error", "error-bytes", "cycle", "deep", "success-markers"])
+def test_real_call_tool_uses_final_serialization_status(case: str) -> None:
+	"""使用真实 SDK/handler/helper，只替换业务边界并记录兜底次数。"""
+	probe = dedent(
+		"""\
+		import asyncio
+		import json
+		import sys
+		from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+		from boss_agent_cli import mcp_server
+
+		case = sys.argv[1]
+		counts = {"boundary": 0, "serialize": 0, "fallback": 0}
+		data = {"plain": {"value": 1}, "nan": {"value": float("nan")}}.get(case, b"synthetic")
+		payload = {"ok": True, "schema_version": "2.0", "command": "status", "data": data,
+		           "pagination": None, "error": None, "hints": None}
+		if case in {"error", "error-bytes", "cycle", "deep", "success-markers"}:
+		    payload["ok"] = case == "success-markers"
+		    details = {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
+		    payload["error"] = {"code": "ACTION_UNCONFIRMED", "details": details}
+		    if case != "success-markers":
+		        payload["data"] = None
+		    if case == "error-bytes":
+		        details["probe"] = b"synthetic"
+		    elif case == "cycle":
+		        details["child"] = details
+		    elif case == "deep":
+		        child = {"value": float("nan")}
+		        for _ in range(sys.getrecursionlimit() + 100):
+		            child = {"child": child}
+		        details["child"] = child
+		async def boundary(*args, **kwargs):
+		    counts["boundary"] += 1
+		    return payload
+		mcp_server._run_boss_async = boundary
+		# 兼容未修复源码；修复后实际 handler 必须命中新内部接口。
+		serialize_name = "_serialize_tool_result" if hasattr(mcp_server, "_serialize_tool_result") else "_dumps_tool_result"
+		original_serialize = getattr(mcp_server, serialize_name)
+		def serialize(*args, **kwargs):
+		    counts["serialize"] += 1
+		    return original_serialize(*args, **kwargs)
+		setattr(mcp_server, serialize_name, serialize)
+		original_fallback = mcp_server.serialization_failure_envelope
+		def fallback(*args, **kwargs):
+		    counts["fallback"] += 1
+		    return original_fallback(*args, **kwargs)
+		mcp_server.serialization_failure_envelope = fallback
+		result = asyncio.run(mcp_server.call_tool(None, CallToolRequestParams(name="boss_status", arguments={})))
+		assert isinstance(result, CallToolResult)
+		assert isinstance(result.content[0], TextContent)
+		result.model_dump_json()
+		def reject(value):
+		    raise ValueError(value)
+		wire = json.loads(result.content[0].text, parse_constant=reject)
+		print(json.dumps({"counts": counts, "wire": wire, "is_error": result.is_error}))
+		"""
+	)
+	root = Path(__file__).resolve().parents[1]
+	env = dict(os.environ)
+	env["PYTHONPATH"] = str(root / "src")
+	completed = subprocess.run(
+		[sys.executable, "-c", probe, case], capture_output=True, text=True, timeout=60, env=env,
+	)
+	assert completed.returncode == 0, completed.stderr
+	result = json.loads(completed.stdout)
+	degraded = case not in {"plain", "nan", "error"}
+	assert result["counts"] == {"boundary": 1, "serialize": 1, "fallback": int(degraded)}
+	wire = result["wire"]
+	assert set(wire) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+	assert wire["schema_version"] == "2.0"
+	assert wire["command"] == "status"
+	final_error = degraded or case == "error"
+	assert wire["ok"] is not final_error
+	assert result["is_error"] is final_error
+	if degraded:
+		assert wire["error"]["code"] == "INTERNAL_ERROR"
+		assert wire["error"].get("details", {}) == (
+			{"outcome_unknown": True, "replay_safe": False, "request_sent": True}
+			if case in {"error-bytes", "cycle", "deep"} else {}
+		)
+	elif case == "error":
+		assert wire["error"]["code"] == "ACTION_UNCONFIRMED"
+		assert wire["error"]["details"] == {"outcome_unknown": True, "replay_safe": False, "request_sent": True}
+	elif case == "nan":
+		assert wire["data"] == {"value": None}
+	else:
+		assert wire["data"] == {"value": 1}
+
+
+@pytest.mark.parametrize("case", ["action-default", "local-default", "action-override", "local-override", "no-evidence", "invalid-markers", "success", "network-unsent"])
+def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) -> None:
+	"""合法 JSON 的深层 1e400 经真实 parser/SDK 降级，登记表证据不得丢失。"""
+	probe = dedent(
+		"""\
+		import asyncio
+		import json
+		import sys
+		from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+		from boss_agent_cli import mcp_server
+
+		case = sys.argv[1]
+		invalid = {"outcome_unknown": 0, "replay_safe": "false", "request_sent": 0}
+		override = {"outcome_unknown": False, "replay_safe": True, "request_sent": False}
+		cases = {
+		    "action-default": ("ACTION_UNCONFIRMED", invalid, False),
+		    "local-default": ("LOCAL_STATE_WRITE_FAILED", invalid, False),
+		    "action-override": ("ACTION_UNCONFIRMED", override, False),
+		    "local-override": ("LOCAL_STATE_WRITE_FAILED", override, False),
+		    "no-evidence": ("INVALID_PARAM", None, False),
+		    "invalid-markers": ("INVALID_PARAM", invalid, False),
+		    "success": ("ACTION_UNCONFIRMED", override, True),
+		    "network-unsent": ("NETWORK_ERROR", {"request_sent": False}, False),
+		}
+		code, details, ok = cases[case]
+		rows = []
+		original_serialize = mcp_server._serialize_tool_result
+		original_fallback = mcp_server.serialization_failure_envelope
+		for degraded in (False, True):
+		    counts = {"boundary": 0, "serializer": 0, "fallback": 0}
+		    payload = {"ok": ok, "schema_version": "2.0", "command": "status", "data": None,
+		               "pagination": None, "error": None if ok else {"code": code, "recoverable": False,
+		               "recovery_action": "合成恢复说明", "details": details}, "hints": None}
+		    raw_plain = json.dumps(payload)
+		    depth = 0
+		    if degraded:
+		        # 用真实 parser 选择当前调用栈下能接受的最大附近深度，随后必须命中兜底。
+		        for depth in range(sys.getrecursionlimit() - 1, sys.getrecursionlimit() - 51, -1):
+		            nested = '{"child":' * depth + '1e400' + '}' * depth
+		            raw = raw_plain.replace('"hints": null', '"hints": ' + nested)
+		            parsed = mcp_server._parse_cli_output(("status",), raw, "", returncode=0 if ok else 1, may_write=False)
+		            if parsed["ok"] is ok and (ok or parsed["error"]["code"] == code):
+		                break
+		        else:
+		            raise AssertionError("当前环境没有可接受的临界 JSON 深度")
+		    else:
+		        parsed = mcp_server._parse_cli_output(("status",), raw_plain, "", returncode=0 if ok else 1, may_write=False)
+		    assert parsed["ok"] is ok
+		    if not ok:
+		        assert parsed["error"]["code"] == code
+		    async def boundary(*args, **kwargs):
+		        counts["boundary"] += 1
+		        assert kwargs["may_write"] is False
+		        return parsed
+		    def serializer(*args, **kwargs):
+		        counts["serializer"] += 1
+		        return original_serialize(*args, **kwargs)
+		    def fallback(*args, **kwargs):
+		        counts["fallback"] += 1
+		        return original_fallback(*args, **kwargs)
+		    mcp_server._run_boss_async = boundary
+		    mcp_server._serialize_tool_result = serializer
+		    mcp_server.serialization_failure_envelope = fallback
+		    result = asyncio.run(mcp_server.call_tool(None, CallToolRequestParams(name="boss_status", arguments={})))
+		    assert isinstance(result, CallToolResult) and isinstance(result.content[0], TextContent)
+		    result.model_dump_json()
+		    def reject(value):
+		        raise ValueError(value)
+		    wire = json.loads(result.content[0].text, parse_constant=reject)
+		    if not degraded:
+		        assert result.content[0].text == json.dumps(parsed, ensure_ascii=False, indent=2, allow_nan=False)
+		    rows.append({"wire": wire, "counts": counts, "is_error": result.is_error, "depth": depth})
+		print(json.dumps(rows))
+		"""
+	)
+	root = Path(__file__).resolve().parents[1]
+	env = dict(os.environ)
+	env["PYTHONPATH"] = str(root / "src")
+	completed = subprocess.run([sys.executable, "-c", probe, case], capture_output=True, text=True, timeout=60, env=env)
+	assert completed.returncode == 0, completed.stderr
+	normal, degraded = json.loads(completed.stdout)
+	assert normal["counts"] == {"boundary": 1, "serializer": 1, "fallback": 0}
+	assert degraded["counts"] == {"boundary": 1, "serializer": 1, "fallback": 1}
+	assert normal["is_error"] is (case != "success")
+	wire = degraded["wire"]
+	assert set(wire) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+	assert wire["schema_version"] == "2.0" and wire["command"] == "status"
+	assert wire["ok"] is False and degraded["is_error"] is True
+	assert wire["error"]["code"] == "INTERNAL_ERROR"
+	expected = {
+		"action-default": {"outcome_unknown": True, "replay_safe": False},
+		"local-default": {"replay_safe": False},
+		"action-override": {"outcome_unknown": False, "replay_safe": True, "request_sent": False},
+		"local-override": {"outcome_unknown": False, "replay_safe": True, "request_sent": False},
+		"network-unsent": {"request_sent": False},
+	}.get(case, {})
+	assert wire["error"].get("details", {}) == expected
+	assert all(type(value) is bool for value in wire["error"].get("details", {}).values())
 
 
 # ── 空标签（Issue #1376） ─────────────────────────────────────────
@@ -442,15 +631,18 @@ def test_stats_empty_output_call_tool_returns_error_without_file(
 	("INVALID_PARAM", {"request_sent": 1, "outcome_unknown": "false", "replay_safe": 0}, {}),
 ])
 def test_serialization_failure_preserves_boolean_evidence(code, details, expected) -> None:
+	from boss_agent_cli.cli_operation import identity_for_name
 	from boss_agent_cli.output import envelope_error
+	from boss_agent_cli.services.operation_identity import operation_scope
 
-	wire = envelope_error("status", code=code, message="合成错误", details=details, hints={"bad": b"x"})
-	payload = {"ok": False, "command": "status", "error": {"code": code, "details": details}, "hints": b"x"}
-	mcp_wire, final_ok = mcp_server._serialize_tool_result(payload)
+	with operation_scope(identity_for_name("status")):
+		wire = envelope_error("status", code=code, message="合成错误", details=details, hints={"bad": b"x"})
+		payload = {"ok": False, "command": "status", "error": {"code": code, "details": details}, "hints": b"x"}
+		mcp_wire, final_ok = mcp_server._serialize_tool_result(payload)
 	assert final_ok is False
 	for text in (wire, mcp_wire):
 		parsed = _strict_json_loads(text)
-		assert (parsed["ok"], parsed["command"], parsed["schema_version"]) == (False, "status", "1.0")
+		assert (parsed["ok"], parsed["command"], parsed["schema_version"]) == (False, "status", "2.0")
 		assert parsed["error"]["code"] == "INTERNAL_ERROR"
 		assert parsed["error"].get("details", {}) == expected
 		assert all(type(v) is bool for v in parsed["error"].get("details", {}).values())

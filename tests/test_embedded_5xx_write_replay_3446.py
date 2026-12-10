@@ -93,9 +93,13 @@ def test_hr_resume_view_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
 
 	assert result.exit_code == 1, result.output
 	payload = _payload(result)
-	error = _assert_unconfirmed(payload, command="recruiter-resume")
+	error = _assert_unconfirmed(payload, command="hr.resume.show")
 	assert "查看额度" in error["recovery_action"]
 	assert any("hr applications" in action for action in payload["hints"]["next_actions"])
+	instance.view_geek.assert_called_once_with("geek-1", "job-1", security_id="sec-1")
+	instance.exchange_request_by_friend.assert_not_called()
+	instance.is_success.assert_called_once_with(dict(_EMBEDDED_5XX))
+	instance.parse_error.assert_called_once_with(dict(_EMBEDDED_5XX))
 
 
 def test_hr_resume_exchange_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
@@ -109,9 +113,13 @@ def test_hr_resume_exchange_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
 
 	assert result.exit_code == 1, result.output
 	payload = _payload(result)
-	_assert_unconfirmed(payload, command="recruiter-resume")
+	_assert_unconfirmed(payload, command="hr.resume.exchange")
 	# 共享出口用占位符给出核对命令（与 accept-resume 同一约定）。
 	assert any("hr chatmsg" in action for action in payload["hints"]["next_actions"])
+	instance.exchange_request_by_friend.assert_called_once_with(42, exchange_type=1)
+	instance.view_geek.assert_not_called()
+	instance.is_success.assert_called_once_with(dict(_EMBEDDED_5XX))
+	instance.parse_error.assert_called_once_with(dict(_EMBEDDED_5XX))
 
 
 def test_hr_reply_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
@@ -125,7 +133,7 @@ def test_hr_reply_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
 
 	assert result.exit_code == 1, result.output
 	payload = _payload(result)
-	_assert_unconfirmed(payload, command="recruiter-reply")
+	_assert_unconfirmed(payload, command="hr.reply")
 	assert any("hr chatmsg" in action for action in payload["hints"]["next_actions"])
 
 
@@ -139,14 +147,14 @@ def test_hr_request_resume_embedded_5xx_is_unconfirmed(tmp_path: Path) -> None:
 		result = _invoke(tmp_path, "hr", "request-resume", "55")
 
 	assert result.exit_code == 1, result.output
-	_assert_unconfirmed(_payload(result), command="recruiter-request-resume")
+	_assert_unconfirmed(_payload(result), command="hr.request-resume")
 
 
 @pytest.mark.parametrize(
 	("action", "method", "command"),
 	[
-		("offline", "job_offline", "recruiter-jobs-offline"),
-		("online", "job_online", "recruiter-jobs-online"),
+		("offline", "job_offline", "hr.jobs.offline"),
+		("online", "job_online", "hr.jobs.online"),
 	],
 )
 def test_hr_jobs_lifecycle_embedded_5xx_is_unconfirmed(
@@ -214,7 +222,7 @@ def _assert_resume_accept_result_unknown(payload: dict[str, Any]) -> dict[str, A
 	for negated in ("不要自动重试", "不要直接重试", "勿直接重试", "不要重试", "勿重试"):
 		remaining = remaining.replace(negated, "")
 	assert "重试" not in remaining, error["recovery_action"]
-	assert payload["command"] == "recruiter-accept-resume"
+	assert payload["command"] == "hr.accept-resume"
 	return error
 
 
@@ -497,7 +505,7 @@ def test_hr_greet_result_unknown_is_never_retry_safe(
 		remaining = remaining.replace(negated, "")
 	assert "重试" not in remaining, error["recovery_action"]
 	assert "重发" not in remaining, error["recovery_action"]
-	assert payload["command"] == "recruiter-greet"
+	assert payload["command"] == "hr.greet"
 
 
 

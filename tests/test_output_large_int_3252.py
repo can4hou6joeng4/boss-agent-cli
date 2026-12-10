@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import envelope_success, json_safe_value
 
 
@@ -26,7 +27,7 @@ def test_json_safe_value_keeps_largest_serializable_integer() -> None:
 def test_envelope_normalization_keeps_big_int_when_sibling_has_nan() -> None:
 	# NaN 让快路径 json.dumps 失败，信封改走 json_safe_value 归一；合法的
 	# 大整数不能被同一趟归一误删。
-	payload = json.loads(envelope_success("status", {"big": _MAX_INT, "bad": float("nan")}))
+	payload = json.loads(envelope_success("status", {"big": _MAX_INT, "bad": float("nan")}, identity=identity_for_name('status')))
 
 	assert payload["data"]["big"] == _MAX_INT
 	assert payload["data"]["bad"] is None

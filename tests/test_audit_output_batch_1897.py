@@ -10,6 +10,7 @@ import contextlib
 import pytest
 
 import boss_agent_cli.display as display
+from boss_agent_cli.cli_operation import identity_for_name
 from boss_agent_cli.output import envelope_error, envelope_success, redact_sensitive_text
 
 _ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
@@ -25,7 +26,7 @@ def _envelope(text: str) -> dict:
 
 
 def test_超大整数键在成功信封里走序列化兜底() -> None:
-	payload = _envelope(envelope_success("x", {10**4300: "v"}))
+	payload = _envelope(envelope_success("x", {10**4300: "v"}, identity=identity_for_name('status')))
 
 	assert payload["ok"] is False
 	assert payload["error"]["code"] == "INTERNAL_ERROR"
@@ -39,7 +40,7 @@ def test_超大整数键在错误详情里走序列化兜底() -> None:
 
 
 def test_正常信封不受影响() -> None:
-	payload = _envelope(envelope_success("x", {"title": "后端"}))
+	payload = _envelope(envelope_success("x", {"title": "后端"}, identity=identity_for_name('status')))
 
 	assert payload["ok"] is True
 	assert payload["data"] == {"title": "后端"}

@@ -123,8 +123,8 @@ def parse_envelope(stdout: str) -> tuple[dict | None, str | None]:
 	required = {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
 	if not isinstance(payload, dict) or set(payload) != required:
 		return None, "stdout JSON did not match the envelope shape"
-	if payload.get("schema_version") != "1.0":
-		return None, "stdout envelope schema_version was not 1.0"
+	if payload.get("schema_version") != "2.0":
+		return None, "stdout envelope schema_version was not 2.0"
 	if not isinstance(payload.get("ok"), bool):
 		return None, "stdout envelope ok was not a boolean"
 	return payload, None

@@ -386,6 +386,7 @@ def test_eval_scenarios_only_reference_shipped_tools_and_declared_arguments():
 
 
 def _risk_case(code):
+	from boss_agent_cli.cli_operation import identity_for_name
 	from boss_agent_cli.display import risk_error_contract
 	from boss_agent_cli.output import envelope_error
 	from boss_agent_cli.schema.error_codes import ERROR_CODES
@@ -403,7 +404,8 @@ def _risk_case(code):
 		"envelopes": [
 			json.loads(
 				envelope_error(
-					"search", code=code, message=ERROR_CODES[code]["message"], recovery_action=recovery, hints=hints
+					"search", code=code, message=ERROR_CODES[code]["message"], recovery_action=recovery, hints=hints,
+					identity=identity_for_name("search"),
 				)
 			)
 		],

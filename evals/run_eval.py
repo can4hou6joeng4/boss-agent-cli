@@ -412,8 +412,8 @@ def _validate_envelope(envelope: Any) -> str | None:
 		return "stdout JSON envelope evidence must be an object"
 	if set(envelope) != ENVELOPE_KEYS:
 		return "stdout JSON envelope keys did not match the CLI contract"
-	if envelope.get("schema_version") != "1.0":
-		return "stdout JSON envelope schema_version was not 1.0"
+	if envelope.get("schema_version") != "2.0":
+		return "stdout JSON envelope schema_version was not 2.0"
 	if not isinstance(envelope.get("ok"), bool):
 		return "stdout JSON envelope ok was not a boolean"
 	if envelope.get("ok") is False:

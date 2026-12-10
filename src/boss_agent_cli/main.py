@@ -1,3 +1,4 @@
+import os
 import re
 import sqlite3
 import sys
@@ -18,6 +19,10 @@ from boss_agent_cli.cache.store import (
 	is_cache_busy_error,
 )
 from boss_agent_cli.commands.register import register_candidate_commands, register_recruiter_commands
+from boss_agent_cli.cli_operation import MCP_LITERAL_ARGV_ENV, MissingSubcommandError, install_operation_tree
+from boss_agent_cli.commands.config_cmd import config_group, config_list_cmd
+from boss_agent_cli.commands.recruiter.resume import resume_cmd as recruiter_resume_cmd
+from boss_agent_cli.commands.wizard import wizard_cmd
 from boss_agent_cli.config import (
 	CDP_URL_REQUIREMENT,
 	DEFAULT_REQUEST_DELAY,
@@ -495,9 +500,7 @@ def _invalid_file_error(exc: click.ClickException) -> tuple[str, str, dict[str, 
 
 def _usage_error_detail(exc: click.ClickException, ctx: click.Context | None) -> tuple[str, str, dict[str, Any]] | None:
 	"""按异常类型给用法错误配中文说明；不认识时返回 ``None``，保留 Click 原文。"""
-	if type(exc).__name__ == "NoArgsIsHelpError":
-		# NoArgsIsHelpError 在 Click 8.2 才出现，依赖声明是 click>=8.0：
-		# 按类名判断，避免为它把最低版本抬上去。
+	if isinstance(exc, MissingSubcommandError):
 		missing = _missing_subcommand_error(ctx)
 		if missing is not None:
 			return missing
@@ -688,14 +691,10 @@ def _argv_command_path(group: click.Group, args: Sequence[str] | None, root: str
 
 
 def _top_level_command_name(ctx: click.Context | None, fallback: str) -> str:
-	"""用法错误落到最外层子命令上，与成功信封的 command 口径一致。
+	"""保留用法错误处理所需的既有顶层内部键。
 
-	Click 把解析失败记在出错的那一层 context 上：`boss resume show`（缺参数）
-	的 ``info_name`` 是 ``show``，而同一命令成功时的信封是 ``resume``；
-	``boss hr whoami --bogus`` 同理报成 ``whoami``。这些叶子名不在能力清单里，
-	Agent 按 command 归档 / 路由时会看到一个不存在的命令。这里沿 context 链
-	上溯到根 context 的直接子级（真正的顶层命令）；根 context 自身的错误
-	（如 ``boss --bogus``）仍报 ``boss``。
+	沿 context 链取得根的直接子级，供现有错误分类与恢复逻辑使用；
+	最终信封的完整操作身份由独立 invocation scope 决定。
 	"""
 	if ctx is None:
 		return fallback
@@ -847,6 +846,31 @@ class BossCliGroup(click.Group):
 		return super().parse_args(ctx, _declare_dash_prefixed_positionals(self, ctx, list(args)))
 
 	def main(
+		self,
+		args: Sequence[str] | None = None,
+		prog_name: str | None = None,
+		complete_var: str | None = None,
+		standalone_mode: bool = True,
+		**extra: Any,
+	) -> Any:
+		from boss_agent_cli.cli_operation import resolve_argv
+		from boss_agent_cli.services.operation_identity import operation_scope
+
+		if args is None:
+			args = sys.argv[1:]
+			if os.name == "nt" and extra.get("windows_expand_args", True) and os.environ.get(MCP_LITERAL_ARGV_ENV) != "1":
+				# Click 只展开隐式 argv。让身份解析和 Click 执行共用展开后的参数。
+				from click.utils import _expand_args
+
+				args = _expand_args(args)
+		effective_args = _declare_dash_prefixed_positionals(self, None, args)
+		with operation_scope(resolve_argv(effective_args, preprocess=False).identity):
+			return self._main(
+				args=effective_args, prog_name=prog_name, complete_var=complete_var,
+				standalone_mode=standalone_mode, **extra,
+			)
+
+	def _main(
 		self,
 		args: Sequence[str] | None = None,
 		prog_name: str | None = None,
@@ -1353,3 +1377,11 @@ def cli(
 
 register_candidate_commands(cli)
 register_recruiter_commands(cli)
+
+install_operation_tree(
+	cli,
+	default_targets={config_group: config_list_cmd},
+	wizard=wizard_cmd,
+	resume=recruiter_resume_cmd,
+	preprocess=_declare_dash_prefixed_positionals,
+)

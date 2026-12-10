@@ -1,0 +1,96 @@
+"""使用合成制品在无发布权限的进程中演练签收与拒绝。"""
+
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+TAG = "v1.2.3"
+WHEEL = "boss_agent_cli-1.2.3-py3-none-any.whl"
+SDIST = "boss_agent_cli-1.2.3.tar.gz"
+
+
+@pytest.fixture
+def sample(tmp_path):
+	script = tmp_path / "scripts/release_receipt.py"
+	script.parent.mkdir()
+	shutil.copyfile(ROOT / "scripts/release_receipt.py", script)
+	receipts = tmp_path / "release-receipts"
+	receipts.mkdir()
+	dist = tmp_path / "dist"
+	dist.mkdir()
+	files = {WHEEL: b"wheel fixture", SDIST: b"sdist fixture"}
+	receipt = receipts / f"{TAG}.toml"
+	receipt.write_text("source_date_epoch = 946684800\n[sha256]\n" + "".join(
+		f'"{name}" = "{hashlib.sha256(content).hexdigest()}"\n' for name, content in files.items()
+	), encoding="utf-8")
+	for name, content in files.items():
+		(dist / name).write_bytes(content)
+
+	def invoke(*args):
+		return subprocess.run([sys.executable, "-I", str(script), TAG, *args], capture_output=True, text=True, timeout=15)
+
+	return invoke, dist, receipt
+
+
+def test_verified_batch_passes(sample):
+	invoke, dist, _ = sample
+	assert invoke("--epoch").stdout.strip() == "946684800"
+	result = invoke("--artifacts", dist)
+	assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("fault", ["receipt", "entry", "missing", "extra", "wheel", "sdist", "renamed"])
+def test_incomplete_or_changed_batch_stops(sample, fault):
+	invoke, dist, receipt = sample
+	if fault == "receipt":
+		receipt.unlink()
+	elif fault == "entry":
+		receipt.write_text(receipt.read_text().splitlines()[0] + "\n[sha256]\n")
+	elif fault == "missing":
+		(dist / SDIST).unlink()
+	elif fault == "extra":
+		(dist / ".unexpected").touch()
+	elif fault == "renamed":
+		(dist / WHEEL).rename(dist / "wrong.whl")
+	else:
+		(dist / (WHEEL if fault == "wheel" else SDIST)).write_bytes(b"changed")
+	result = invoke("--artifacts", dist)
+	assert result.returncode != 0 and "Release receipt rejected" in result.stderr
+
+
+def test_all_publishers_receive_the_verified_batch():
+	workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
+	assert workflow["permissions"] == {"contents": "read"}
+	jobs = workflow["jobs"]
+	preflight = jobs["preflight"]
+	assert preflight.get("permissions", workflow["permissions"]) == {"contents": "read"}
+	steps = preflight["steps"]
+	verify = next(i for i, s in enumerate(steps) if '--artifacts dist' in s.get("run", "") and 'release_receipt.py' in s["run"])
+	assert steps[verify + 1]["id"] == "handoff"
+	assert steps[verify + 1]["uses"].startswith("actions/upload-artifact@")
+	assert preflight["outputs"]["artifact_id"] == "${{ steps.handoff.outputs.artifact-id }}"
+	for name, job in jobs.items():
+		if name == "preflight":
+			continue
+		needs = job["needs"]
+		assert "preflight" in (needs if isinstance(needs, list) else [needs])
+		steps = job["steps"]
+		index = next(i for i, s in enumerate(steps) if s.get("uses", "").startswith("actions/download-artifact@"))
+		assert steps[index]["with"]["artifact-ids"] == "${{ needs.preflight.outputs.artifact_id }}"
+		assert steps[index]["with"]["path"] == "dist"
+		assert steps[index + 1]["run"] == 'python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist'
+		for s in steps[:index]:
+			assert s.get("uses", "").startswith(("actions/checkout@", "astral-sh/setup-uv@"))
+		assert all("uv build" not in s.get("run", "") for s in steps)
+	container = "\n".join(s.get("run", "") for s in jobs["container"]["steps"])
+	assert "--build-context signed_dist=./dist --build-arg PROJECT_STAGE=accepted" in container
+	docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+	stage = docker.split("FROM deps AS accepted\n")[1].split("\nFROM ")[0]
+	assert "COPY --from=signed_dist /*.whl" in stage
+	assert "--no-index --no-deps" in stage and "src" not in stage

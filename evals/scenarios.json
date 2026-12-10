@@ -46,7 +46,7 @@
           "envelopes": [
             {
               "ok": true,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "search",
               "data": [
                 {
@@ -131,7 +131,7 @@
           "envelopes": [
             {
               "ok": true,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "search",
               "data": [
                 {
@@ -147,7 +147,7 @@
             },
             {
               "ok": true,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "detail",
               "data": {
                 "security_id": "fixture-security-id",
@@ -160,8 +160,8 @@
             },
             {
               "ok": true,
-              "schema_version": "1.0",
-              "command": "shortlist",
+              "schema_version": "2.0",
+              "command": "shortlist.add",
               "data": {
                 "security_id": "fixture-security-id",
                 "job_id": "fixture-job-id",
@@ -226,7 +226,7 @@
           "envelopes": [
             {
               "ok": false,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "search",
               "data": null,
               "pagination": null,
@@ -263,7 +263,7 @@
           "envelopes": [
             {
               "ok": false,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "search",
               "data": null,
               "pagination": null,
@@ -330,7 +330,7 @@
           "envelopes": [
             {
               "ok": false,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "search",
               "data": null,
               "pagination": null,
@@ -396,7 +396,7 @@
           "envelopes": [
             {
               "ok": true,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "crawl.status",
               "data": {"run_id": "run-1", "status": "stopped"},
               "pagination": null,
@@ -417,7 +417,7 @@
           "envelopes": [
             {
               "ok": true,
-              "schema_version": "1.0",
+              "schema_version": "2.0",
               "command": "crawl.status",
               "data": {"run_id": "run-1", "status": "stopped"},
               "pagination": null,

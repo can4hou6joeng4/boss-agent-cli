@@ -31,7 +31,7 @@ def test_schema_output_is_json_envelope():
 
 	# 信封顶层字段
 	assert parsed["ok"] is True
-	assert parsed["schema_version"] == "1.0"
+	assert parsed["schema_version"] == "2.0"
 	assert parsed["command"] == "schema"
 	assert parsed["error"] is None
 
@@ -466,6 +466,7 @@ _ERROR_CODE_PATTERN = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
 #: 新增环境变量名等会触发扫描失败；确认不是错误码后加到这里。
 _NON_ERROR_CODE_LITERALS = {
 	"ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",  # 代理环境变量名
+	"BOSS_MCP_LITERAL_ARGV",  # MCP 子进程字面参数标记，不是信封错误码
 	"BOSS_AGENT_MACHINE_ID", "BOSS_BROWSER_VERBOSE", "BOSS_DATA_DIR", "BOSS_EGRESS_PROBE_URL",  # 环境变量名
 	"INIT_CWD", "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_HOST_PLATFORM_OVERRIDE", "XDG_CACHE_HOME",  # 浏览器驱动环境变量名
 	"CLI_ERROR",  # MCP 层「CLI 输出不可解析」分类，不进入 CLI 信封

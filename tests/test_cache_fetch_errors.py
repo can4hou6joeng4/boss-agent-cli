@@ -7,6 +7,8 @@ crawl resume 也不再被 `_run` 吞成可无限恢复的 stopped。锁冲突仍
 `CacheBusyError`。
 """
 
+from cli_runner_helpers import separated_cli_runner
+
 import json
 import sqlite3
 import struct
@@ -14,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from click.testing import CliRunner
 
 from boss_agent_cli.auth.token_store import TokenStore
 from boss_agent_cli.cache.store import (
@@ -68,7 +69,7 @@ def _raise_locked(*_args: Any, **_kwargs: Any) -> Any:
 
 
 def _invoke(tmp_path: Path, *args: str) -> Any:
-	return CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
+	return separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 
 # ── 取数路径的错误转换 ────────────────────────────────────────────────
@@ -288,8 +289,8 @@ def test_corrupted_data_pages_raise_cache_database_invalid(tmp_path):
 @pytest.mark.parametrize(
 	("args", "command"),
 	[
-		(("crawl", "status", "run-1"), "crawl"),
-		(("crawl", "results", "run-1"), "crawl"),
+		(("crawl", "status", "run-1"), "crawl.status"),
+		(("crawl", "results", "run-1"), "crawl.results"),
 	],
 )
 def test_crawl_read_commands_report_cache_database_invalid(tmp_path, monkeypatch, args, command):

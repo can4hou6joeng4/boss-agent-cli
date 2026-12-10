@@ -89,7 +89,7 @@ def test_ai_suggest_keywords_analyzes_shortlist_and_returns_keyword_groups(tmp_p
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert parsed["command"] == "ai-suggest-keywords"
+	assert parsed["command"] == "ai.suggest-keywords"
 	assert len(parsed["data"]["keyword_groups"]) == 2
 	assert parsed["data"]["keyword_groups"][0]["keywords"] == "Python 后端"
 	assert parsed["data"]["keyword_groups"][0]["priority"] == "high"

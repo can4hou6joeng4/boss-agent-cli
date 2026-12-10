@@ -1723,7 +1723,9 @@ SCHEMA_DATA = {
 	},
 	"error_codes": ERROR_CODES,
 	"conventions": {
-		"stdout": "仅 JSON 结构化数据（信封格式）",
+		"stdout": "仅 JSON 结构化数据（七键信封，schema_version=2.0）；command 按真实 CLI 路径点号分层，"
+		"段内连字符保留，招聘者根为 hr；wizard 按 run/resume/status/stop、hr.resume 按 show/exchange 区分。"
+		"无法确定操作的失败使用最深命名空间或 boss/mcp 诊断根；命名不表示读写、审批或可重放性。",
 		"stderr": "日志和进度信息（通过 --log-level 控制）",
 		"exit_code": {
 			"0": "命令成功 (ok=true)",

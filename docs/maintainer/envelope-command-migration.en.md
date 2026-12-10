@@ -1,178 +1,171 @@
-# Envelope command migration design (3.x → major)
+# Envelope command migration contract (3.x → 4.0)
 
-> Status: design candidate, not implemented. This document describes the `command` vocabulary a future major may adopt; 3.x continues to match the existing values as complete strings.
->
-> Related: [Command reference](../commands.en.md) · [Envelope and error contract ADR](../adr/0004-envelope-and-error-contract.md) · 中文: [envelope-command-migration.md](envelope-command-migration.md)
+> Applies to backend 4.0.0, envelope 2.0. [Release notes and upgrade order](../releases/4.0.0.md#english)
+> [Command reference](../commands.en.md) · [ADR0004](../adr/0004-envelope-and-error-contract.md) · [中文](envelope-command-migration.md)
 
-## Status and scope
+## Protocol and authority
 
-- This is a **design candidate** for a breaking JSON contract change, not part of a 3.x release. `schema_version` remains `1.0`, and the runtime still accepts and emits the historical values.
-- The operation identifiers in this document (such as `config.get` and `hr.jobs.list`) are migration targets. They are not supported CLI subcommands, `boss schema` commands or MCP tool names, and no entry point accepts them before the migration ships.
-- The seven-key envelope stays unchanged: no eighth key, no `command` that carries both the old and new value, and no inference of read/write behavior or replay safety from the name.
-- The migration should land in one major release so success and error paths do not point at different vocabularies for long.
+The seven keys remain `{ok, schema_version, command, data, pagination, error, hints}`. This source emits `schema_version="2.0"` together with package 4.0.0; no package 3.x/envelope 2.0 mixture, dual command value or runtime switch. Released installations keep their own versioned contract. Do not rewrite historical records.
 
-## Current state and constraints
+Identity comes from registered Click Command objects: dotted layers, preserved intra-segment hyphens, recruiter root `hr`. Single-segment capabilities such as `chat-summary` remain whole. These are output identities, not new callable CLI/schema/MCP names. Unresolved failures use the deepest certain namespace; `boss`/`mcp` are entry diagnostics. Neither kind may succeed.
 
-The `command` field currently uses three historical styles:
+Low-level `make_parser(ctx).parse_args(copy_args)` gathers route evidence only, without conversion, default factories or parameter/business callbacks. Normal Click validation remains authoritative. Root parameter rejection uses `boss`; deeper rejection uses the deepest certain path; business initialization failures keep the selected leaf. Help/version/TTY/sysexits behavior is preserved. The outer ContextVar scope covers errors/output and resets; only registered Command targets get a child scope in `ctx.invoke`. Bare config shares the real list Command object.
 
-- top-level names: `config`, `resume`, `wizard`, `preset`, `shortlist`;
-- dotted hierarchies: `crawl.status`, `agent.review.approve`, `ai.local.status`;
-- flat hyphenated names: `favorites-list`, `recruiter-jobs-list`, `ai-analyze-jd`.
+## Branch evidence
 
-This creates three problems:
+| Evidence | command |
+|---|---|
+| missing key for config get / missing page value for hr jobs list | `config.get` / `hr.jobs.list` |
+| root unknown option or rejected root type before hr tokens | `boss`; never skip the rejection point |
+| one wizard selector, even missing its value | corresponding `wizard.run/resume/status/stop` |
+| two different selectors, including consumed status then missing resume value | `wizard` |
+| `wizard --resume --stop` | `wizard.resume`; stop is consumed as the value |
+| repeated same selector | existing Click last-value behavior |
+| bare boss/wizard before choosing | `wizard`; interactive rounds scope only after selection and reset on return |
+| complete hr resume parse without consumed exchange | `hr.resume.show` |
+| incomplete ordinary option without exchange | `hr.resume` |
+| consumed exchange then another missing option value | `hr.resume.exchange` |
+| exchange token consumed by a positional/security-id value | `hr.resume.show` |
+| rejected `--exchange=false` | `hr.resume`, not false |
 
-1. **Sub-operations are lost**: `config get` / `config list` / `config set` all report `config`; `resume show` / `resume list` both report `resume`; `wizard run` / `resume` / `status` / `stop` all report `wizard`. A caller cannot branch on `command` alone.
-2. **Entry points disagree**: CLI success, authentication failure, usage errors, MCP argument errors and MCP subprocess failures may use different names for the same call. For example, `hr whoami` reports `recruiter-whoami` on success, `hr` for a CLI usage error, and `hr.whoami` when the MCP subprocess fails.
-3. **The values do not match the capability source**: `favorites-list` and `recruiter-jobs-list` are not top-level commands in `boss schema`, while MCP tool names (`boss_favorites_list`) look close to the third style and are easily mistaken for stable routing keys.
+## Output helpers and MCP
 
-Several constraints must be preserved:
+Identity is frozen before redaction/dump: explicit validated identity wins over scope. Historical `command` arguments remain internal policy keys and cannot infer wire identity. Direct Python success without an operation returns `INTERNAL_ERROR`; unidentified errors retain classification, recoverability, redacted recovery and safety evidence under a diagnostic root. Higher-level business APIs are not refactored. Helper callers validate with `cli_operation.identity_for_name` and pass identity or enter `operation_scope`.
 
-- **One old value can cover several operations.** `config` covers four operations, `resume` covers several local resume operations, and `wizard` covers four actions. An old envelope cannot uniquely recover the caller's intent, so the migration mapping must list these one-to-many relationships explicitly and must not reverse-guess them.
-- **MCP tools and operations are many-to-many.** `boss_hr_resume` and `boss_hr_exchange` both reach the CLI's `hr resume`; `boss_config`, `boss_hr_jobs` and `boss_wizard` use `action` or options to distinguish several operations. An MCP tool name is not an operation identifier.
-- **Static counts are not runtime coverage.** The AST guard only collects string literals it can read directly from emit calls and the authentication decorator. Dynamic construction, third-party wrappers and future exit paths can bypass it. This document does not copy item counts and does not treat the historical list as current state; a complete inventory needs a fixture matrix across every exit path before migration.
-- **Names do not carry semantics.** `command` answers only "which operation is this", not whether it reads or writes, whether it can be replayed, or whether the outcome is unknown. Those remain in `error.code`, `error.recoverable`, `error.recovery_action` and `error.details.replay_safe` / `outcome_unknown`.
+One MCP dispatcher produces lazy `InvocationPlan(route_tokens, render_tail)`, retaining `_build_args`, required/action/null/default/KeyError/ValueError and unknown-key precedence. Config missing/invalid action uses `config`; get missing key uses `config.get`; hr_jobs defaults to list. Wizard without run_id defaults to run, but nonempty run_id without action stays `wizard` with INVALID_PARAM; status missing run_id stays `wizard.status`. Tool diagnostics use `error.details.tool`.
 
-## Target operation identifiers
+Actual launch argv including host globals and wizard timeout injection is authoritative. Spawn failure after a valid leaf retains that leaf and unsent semantics. Supported 2.0 children with registered identities pass through unchanged. Unsupported normal children fail conservatively through CLI_ERROR; already-run writes use existing may_write uncertainty, without replay. ACCOUNT_RISK/ENVIRONMENT_RISK precedes version/identity rejection and always stops. Only a matching version and identity may carry the child’s recovery hints and checkpoint. Otherwise the server emits a fresh envelope with the recognized risk code and its own guidance, not the child’s data or replay markers. No network version probe is added.
 
-Recommended scheme: **dotted layers, existing hyphens kept inside a layer, and the root follows the CLI top-level command**. Do not use `recruiter.*` as the root: the stable CLI entry point is `boss hr ...`, and the envelope vocabulary should follow the command tree users actually invoke.
+## Historical mapping
 
-| CLI call | Target operation identifier |
-|----------|-----------------------------|
-| `boss config get <key>` | `config.get` |
-| `boss favorites list` | `favorites.list` |
-| `boss hr jobs list` | `hr.jobs.list` |
-| `boss hr resume <geek_id> ...` | `hr.resume.show` |
-| `boss hr resume --exchange ...` | `hr.resume.exchange` |
-| `boss wizard --input-json ...` | `wizard.run` |
-| `boss wizard --resume <run_id>` | `wizard.resume` |
-| `boss wizard --status <run_id>` | `wizard.status` |
-| `boss wizard --stop <run_id>` | `wizard.stop` |
+The table uses frozen baseline registered paths, static outputs and MCP argv/action inventory; static provenance is not evidence of every business exit running. Dynamic helper values are not claimed as statically resolved. Critical defaults are called out; all other defaults remain in the existing catalog/reference.
 
-Rules:
+Old `config`, `resume`, `shortlist`, `watch`, `preset`, `wizard` and `recruiter-resume` are one-to-many. Request-side argv/tool/action is required to recover intent. Tools and operations are not one-to-one. Never rewrite old records by guessing from their command string.
 
-1. **Use the full name when the operation is uniquely determined.** Even when a parameter is missing, use the full operation identifier if the CLI path is already determined. For example, `boss config get` without a KEY still reports `config.get`.
-2. **Use the deepest certain namespace when the operation is not uniquely determined.** For example, `boss hr jobs --bogus` can only determine `hr.jobs`; `boss hr --bogus` can only determine `hr`; MCP `boss_config` without `action` can only determine `config`. A namespace is not an operation; it only expresses that the operation could not be determined.
-3. **Put diagnostic tool names in `error.details`, not in `command`.** An MCP argument error should keep `boss_config` and similar tool names in `error.details.tool`, and optionally keep the caller's action in `error.details.action`; `command` still uses the operation identifier or the deepest namespace.
-4. **Commands with only one layer stay single-segment.** Top-level commands with no sub-operation ambiguity, such as `search`, `schema` and `cities`, keep the full top-level command name instead of gaining a dot.
-5. **Keep two diagnostic roots**: `boss` for entry errors before a command is resolved (global options), and `mcp` for MCP errors that never resolve to a CLI operation (for example, an unknown tool). Neither is a CLI command, and neither should appear in a success envelope.
-6. **Do not infer read/write or replay from the name.** `hr.resume.show` and `hr.resume.exchange` share a parent namespace but differ in behavior; the same applies to `favorites.list` and `favorites.sync`. Replay decisions continue to read only the error detail fields.
+| Operation | CLI path/discriminator | Historical static value/boundary | MCP tool/action/default |
+|---|---|---|---|
+| `schema` | `boss schema` / registered leaf | `schema` | boss_schema / catalog defaults unchanged |
+| `wizard.run` | `boss wizard` / --input-json / interactive run | `wizard` | boss_wizard / action=run / MCP defaults to run only without nonempty run_id |
+| `wizard.resume` | `boss wizard` / --resume <run_id> | `wizard` | boss_wizard / action=resume / catalog defaults unchanged |
+| `wizard.status` | `boss wizard` / --status <run_id> | `wizard` | boss_wizard / action=status / catalog defaults unchanged |
+| `wizard.stop` | `boss wizard` / --stop <run_id> | `wizard` | boss_wizard / action=stop / catalog defaults unchanged |
+| `login` | `boss login` / registered leaf | `login` | — / catalog defaults unchanged |
+| `logout` | `boss logout` / registered leaf | `logout` | — / catalog defaults unchanged |
+| `status` | `boss status` / registered leaf | `status` | boss_status / catalog defaults unchanged |
+| `platforms` | `boss platforms` / registered leaf | `platforms` | — / catalog defaults unchanged |
+| `doctor` | `boss doctor` / registered leaf | `doctor` | boss_doctor / catalog defaults unchanged |
+| `search` | `boss search` / registered leaf | `search` | boss_search / catalog defaults unchanged |
+| `detail` | `boss detail` / registered leaf | `detail` | boss_detail / catalog defaults unchanged |
+| `greet` | `boss greet` / registered leaf | `greet` | boss_greet / catalog defaults unchanged |
+| `batch-greet` | `boss batch-greet` / registered leaf | `batch-greet` | boss_batch_greet / catalog defaults unchanged |
+| `recommend` | `boss recommend` / registered leaf | `recommend` | boss_recommend / catalog defaults unchanged |
+| `export` | `boss export` / registered leaf | `export` | boss_export / catalog defaults unchanged |
+| `cities` | `boss cities` / registered leaf | `cities` | boss_cities / catalog defaults unchanged |
+| `me` | `boss me` / registered leaf | `me` | boss_me / catalog defaults unchanged |
+| `chat` | `boss chat` / registered leaf | `chat` | boss_chat / catalog defaults unchanged |
+| `chatmsg` | `boss chatmsg` / registered leaf | `chatmsg` | boss_chatmsg / catalog defaults unchanged |
+| `chat-summary` | `boss chat-summary` / registered leaf | `chat-summary` | boss_chat_summary / catalog defaults unchanged |
+| `mark` | `boss mark` / registered leaf | `mark` | boss_mark / catalog defaults unchanged |
+| `exchange` | `boss exchange` / registered leaf | `exchange` | boss_exchange / catalog defaults unchanged |
+| `interviews` | `boss interviews` / registered leaf | `interviews` | boss_interviews / catalog defaults unchanged |
+| `show` | `boss show` / registered leaf | `show` | boss_show / catalog defaults unchanged |
+| `history` | `boss history` / registered leaf | `history` | boss_history / catalog defaults unchanged |
+| `watch.add` | `boss watch add` / registered leaf | `watch` | boss_watch_add / catalog defaults unchanged |
+| `watch.list` | `boss watch list` / registered leaf | `watch` | boss_watch_list / catalog defaults unchanged |
+| `watch.remove` | `boss watch remove` / registered leaf | `watch` | boss_watch_remove / catalog defaults unchanged |
+| `watch.run` | `boss watch run` / registered leaf | `watch` | boss_watch_run / catalog defaults unchanged |
+| `pipeline` | `boss pipeline` / registered leaf | `pipeline` | boss_pipeline / catalog defaults unchanged |
+| `follow-up` | `boss follow-up` / registered leaf | `follow-up` | boss_follow_up / catalog defaults unchanged |
+| `apply` | `boss apply` / registered leaf | `apply` | boss_apply / catalog defaults unchanged |
+| `shortlist.add` | `boss shortlist add` / registered leaf | `shortlist` | boss_shortlist_add / catalog defaults unchanged |
+| `shortlist.list` | `boss shortlist list` / registered leaf | `shortlist` | boss_shortlist_list / catalog defaults unchanged |
+| `shortlist.annotate` | `boss shortlist annotate` / registered leaf | `shortlist` | boss_shortlist_annotate / catalog defaults unchanged |
+| `shortlist.compare` | `boss shortlist compare` / registered leaf | `shortlist` | boss_shortlist_compare / catalog defaults unchanged |
+| `shortlist.remove` | `boss shortlist remove` / registered leaf | `shortlist` | boss_shortlist_remove / catalog defaults unchanged |
+| `favorites.list` | `boss favorites list` / registered leaf | `favorites-list` | boss_favorites_list / catalog defaults unchanged |
+| `favorites.sync` | `boss favorites sync` / registered leaf | `favorites-sync` | boss_favorites_sync / catalog defaults unchanged |
+| `preset.add` | `boss preset add` / registered leaf | `preset` | boss_preset_add / catalog defaults unchanged |
+| `preset.list` | `boss preset list` / registered leaf | `preset` | boss_preset_list / catalog defaults unchanged |
+| `preset.remove` | `boss preset remove` / registered leaf | `preset` | boss_preset_remove / catalog defaults unchanged |
+| `digest` | `boss digest` / registered leaf | `digest` | boss_digest / catalog defaults unchanged |
+| `config.list` | `boss config list` / registered leaf | `config` | boss_config / action=list / CLI bare config → list; MCP action required |
+| `config.get` | `boss config get` / registered leaf | `config` | boss_config / action=get / catalog defaults unchanged |
+| `config.set` | `boss config set` / registered leaf | `config` | boss_config / action=set / catalog defaults unchanged |
+| `config.reset` | `boss config reset` / registered leaf | `config` | boss_config / action=reset / catalog defaults unchanged |
+| `clean` | `boss clean` / registered leaf | `clean` | boss_clean / catalog defaults unchanged |
+| `crawl.configure` | `boss crawl configure` / registered leaf | `crawl.configure` | — / catalog defaults unchanged |
+| `crawl.run` | `boss crawl run` / registered leaf | `crawl` | — / catalog defaults unchanged |
+| `crawl.start` | `boss crawl start` / registered leaf | `crawl.start` | — / catalog defaults unchanged |
+| `crawl.resume` | `boss crawl resume` / registered leaf | `crawl, crawl.resume; auth: crawl.resume` | — / catalog defaults unchanged |
+| `crawl.status` | `boss crawl status` / registered leaf | `crawl.status` | boss_crawl_status / catalog defaults unchanged |
+| `crawl.stop` | `boss crawl stop` / registered leaf | `crawl.stop` | — / catalog defaults unchanged |
+| `crawl.results` | `boss crawl results` / registered leaf | `crawl.results` | boss_crawl_results / catalog defaults unchanged |
+| `crawl.shortlist` | `boss crawl shortlist` / registered leaf | `crawl.shortlist` | boss_crawl_shortlist / catalog defaults unchanged |
+| `resume.init` | `boss resume init` / registered leaf | `resume` | boss_resume_init / catalog defaults unchanged |
+| `resume.list` | `boss resume list` / registered leaf | `resume` | boss_resume_list / catalog defaults unchanged |
+| `resume.show` | `boss resume show` / registered leaf | `resume` | boss_resume_show / catalog defaults unchanged |
+| `resume.edit` | `boss resume edit` / registered leaf | `resume` | boss_resume_edit / catalog defaults unchanged |
+| `resume.delete` | `boss resume delete` / registered leaf | `resume` | boss_resume_delete / catalog defaults unchanged |
+| `resume.export` | `boss resume export` / registered leaf | `resume` | boss_resume_export / catalog defaults unchanged |
+| `resume.import` | `boss resume import` / registered leaf | `resume` | boss_resume_import / catalog defaults unchanged |
+| `resume.clone` | `boss resume clone` / registered leaf | `resume` | boss_resume_clone / catalog defaults unchanged |
+| `resume.diff` | `boss resume diff` / registered leaf | `resume` | boss_resume_diff / catalog defaults unchanged |
+| `resume.link` | `boss resume link` / registered leaf | `resume` | boss_resume_link / catalog defaults unchanged |
+| `resume.applications` | `boss resume applications` / registered leaf | `resume` | boss_resume_applications / catalog defaults unchanged |
+| `ai.config` | `boss ai config` / registered leaf | `ai-config` | — / catalog defaults unchanged |
+| `ai.analyze-jd` | `boss ai analyze-jd` / registered leaf | `ai-analyze-jd` | boss_ai_analyze_jd / catalog defaults unchanged |
+| `ai.polish` | `boss ai polish` / registered leaf | `ai-polish` | — / catalog defaults unchanged |
+| `ai.optimize` | `boss ai optimize` / registered leaf | `ai-optimize` | boss_ai_optimize / catalog defaults unchanged |
+| `ai.suggest` | `boss ai suggest` / registered leaf | `ai-suggest` | boss_ai_suggest / catalog defaults unchanged |
+| `ai.fit` | `boss ai fit` / registered leaf | `ai-fit` | boss_ai_fit / catalog defaults unchanged |
+| `ai.reply` | `boss ai reply` / registered leaf | `ai-reply` | boss_ai_reply / catalog defaults unchanged |
+| `ai.interview-prep` | `boss ai interview-prep` / registered leaf | `ai-interview-prep` | boss_ai_interview_prep / catalog defaults unchanged |
+| `ai.chat-coach` | `boss ai chat-coach` / registered leaf | `ai-chat-coach` | boss_ai_chat_coach / catalog defaults unchanged |
+| `ai.suggest-keywords` | `boss ai suggest-keywords` / registered leaf | `ai-suggest-keywords` | boss_ai_suggest_keywords / catalog defaults unchanged |
+| `ai.resume-optimize` | `boss ai resume-optimize` / registered leaf | `ai-resume-optimize` | boss_ai_resume_optimize / catalog defaults unchanged |
+| `ai.cover-letter` | `boss ai cover-letter` / registered leaf | `ai-cover-letter` | boss_ai_cover_letter / catalog defaults unchanged |
+| `ai.local.status` | `boss ai local status` / registered leaf | `ai.local.status` | — / catalog defaults unchanged |
+| `ai.local.configure` | `boss ai local configure` / registered leaf | `ai.local.configure` | — / catalog defaults unchanged |
+| `ai.local.pull` | `boss ai local pull` / registered leaf | `ai.local.pull` | — / catalog defaults unchanged |
+| `ai.local.import` | `boss ai local import` / registered leaf | `ai.local.import` | — / catalog defaults unchanged |
+| `ai.local.smoke` | `boss ai local smoke` / registered leaf | `ai.local.smoke` | — / catalog defaults unchanged |
+| `agent.run` | `boss agent run` / registered leaf | `agent.run` | boss_agent_run / catalog defaults unchanged |
+| `agent.crawl` | `boss agent crawl` / registered leaf | `agent.crawl` | — / catalog defaults unchanged |
+| `agent.train` | `boss agent train` / registered leaf | `agent.train` | boss_agent_train / catalog defaults unchanged |
+| `agent.review.list` | `boss agent review list` / registered leaf | `agent.review.list` | boss_agent_review / catalog defaults unchanged |
+| `agent.review.approve` | `boss agent review approve` / registered leaf | `agent.review.approve` | boss_agent_review_approve / catalog defaults unchanged |
+| `agent.review.reject` | `boss agent review reject` / registered leaf | `agent.review.reject` | boss_agent_review_reject / catalog defaults unchanged |
+| `agent.pending.list` | `boss agent pending list` / registered leaf | `agent.pending.list` | boss_agent_pending / catalog defaults unchanged |
+| `agent.history` | `boss agent history` | `agent.history` | boss_agent_history |
+| `agent.stats` | `boss agent stats` / registered leaf | `agent.stats` | boss_agent_stats / catalog defaults unchanged |
+| `agent.control` | `boss agent control` / registered leaf | `agent.control` | — / catalog defaults unchanged |
+| `agent.stop` | `boss agent stop` / registered leaf | `agent.stop` | boss_agent_stop / catalog defaults unchanged |
+| `stats` | `boss stats` / registered leaf | `stats` | boss_stats / catalog defaults unchanged |
+| `hr.whoami` | `boss hr whoami` / registered leaf | `recruiter-whoami` | boss_hr_whoami / catalog defaults unchanged |
+| `hr.applications` | `boss hr applications` / registered leaf | `recruiter-applications` | boss_hr_applications / catalog defaults unchanged |
+| `hr.resume.show` | `boss hr resume` / complete parse; no consumed --exchange | `recruiter-resume` | boss_hr_resume / catalog defaults unchanged |
+| `hr.resume.exchange` | `boss hr resume` / --exchange + --friend-id | `recruiter-resume` | boss_hr_exchange / type=phone |
+| `hr.chat` | `boss hr chat` / registered leaf | `recruiter-chat` | boss_hr_chat / catalog defaults unchanged |
+| `hr.chatmsg` | `boss hr chatmsg` / registered leaf | `recruiter-chatmsg` | boss_hr_chatmsg / catalog defaults unchanged |
+| `hr.last-messages` | `boss hr last-messages` / registered leaf | `recruiter-last-messages` | boss_hr_last_messages / catalog defaults unchanged |
+| `hr.jobs.list` | `boss hr jobs list` / registered leaf | `recruiter-jobs-list` | boss_hr_jobs / action=list / MCP action defaults to list |
+| `hr.jobs.offline` | `boss hr jobs offline` / registered leaf | `recruiter-jobs-offline` | boss_hr_jobs / action=offline / catalog defaults unchanged |
+| `hr.jobs.online` | `boss hr jobs online` / registered leaf | `recruiter-jobs-online` | boss_hr_jobs / action=online / catalog defaults unchanged |
+| `hr.jobs.detail` | `boss hr jobs detail` / registered leaf | `recruiter-jobs-detail` | boss_hr_jobs_detail / catalog defaults unchanged |
+| `hr.candidates` | `boss hr candidates` / registered leaf | `recruiter-candidates` | boss_hr_candidates / catalog defaults unchanged |
+| `hr.reply` | `boss hr reply` / registered leaf | `recruiter-reply` | boss_hr_reply / catalog defaults unchanged |
+| `hr.request-resume` | `boss hr request-resume` / registered leaf | `recruiter-request-resume` | boss_hr_request_resume / catalog defaults unchanged |
+| `hr.accept-resume` | `boss hr accept-resume` / registered leaf | `dynamic helper (not statically resolved); auth: recruiter-accept-resume` | boss_hr_accept_resume / catalog defaults unchanged |
+| `hr.download-resume` | `boss hr download-resume` / registered leaf | `dynamic helper (not statically resolved); auth: recruiter-download-resume` | boss_hr_download_resume / catalog defaults unchanged |
+| `hr.recommendations` | `boss hr recommendations` / registered leaf | `recruiter-recommendations` | boss_hr_recommendations / catalog defaults unchanged |
+| `hr.greet` | `boss hr greet` / registered leaf | `recruiter-greet` | boss_hr_greet / catalog defaults unchanged |
+| `hr.location` | `boss hr location` / registered leaf | `recruiter-location` | boss_hr_location / catalog defaults unchanged |
 
-## Mapping table structure
+## Safety and verification boundaries
 
-Before migration, the mapping needs a reviewable table with at least four columns:
+Internal recruiter keys, authentication/compliance/tool_policy, role/effect/approval/stop/budget/replay and recovery commands keep their existing evidence. `.show` does not imply read-only. Names never determine retries, permissions or uncertainty. Fallback retains only already-present strict boolean outcome_unknown/replay_safe/request_sent; final ok/exit/is_error agree. No evidence means no invented unknown marker.
 
-| Column | Meaning |
-|--------|---------|
-| Operation identifier | Full operation name or namespace in the target vocabulary |
-| CLI path / discriminator | Top-level command, subcommand, option switch or positional argument that uniquely determines the operation |
-| Old `command` values | One or more values the current code may emit; list every item of a one-to-many mapping |
-| MCP tool / action / default | Tool name, action values and defaults; write `—` when there is no MCP exposure |
-
-The inventory should be generated from existing read-only sources and reviewed by hand rather than written as a full table from memory:
-
-- AST-scan `emit_success` / `emit_error` / `handle_output` / `handle_error_output` / `handle_not_supported` / `handle_platform_error_output` and `@handle_auth_errors(...)` to collect current exit values;
-- use the `boss schema` command tree and `docs/commands.en.md` command paths for CLI paths;
-- use `schema/tool_catalog.py` and `mcp_args._build_args` for MCP tools, actions, defaults and CLI argv;
-- then verify each exit path's actual `command` under success, authentication failure, usage error, MCP argument error and MCP subprocess failure with a fixture matrix.
-
-This round adds no production schema field or runtime registry. The inventory stays in design tables, read-only scripts or test material until the vocabulary is approved and a shared resolver is justified.
-
-Record inventory evidence at three separate levels; none substitutes for another:
-
-- **Static comparison**: traverse the registered Click tree and compare emit calls, shared helpers, the tool catalog and argument mappings. Keep the source and branch for dynamic `command` arguments; an old wire string cannot identify a unique operation.
-- **Argument parsing only**: cover MCP action variants with synthetic arguments, `_build_args` and Click parsing. This does not execute callbacks and therefore does not verify success, authentication or business-error exits.
-- **Runtime fixtures**: use isolated data directories, CliRunner and mocks to record the call, `command`, error code and exit code. `tests/test_envelope_command_migration_809.py` locks representative current differences. Unexercised exits remain unverified; passing tests do not mean the vocabulary is unified.
-
-### Representative entries
-
-The table below covers only representative capabilities that have been checked item by item. It is not a complete mapping and does not imply that unlisted capabilities are already designed.
-
-| Operation identifier | CLI path / discriminator | Old `command` values (one-to-many allowed) | MCP tool / action / default |
-|----------------------|--------------------------|--------------------------------------------|-----------------------------|
-| `config.get` | `boss config get <key>` | `config` (also covers `list` / `set` / `reset`) | `boss_config` / `action=get` / no default (`action` required) |
-| `favorites.list` | `boss favorites list [--page]` | `favorites-list` | `boss_favorites_list` / no action / `page=1` |
-| `hr.jobs.list` | `boss hr jobs list [--page]` | `recruiter-jobs-list`; may be `hr.jobs` on an MCP subprocess failure | `boss_hr_jobs` / `action=list` / default `list` |
-| `hr.resume.show` | `boss hr resume <geek_id> --job-id ... --security-id ...` | `recruiter-resume` (shared with exchange) | `boss_hr_resume` / no action |
-| `hr.resume.exchange` | `boss hr resume --exchange --friend-id ... [--type phone\|wechat]` | `recruiter-resume` (shared with show) | `boss_hr_exchange` / no action / `type=phone` |
-| `wizard.run` | `boss wizard --input-json <json>` | `wizard` (shared by all four actions) | `boss_wizard` / `action=run` / default `run` |
-| `wizard.resume` | `boss wizard --resume <run_id>` | `wizard` (shared by all four actions) | `boss_wizard` / `action=resume` / `run_id` required |
-| `wizard.status` | `boss wizard --status <run_id>` | `wizard` (shared by all four actions) | `boss_wizard` / `action=status` / `run_id` required |
-| `wizard.stop` | `boss wizard --stop <run_id>` | `wizard` (shared by all four actions) | `boss_wizard` / `action=stop` / `run_id` required |
-| `ai.local.status` | `boss ai local status` | `ai.local.status`; may be `ai.local` on an MCP subprocess failure | — (no MCP tool exposed) |
-| `hr.whoami` | `boss hr whoami` | `recruiter-whoami` (success / authentication failure); `hr` (CLI usage error); `hr.whoami` (MCP subprocess failure) | `boss_hr_whoami` / no action |
-
-Notes:
-
-- The old `config` and `resume` values identify only a command group, not the specific operation; the migration must split them by action / subcommand.
-- `recruiter-resume` covers both viewing and `--exchange`; viewing may also consume quota, and the platform endpoint has an unknown effect. The candidate suffix `show` implies neither read-only behavior nor safe replay; the old value cannot establish either property.
-- `wizard` covers run / resume / status / stop; the old value cannot tell whether the caller created, resumed, queried or stopped a run.
-- The MCP subprocess failure path currently takes only the first two argv segments (for example, `hr jobs list` → `hr.jobs` and `ai local status` → `ai.local`). That is an exit-path difference to fix, not a target operation identifier.
-
-### Additional operation families and defaults
-
-These additions come from static comparison and do not prove that every exit has been exercised. Angle brackets stand for existing subcommands or actions, not new callable syntax; the full migration still needs review per operation.
-
-| Family / candidate | CLI path / discriminator | Old `command` and mapping boundary | MCP tool / action / default |
-|--------------------|--------------------------|------------------------------------|-----------------------------|
-| `config.list` / `set` / `reset` | `config list\|set\|reset`; bare `config` implicitly invokes list | All use `config`, which cannot distinguish get from the other operations | `boss_config` requires action with no default; the CLI's implicit list does not apply to MCP |
-| `resume.<subcommand>` | `resume init\|list\|show\|edit\|delete\|export\|import\|clone\|diff\|link\|applications` | All use `resume` | Corresponding `boss_resume_*`; preserve catalog defaults, such as init's template=default |
-| `shortlist.<subcommand>` / `watch.<subcommand>` / `preset.<subcommand>` | Follow each registered subcommand path | Old values are only `shortlist` / `watch` / `preset`, respectively | Corresponding `boss_shortlist_*` / `boss_watch_*` / `boss_preset_*`; tool names are not wire identifiers |
-| `favorites.sync` | `favorites sync` | `favorites-sync`, distinct from list | `boss_favorites_sync`, no action; reads remotely and writes the local job pool |
-| `ai.<subcommand>` | For example, `ai analyze-jd` / `ai cover-letter` | Success uses `ai-*`; shared text / argument validation errors may use only `ai` | Corresponding exposed `boss_ai_*`; config / polish have no MCP tool |
-| `ai.local.<subcommand>` | `ai local status\|configure\|pull\|import\|smoke` | Dotted values already exist, but entry errors may use only `ai` | No MCP tools exposed; exercising a private fallback helper does not establish tool exposure |
-| `agent.review.<subcommand>` / `agent.pending.list` | `agent review list\|approve\|reject`; `agent pending list` | `agent.review.*` / `agent.pending.list`; fallback may stop at two segments | `boss_agent_review` / `boss_agent_pending` omit list in their names; approve / reject have separate tools |
-| `crawl.<subcommand>` | Follow registered subcommands; run creates in the foreground, start in the background | run uses `crawl`; resume branches may use `crawl` / `crawl.resume`; run / start are not aliases | Only `boss_crawl_status` / `boss_crawl_results` / `boss_crawl_shortlist` are exposed; do not invent tools for other paths |
-| `hr.jobs.online` / `offline` / `detail` | `hr jobs online\|offline\|detail` | `recruiter-jobs-*`, separate operations from list | `boss_hr_jobs.action` selects online / offline, with job_id conditionally required; detail uses `boss_hr_jobs_detail` |
-| `wizard.<action>` | Determined by parsed selectors or a valid interactive choice | `wizard` folds four actions together; run_id alone does not imply resume | `boss_wizard` defaults to run; timeout is allowed only for run / resume (host default 120 seconds), not status / stop |
-| Single-layer capabilities | For example, `search` / `stats` / `chat-summary` / `batch-greet` | Keep the full top-level name; do not split internal hyphens into layers | Preserve each tool's parameter defaults and read/write annotations during wire naming changes |
-
-Any future favorites capability needs its own operation and exit mapping based on the approved CLI path, role and tool arguments, rather than guessed protocols or replay properties from `favorites-*`. Current `favorites list/sync` handles job favorites. This candidate adds no favorites command and does not authorize arbitrary additions to the 3.x legacy allowlist.
-
-### Implicit entries and unresolved operations
-
-| Call / scenario | Current exit | Candidate resolution |
-|-----------------|--------------|----------------------|
-| Bare `config` | Success envelope `config` | Implicit list is determined: `config.list` |
-| Bare `boss --json`, without workflow input | `wizard` / `WIZARD_INPUT_REQUIRED` | The wizard is entered but no action is determined: use namespace `wizard`, without guessing `wizard.run` |
-| wizard with both `--status` and `--stop` | `wizard` / `INVALID_PARAM` | Conflicting selectors determine only namespace `wizard` |
-| `hr jobs list --page` without a value | `hr` / `INVALID_PARAM` | Use `hr.jobs.list` when argv determines the leaf; errors do not always carry the complete Click context |
-| `hr jobs --bogus` | `hr` / `INVALID_PARAM` | Only `hr.jobs` is certain; do not invent an implicit list |
-| MCP `boss_config` missing action / unknown tool | Current argument errors use the tool name as command | Use the determined namespace for a missing action, `mcp` for an unknown tool, and keep tool diagnostics in `error.details` |
-
-An implicit TTY entry needs the actual interactive choice before its operation is determined. The default show branch of `hr resume` also requires a parsed `--exchange=false`; incomplete parsing cannot infer the branch from `recruiter-resume`. Serialization fallback currently preserves an existing string command and uses `unknown` otherwise. Such indirect emission paths also need diagnostic mapping and must not be treated as successful operations.
-
-### Internal decision keys and wire identifiers
-
-A future shared resolver should generate wire identifiers only at an explicit output boundary. Do not mechanically replace internal `recruiter-*`, compatibility compliance keys or read/write decisions with `hr.*`: the current recovery-role check recognizes `recruiter-reply` as recruiter-side but treats a directly substituted `hr.reply` as non-recruiter-side, even when the context role is recruiter. This demonstrates a future substitution risk of wrong-side recovery commands, not shipped `hr.reply` behavior.
-
-Generate recovery and safety decisions from internal operation evidence before converting the wire value, or explicitly separate the internal policy key from the output operation. Do not restore historical operating_mode restrictions as part of migration. `_READ_ONLY_COMMANDS`, MCP action / write-mode decisions and `outcome_unknown` / `replay_safe` must keep using existing evidence rather than inferred suffixes. Reuse existing role and replay coverage such as `tests/test_action_unconfirmed_role_contract_2921.py` and `tests/test_resume_view_replay_contract_3443.py`; do not add tests that merely restate internal function implementations.
-
-## Rules for every emission path
-
-- **CLI success**: `command` uses the full operation identifier. Single-layer commands keep the top-level command name.
-- **CLI authentication failure**: `@handle_auth_errors(...)` must use the same operation identifier as the success envelope for the same command. Some commands already agree (for example, `hr whoami` → `recruiter-whoami`); verify each one during migration.
-- **CLI usage error**: derive the deepest certain operation from the resolved Click path. Use the full name when the subcommand is known (`config.get`, `resume.show`), a namespace when only the command group is known (`config`, `hr.jobs`), and keep `boss` for global option errors. Do not collapse every subcommand error to the outermost command.
-- **MCP argument error**: resolve the operation from the tool, action and arguments first; use the full name when uniquely determined, and the deepest namespace when the action is missing or invalid. Put the tool name, action and argument names in `error.details`, not in `command`. Use the `mcp` diagnostic root for an unknown tool and keep the original tool name in `error.details.tool`.
-- **MCP subprocess failure**: resolve the operation from the complete CLI argv instead of the first two segments; fall back to the deepest certain namespace when it cannot be resolved. When the MCP layer resolved a tool but the CLI argv is undecidable, argv remains the authority for the operation.
-- **`schema_version` and consumer migration**: when the migration ships, raise `schema_version` to the new major value (suggested `2.0`) and list every change in GitHub Releases, the command reference and this mapping table. Do not run old and new values in parallel in `command`: consumers branch on `schema_version` and migrate once using the mapping table. For one-to-many old values (`config`, `resume`, `wizard`, `recruiter-resume`), the old envelope cannot recover the operation; consumers must upgrade request-side records or accept the new values.
-- **Error details and replay**: a `command` naming change must not affect `error.recoverable`, `error.recovery_action`, `error.details.replay_safe` or `error.details.outcome_unknown`. Deterministic argument errors, usage errors and MCP argument validation failures must not invent an "unknown outcome"; write-operation uncertainty continues to use the existing error codes and detail fields.
-
-## Migration plan
-
-1. Freeze the vocabulary and mapping table in this document, complete the read-only inventory and fixture matrix, and confirm every one-to-many and many-to-many entry.
-2. Move path resolution and operation-identifier generation into one shared service used by CLI success, authentication, usage errors and MCP argument / subprocess failures, so commands do not drift from a second implementation in wizard / MCP.
-3. Switch emit paths family by family; whenever an old value is replaced, remove its entry from the legacy list in `tests/test_cli_invariants.py` and add a success / error exit contract test for that family.
-4. Switch the MCP argument-error and subprocess-failure paths: `command` uses the operation identifier while `error.details` keeps the tool name / action; remove the temporary rule that joins the first two argv segments.
-5. Raise `schema_version`, update the command reference, agent docs and GitHub Releases migration notes, and stop accepting new vocabulary on the 3.x branch.
-6. Before release, compare `command` across success, authentication failure, usage error, MCP argument error and MCP subprocess failure with the fixture matrix, and confirm the seven-key envelope, exit codes and replay fields are unchanged.
-
-## Verification and guards
-
-- Every emit / resolution path returns a registered operation identifier or namespace; a fourth style fails the local gate.
-- The same call resolves to the same operation across success, authentication failure, usage error, MCP argument error and MCP subprocess failure; when it cannot be determined, all paths fall back to the same deepest namespace.
-- One-to-many old values and many-to-many MCP entries are explicit in the mapping table; tests must not reverse an old value into a unique operation.
-- Error paths must not change the meaning of `replay_safe` / `outcome_unknown`; deterministic failures carry no "unknown outcome" marker.
-- Beyond the static AST guard, keep at least one offline fixture contract test covering the exit differences confirmed in this round; complete runtime coverage still needs a separate matrix.
+Compare tree/parameters/tools with independently frozen expectations; new callbacks/custom-parser metadata trigger review. The AST guard freezes internal keys only; identity and real-exit tests guard wire values. Offline tests do not replace platform success, independent integration review or release verification. Eval/scenario/verify_release format versions remain distinct from the envelope; historical results stay unchanged.
 
 ### Desktop host release checks (boss-cli)
 
@@ -183,10 +176,3 @@ Backend fixtures passing does not establish desktop host compatibility. Before r
 | Two different operations under the same command group both return the 3.x `config` identifier (`schema_version=1.0`) | Each result stays associated with its original invocation; the shared legacy identifier must not drive dispatch. |
 | Next-major success, MCP argument rejection, and nested subprocess failure | Select the parser by envelope version first. Use the same identifier for the same operation when it can be determined. An unsupported version must not lead to a follow-on write. |
 | A write returns an unknown outcome (or exits nonzero with invalid stdout) | Preserve reconciliation guidance when available. The host neither replays automatically nor presents the result as a confirmed failure or an unsent request. |
-
-## Non-goals
-
-- This round does not change the runtime behavior of `command`, `schema_version`, the CLI or MCP, and adds no schema field or production registry.
-- Do not rename the whole repository at once, expose candidate operation identifiers as callable commands, or ship the major switch.
-- Do not infer read/write, permission or replay semantics from the `command` name.
-- Do not treat the historical list or static counts as complete runtime coverage, and do not copy item counts that change with the code into public documentation.

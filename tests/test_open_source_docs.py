@@ -340,13 +340,13 @@ def test_security_policy_supported_versions_match_current_minor():
 	它曾停在 1.17.x，而项目已到 3.2.0：用户会以为当前版本不再接收安全修复，
 	报告漏洞前也可能先降级到旧版本。
 	"""
-	from boss_agent_cli import __version__
-
-	minor = ".".join(__version__.split(".")[:2])
+	# 发行支持按 CHANGELOG 最近的已发布段，而非未发布源码的候选版本。
+	released = re.search(r"^## \[([0-9]+\.[0-9]+)\.[0-9]+\] - ", read("CHANGELOG.md"), re.MULTILINE)
+	assert released is not None
+	minor = re.escape(released.group(1))
 	content = read("SECURITY.md")
-
-	assert f"| {minor}.x" in content, f"SECURITY.md 支持版本表未更新到 {minor}.x"
-	assert f"< {minor}" in content, f"SECURITY.md 的「不再支持」区间未更新到 < {minor}"
+	assert re.search(rf"^\| {minor}\.x +\| :white_check_mark: +\|$", content, re.MULTILINE)
+	assert re.search(rf"^\| < {minor} +\| :x: +\|$", content, re.MULTILINE)
 
 
 def test_platform_research_template_covers_adapter_admission_gate():
@@ -690,9 +690,9 @@ def test_release_workflow_does_not_restore_caches():
 	"""发布构建不吃缓存：master 上的 CI 写入的缓存会被带进持有 PyPI 令牌的环境。"""
 	steps = _workflow_steps(".github/workflows/release.yml")
 	setup_uv = [step for _, step in steps if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")]
-	assert len(setup_uv) == 1
+	assert len(setup_uv) == 2
 	# setup-uv 的 enable-cache 默认值是 auto，在托管 runner 上等于开启，必须显式关闭
-	assert setup_uv[0]["with"]["enable-cache"] is False
+	assert all(step["with"]["enable-cache"] is False for step in setup_uv)
 	for _, step in steps:
 		assert not str(step.get("uses", "")).startswith("actions/cache"), "发布工作流不得使用 actions/cache"
 

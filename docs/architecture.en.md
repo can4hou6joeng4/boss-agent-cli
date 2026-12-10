@@ -25,7 +25,7 @@ All four share the same command implementations, the same `~/.boss-agent/` local
 Every command writes exactly one JSON object to **stdout**, with exactly seven keys:
 
 ```json
-{"ok": true, "schema_version": "1.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}
+{"ok": true, "schema_version": "2.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}
 ```
 
 - `exit 0` ⇔ `ok=true`, `exit 1` ⇔ `ok=false`; `--exit-codes sysexits` returns semantic exit codes per error class.

@@ -8,6 +8,8 @@ traceback，`crawl resume` 则被兜成 `NETWORK_ERROR`，让 Agent 把本地锁
 平台网络问题反复重试。
 """
 
+from cli_runner_helpers import separated_cli_runner
+
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -15,7 +17,6 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
-from click.testing import CliRunner
 
 from boss_agent_cli.cache import store as cache_store
 from boss_agent_cli.cache.store import CacheBusyError, CacheStore, is_cache_busy_error
@@ -59,7 +60,7 @@ def _write_lock(db_path: Path) -> Iterator[sqlite3.Connection]:
 
 
 def _invoke(tmp_path: Path, *args: str) -> Any:
-	return CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
+	return separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 
 def _assert_cache_busy(result: Any, *, command: str) -> dict[str, Any]:
@@ -80,12 +81,11 @@ def _assert_cache_busy(result: Any, *, command: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
 	("args", "command"),
 	[
-		# 锁在命令体之前就发生，信封按启动期兜底的顶层命令口径（与
-		# CACHE_DATABASE_INVALID 一致）；resume 走统一装饰器带完整路径。
-		(("crawl", "stop", "run-1"), "crawl"),
-		(("crawl", "status", "run-1"), "crawl"),
-		(("crawl", "results", "run-1"), "crawl"),
-		(("crawl", "shortlist", "run-1", "--selector", "job-1"), "crawl"),
+		# 锁在业务初始化时暴露，保留已经选定的完整叶子路径。
+		(("crawl", "stop", "run-1"), "crawl.stop"),
+		(("crawl", "status", "run-1"), "crawl.status"),
+		(("crawl", "results", "run-1"), "crawl.results"),
+		(("crawl", "shortlist", "run-1", "--selector", "job-1"), "crawl.shortlist"),
 	],
 )
 def test_crawl_commands_report_cache_busy_when_wal_conversion_is_locked(tmp_path, monkeypatch, args, command):
@@ -118,7 +118,7 @@ def test_crawl_stop_reports_cache_busy_when_write_lock_is_held(tmp_path, monkeyp
 		)
 	with _write_lock(db_path):
 		result = _invoke(tmp_path, "crawl", "stop", "run-1")
-	_assert_cache_busy(result, command="crawl")
+	_assert_cache_busy(result, command="crawl.stop")
 
 
 def test_crawl_resume_reports_cache_busy_not_network_error(tmp_path, monkeypatch):

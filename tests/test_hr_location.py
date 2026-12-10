@@ -71,7 +71,7 @@ def test_dry_run_previews_without_auth_network_or_ledger(tmp_path: Path) -> None
 	assert result.exit_code == 0, result.output
 	payload = _payload(result)
 	assert payload["ok"] is True
-	assert payload["command"] == "recruiter-location"
+	assert payload["command"] == "hr.location"
 	assert payload["data"] == {"friend_id": FRIEND_ID, "sent": False, "dry_run": True}
 	assert "friend_detail" in payload["hints"]["operator_actions"][0]
 	auth.assert_not_called()
@@ -84,7 +84,7 @@ def test_send_requires_explicit_confirmation(tmp_path: Path) -> None:
 	assert result.exit_code == 1, result.output
 	payload = _payload(result)
 	assert payload["ok"] is False
-	assert payload["command"] == "recruiter-location"
+	assert payload["command"] == "hr.location"
 	assert payload["error"]["code"] == "CONFIRMATION_REQUIRED"
 	assert (payload["error"]["recoverable"], payload["error"]["recovery_action"]) == error_contract_for_code(
 		"CONFIRMATION_REQUIRED"

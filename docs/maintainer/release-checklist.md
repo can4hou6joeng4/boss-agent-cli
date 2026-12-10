@@ -23,6 +23,12 @@ for feature batches and major versions for breaking changes.
 - `server.json` 的 `version` 与 OCI package identifier 已更新到本次版本；`tests/test_mcp_registry_manifest.py` 会对照 `__version__` 校验，漏改会失败。
 - 发版后确认 GHCR 镜像可匿名拉取（`v3.9.69` 实测公开；若某次推送后变为私有，在 GitHub Packages 的包设置里设为 public，再重跑失败的 `registry` job）；PyPI 项目侧注册 `release.yml` 的 trusted publisher 后，新版本应显示 Attestations，届时可移除 `PYPI_API_TOKEN` secret。
 
+### Independent artifact acceptance
+
+Freeze the tracked source first. With uv 0.13.12 and Python 3.11, build from `git archive HEAD` using the version's build constraints and a fixed `SOURCE_DATE_EPOCH`. Hand off the wheel and sdist privately for independent acceptance. Only after acceptance add `release-receipts/v<version>.toml` with the integer `source_date_epoch` and a `[sha256]` table mapping both exact, quoted filenames to their accepted digests. Do not generate the receipt during publication. The receipt directory is excluded from both distributions. Rebuild and compare again after recording it; changed bytes require new acceptance, not a checksum refresh.
+
+The tag workflow rejects missing or extra files and mismatches before any release channel runs. Each publishing job downloads the preflight artifact by ID and verifies it against the receipt again. The release image installs that wheel, not a source rebuild.
+
 ## 2. Local verification
 
 ```bash

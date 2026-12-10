@@ -8,6 +8,8 @@ stderr 是 traceback，违反「每个命令只输出一个七键信封」的契
 代码写错的 `ProgrammingError` 保持原样上抛。
 """
 
+from cli_runner_helpers import separated_cli_runner
+
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -15,7 +17,6 @@ from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
-from click.testing import CliRunner
 
 from boss_agent_cli.cache.store import CacheBusyError, CacheDatabaseInvalid, CacheStore
 from boss_agent_cli.main import cli
@@ -41,7 +42,7 @@ def _drifted_db(tmp_path: Path) -> Path:
 
 
 def _invoke(tmp_path: Path, *args: str) -> Any:
-	return CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
+	return separated_cli_runner().invoke(cli, ["--data-dir", str(tmp_path), "--json", *args])
 
 
 @pytest.mark.parametrize(
@@ -60,7 +61,7 @@ def test_shortlist_structure_drift_returns_envelope(tmp_path, args):
 	assert "Traceback" not in result.output
 	payload = json.loads(result.output)
 	assert payload["ok"] is False
-	assert payload["command"] == "shortlist"
+	assert payload["command"] == "shortlist." + args[1]
 	assert payload["data"] is None
 	assert payload["error"]["code"] == "CACHE_DATABASE_INVALID"
 	assert payload["error"]["recoverable"] is True

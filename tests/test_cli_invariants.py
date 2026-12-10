@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from cli_runner_helpers import separated_cli_runner
+
 import ast
 import json
 from pathlib import Path
@@ -32,7 +34,7 @@ def _parse_single_envelope(result: Result) -> dict[str, Any]:
 	assert "\n" not in output
 	payload = json.loads(output)
 	assert set(payload) == ENVELOPE_KEYS
-	assert payload["schema_version"] == "1.0"
+	assert payload["schema_version"] == "2.0"
 	return payload
 
 
@@ -45,7 +47,7 @@ def _parse_single_envelope(result: Result) -> dict[str, Any]:
 	],
 )
 def test_success_commands_emit_single_json_envelope(args: list[str], command: str) -> None:
-	result = CliRunner().invoke(cli, args)
+	result = separated_cli_runner().invoke(cli, args)
 
 	assert result.exit_code == 0
 	payload = _parse_single_envelope(result)
@@ -61,10 +63,10 @@ def test_success_commands_emit_single_json_envelope(args: list[str], command: st
 		(["--platform", "nonexistent", "schema"], "boss", "INVALID_PARAM"),
 		(["schema", "--format", "xml"], "schema", "INVALID_PARAM"),
 		(["search"], "search", "INVALID_PARAM"),
-		# 子命令的用法错误归到最外层命令上，与同一命令成功信封的 command 一致
-		(["resume", "show"], "resume", "INVALID_PARAM"),
-		(["shortlist", "list", "--bogus"], "shortlist", "INVALID_PARAM"),
-		(["hr", "whoami", "--bogus"], "hr", "INVALID_PARAM"),
+		# 已确定叶子的用法错误使用与成功一致的完整操作身份
+		(["resume", "show"], "resume.show", "INVALID_PARAM"),
+		(["shortlist", "list", "--bogus"], "shortlist.list", "INVALID_PARAM"),
+		(["hr", "whoami", "--bogus"], "hr.whoami", "INVALID_PARAM"),
 	],
 )
 def test_failure_commands_emit_single_json_error_envelope(
@@ -72,7 +74,7 @@ def test_failure_commands_emit_single_json_error_envelope(
 	command: str,
 	code: str,
 ) -> None:
-	result = CliRunner().invoke(cli, args)
+	result = separated_cli_runner().invoke(cli, args)
 
 	assert result.exit_code == 1
 	payload = _parse_single_envelope(result)
@@ -89,7 +91,7 @@ def test_failure_commands_emit_single_json_error_envelope(
 
 
 def test_chrome_login_from_non_tty_has_single_error_envelope(tmp_path: Path) -> None:
-	result = CliRunner().invoke(
+	result = separated_cli_runner().invoke(
 		cli,
 		[
 			"--data-dir", str(tmp_path), "login", "--existing-chrome",
@@ -558,10 +560,10 @@ def test_every_public_option_has_help_text() -> None:
 	assert _public_options_without_help() == []
 
 
-# Issue #809 尚未拍板的信封 command 词汇表：这些取值既不是 ``boss schema`` 的
-# 一级命令名，也没有统一成点号层级或连字符扁平中的任何一种。本表只用于冻结
-# 现状、阻止新增第四种风格；迁移落地时逐项删除，不要往这里加新条目。
-_LEGACY_ENVELOPE_COMMANDS = frozenset({
+# 冻结既有内部 policy key：emit/display/auth 仍消费这些实参以生成角色与恢复策略。
+# 本表不是信封 2.0 wire 词汇表；最终身份由真实注册树与出口专项校验。
+# 不机械改成 hr.*，不随意追加遗留 key。
+_LEGACY_INTERNAL_COMMAND_KEYS = frozenset({
 	"agent.control",
 	"agent.crawl",
 	"agent.history",
@@ -620,7 +622,7 @@ _LEGACY_ENVELOPE_COMMANDS = frozenset({
 })
 
 
-def _envelope_command_literals() -> list[tuple[str, int, str]]:
+def _internal_command_key_literals() -> list[tuple[str, int, str]]:
 	"""收集成功 / 错误信封 command 实参里能直接读出的字符串字面量。
 
 	除了六个直接 emit 调用，还要扫 ``@handle_auth_errors("...")``：这个装饰器
@@ -665,31 +667,26 @@ def _envelope_command_literals() -> list[tuple[str, int, str]]:
 	return found
 
 
-def test_envelope_command_values_are_registered() -> None:
-	"""信封 command 取值必须收敛到一级命令名或 #809 的显式遗留清单。
-
-	Agent 按 ``boss schema`` 的 39 个一级命令做路由；新增命令若随手写
-	``favorites-star`` / ``crawl.foo``，路由会在发布后才踩空。这个守卫让第四种
-	风格在本地门禁失败，保留 Issue #809 的词汇表决定权。
-	"""
+def test_internal_command_keys_are_registered() -> None:
+	"""内部 key 必须复用现有策略集合；这不是最终 wire 身份覆盖证明。"""
 	from boss_agent_cli.schema.data import SCHEMA_DATA
 
-	registered = set(SCHEMA_DATA["commands"]) | _LEGACY_ENVELOPE_COMMANDS
+	registered = set(SCHEMA_DATA["commands"]) | _LEGACY_INTERNAL_COMMAND_KEYS
 	offenders = [
 		f"{path}:{line} -> {value!r}"
-		for path, line, value in _envelope_command_literals()
+		for path, line, value in _internal_command_key_literals()
 		if value not in registered
 	]
 	assert offenders == [], (
-		"信封 command 出现未登记取值；请复用一级命令名，或先在 Issue #809 决定词汇表并更新本表：\n"
+		"内部 command key 出现未登记取值；请复用现有策略键并复核安全语义：\n"
 		+ "\n".join(offenders)
 	)
 
 
-def test_legacy_envelope_command_allowlist_has_no_overlap_or_stale_entries() -> None:
-	"""遗留清单不能与一级命令重名，也不能留下没人再产出的死条目。"""
+def test_legacy_internal_command_keys_have_no_overlap_or_stale_entries() -> None:
+	"""内部 key 遗留集合不与一级命令重名，也不保留未再使用的条目。"""
 	from boss_agent_cli.schema.data import SCHEMA_DATA
 
-	values = {value for _, _, value in _envelope_command_literals()}
-	assert _LEGACY_ENVELOPE_COMMANDS.isdisjoint(SCHEMA_DATA["commands"])
-	assert _LEGACY_ENVELOPE_COMMANDS <= values, sorted(_LEGACY_ENVELOPE_COMMANDS - values)
+	values = {value for _, _, value in _internal_command_key_literals()}
+	assert _LEGACY_INTERNAL_COMMAND_KEYS.isdisjoint(SCHEMA_DATA["commands"])
+	assert _LEGACY_INTERNAL_COMMAND_KEYS <= values, sorted(_LEGACY_INTERNAL_COMMAND_KEYS - values)

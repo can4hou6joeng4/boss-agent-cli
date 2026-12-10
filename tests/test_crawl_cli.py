@@ -1890,7 +1890,7 @@ def test_run_without_crawl_dependencies_fails_before_creating_a_run(tmp_path, mo
 	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
 	assert result.exit_code == 1, result.output
 	payload = _envelope(result)
-	_assert_runtime_missing(payload, tmp_path, "crawl")
+	_assert_runtime_missing(payload, tmp_path, "crawl.run")
 	assert missing in payload["error"]["message"]
 	assert _run_count(tmp_path) == 0
 
@@ -1900,7 +1900,7 @@ def test_run_reports_missing_crawl_dependencies_before_asking_for_login(tmp_path
 	_block_crawl_runtime(monkeypatch)
 	result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "crawl", "run", "AI", "--city", "杭州"])
 	assert result.exit_code == 1, result.output
-	_assert_runtime_missing(_envelope(result), tmp_path, "crawl")
+	_assert_runtime_missing(_envelope(result), tmp_path, "crawl.run")
 
 
 def test_run_reports_a_blank_query_before_the_dependency_check(tmp_path, monkeypatch):
@@ -1959,7 +1959,7 @@ def test_foreground_resume_without_crawl_dependencies_reports_unavailable(tmp_pa
 	_block_crawl_runtime(monkeypatch)
 	result = _invoke(CliRunner(), tmp_path, "crawl", "resume", "run-1")
 	assert result.exit_code == 1, result.output
-	_assert_runtime_missing(_envelope(result), tmp_path, "crawl")
+	_assert_runtime_missing(_envelope(result), tmp_path, "crawl.resume")
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
 		run = cache.get_crawl_run("run-1")
 	assert (run["status"], run["error"]) == ("stopped", "")
@@ -2015,7 +2015,7 @@ def test_run_whose_browser_reports_missing_dependencies_is_not_offered_a_resume(
 	_enable_research(runner, tmp_path)
 	result = _invoke(runner, tmp_path, "crawl", "run", "AI", "--city", "杭州")
 	assert result.exit_code == 1, result.output
-	_assert_runtime_missing(_envelope(result), tmp_path, "crawl")
+	_assert_runtime_missing(_envelope(result), tmp_path, "crawl.run")
 	# 任务此时已经创建：断点保留为 stopped 并带原因，装好依赖后按原 run_id 恢复。
 	[run_id] = _all_run_ids(tmp_path)
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:

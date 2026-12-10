@@ -25,7 +25,7 @@
 每条命令向 **stdout** 只输出一个 JSON 对象，恰好七个键：
 
 ```json
-{"ok": true, "schema_version": "1.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}
+{"ok": true, "schema_version": "2.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}
 ```
 
 - `exit 0` ⇔ `ok=true`，`exit 1` ⇔ `ok=false`；`--exit-codes sysexits` 可按错误类别返回语义化退出码。

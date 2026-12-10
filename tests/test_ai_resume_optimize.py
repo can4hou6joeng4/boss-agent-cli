@@ -77,7 +77,7 @@ def test_ai_resume_optimize_with_jd_text_returns_suggestions(tmp_path):
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert parsed["command"] == "ai-resume-optimize"
+	assert parsed["command"] == "ai.resume-optimize"
 	assert parsed["data"]["match_score"] == 78
 	assert len(parsed["data"]["key_suggestions"]) == 1
 	assert parsed["data"]["key_suggestions"][0]["section"] == "工作经历"

@@ -6,16 +6,13 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  preflight:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      # PyPI 可信发布（PEP 740 attestations）需要 OIDC。项目尚未在 PyPI 注册
-      # trusted publisher 时，uv 的 automatic 模式会回退到下面的 token。
-      id-token: write
+    outputs:
+      artifact_id: ${{ steps.handoff.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,8 +22,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # 发布构建不恢复缓存：master 上的 CI 会写入 uv 缓存，被改写的缓存会被带进
-          # 持有 PyPI 令牌的构建环境。发版频率低，多花的安装时间可以接受。
+          version: '0.13.12'
           enable-cache: false
 
       - name: Set up Python
@@ -40,15 +36,47 @@ jobs:
       - name: Run tests
         run: uv run pytest tests/ -v --tb=short
 
-      - name: Build package
-        run: uv build
+      - name: Build from tracked release inputs
+        run: bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"
 
       - name: Verify release artifacts
-        # `uv build` 不校验 tag 与 pyproject 版本是否一致，也不检查产物里是否混入
-        # 本地文件；这些校验在 scripts/verify_release.py 里，发布前必须先跑。
-        # 标签名取 runner 提供的环境变量 GITHUB_REF_NAME，不在脚本里展开 ${{ }}：
-        # 表达式在 shell 解析之前就被替换成原文，标签名里的引号会变成命令。
-        run: uv run python scripts/verify_release.py --artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --json
+        run: |
+          uv run python scripts/verify_release.py --artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --json
+          python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist
+
+      - id: handoff
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-dist
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: preflight
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 发布任务不推送提交，令牌不必留在 .git/config 里。
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.12'
+          enable-cache: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.preflight.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+
+      - name: Recheck received files against independent receipt
+        run: python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
@@ -65,12 +93,12 @@ jobs:
         if: ${{ !contains(github.ref, 'rc') && !contains(github.ref, 'beta') }}
         # automatic：GitHub Actions 内优先走 OIDC 可信发布并上传 attestations；
         # PyPI 项目未配置 trusted publisher 时自动回退到 token，发布不会因此中断。
-        run: uv publish --trusted-publishing automatic
+        run: uv publish --trusted-publishing automatic dist/*.whl dist/*.tar.gz
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
 
   container:
-    needs: release
+    needs: [preflight, release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,6 +107,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.preflight.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+
+      - name: Recheck received files against independent receipt
+        run: python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist
 
       - name: Build and push GHCR image
         # 镜像供 MCP Registry 的 OCI 包条目使用；Dockerfile 里的
@@ -90,7 +127,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build \
+          docker build --build-context signed_dist=./dist --build-arg PROJECT_STAGE=accepted \
             --label "org.opencontainers.image.version=$version" \
             -t "$image:$version" \
             -t "$image:latest" \
@@ -99,7 +136,7 @@ jobs:
           docker push "$image:latest"
 
   registry:
-    needs: [release, container]
+    needs: [preflight, release, container]
     runs-on: ubuntu-latest
     # 官方 Registry 只是发现渠道：Registry 故障，或首次发布时 GHCR 包可见性
     # 还未设为 public，都不应把已完成的 PyPI / GitHub Release 标成失败。
@@ -111,6 +148,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.preflight.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+
+      - name: Recheck received files against independent receipt
+        run: python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist
 
       - name: Install mcp-publisher
         env:

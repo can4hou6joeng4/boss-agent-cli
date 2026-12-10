@@ -70,7 +70,7 @@ Agent-readable stdout should be one JSON envelope:
 ```json
 {
 	"ok": true,
-	"schema_version": "1.0",
+	"schema_version": "2.0",
 	"command": "schema",
 	"data": {},
 	"pagination": null,
@@ -84,7 +84,7 @@ Failure output:
 ```json
 {
 	"ok": false,
-	"schema_version": "1.0",
+	"schema_version": "2.0",
 	"command": "status",
 	"data": null,
 	"pagination": null,
