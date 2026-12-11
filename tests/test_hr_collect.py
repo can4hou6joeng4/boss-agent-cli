@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from click.testing import CliRunner
 
@@ -140,6 +141,7 @@ def _assert_unconfirmed(payload: dict[str, Any]) -> None:
 	assert error["code"] == "ACTION_UNCONFIRMED"
 	assert error["recoverable"] is False
 	assert error["details"]["replay_safe"] is False
+	assert error["details"]["outcome_unknown"] is True
 	assert "收藏星标" in error["recovery_action"]
 	text = json.dumps(payload, ensure_ascii=False)
 	assert "chatmsg" not in text
@@ -164,7 +166,8 @@ def test_embedded_5xx_is_unconfirmed_and_not_retryable(tmp_path: Path, response:
 	assert "security-1" not in result.output
 
 
-def test_http_503_points_at_the_official_star_not_chat_history(tmp_path: Path) -> None:
+def test_response_code_503_points_at_the_official_star_not_chat_history(tmp_path: Path) -> None:
+	"""响应体里的业务码 503 与下面的 HTTP 状态 503 不是同一条分类路径。"""
 	platform = _failing_platform({"code": 503, "message": "服务不可用"})
 	result = _collect(tmp_path, platform)
 
@@ -175,3 +178,37 @@ def test_http_503_points_at_the_official_star_not_chat_history(tmp_path: Path) -
 	assert actions
 	assert all("星标" in action for action in actions)
 	assert "next_actions" not in payload["hints"]
+
+
+def test_http_503_uses_status_error_path_and_marks_outcome_unknown(tmp_path: Path) -> None:
+	"""真实 HTTP 503 走 raise_for_status，而不是把响应字典里的 code 当业务码。"""
+	from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+
+	seen: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(request)
+		return httpx.Response(503, text="unavailable")
+
+	auth = MagicMock()
+	auth.get_token.return_value = {"cookies": {}, "stoken": "s", "user_agent": "UA"}
+	auth.data_dir = None
+	client = BossRecruiterClient(auth, delay=(0, 0))
+	client._throttle.wait = lambda: None  # type: ignore[method-assign]
+	client._throttle.mark = lambda: None  # type: ignore[method-assign]
+	http_client = httpx.Client(
+		transport=httpx.MockTransport(handler),
+		base_url="https://www.zhipin.com",
+	)
+	client._get_client = lambda: http_client  # type: ignore[method-assign]
+	try:
+		result = _collect(tmp_path, BossRecruiterPlatform(client))
+	finally:
+		http_client.close()
+
+	assert result.exit_code == 1, result.output
+	assert len(seen) == 1
+	assert seen[0].method == "POST"
+	assert seen[0].url.path == "/wapi/zprelation/userMark/add"
+	_assert_unconfirmed(json.loads(result.output))
+	assert "security-1" not in result.output
