@@ -370,7 +370,19 @@ def unconfirmed_write_contract_for_ctx(
 	``hr chatmsg <friend_id>``。共享错误出口在回填或改写登记表文案时都走这里，
 	避免未来新增的写命令漏掉角色覆盖（Issue #2921）。``command`` 存在时按命令族
 	判断，避免求职者命令在 ``--role recruiter`` 下被引向招聘者核对入口。
+
+	收藏没有会话，聊天记录也不能证明星标是否已写入。结果未知时只指引到官方
+	页面核对该候选人的收藏星标，不给出可自动执行的下一步。
 	"""
+	if command == "recruiter-collect":
+		return (
+			"收藏可能已生效：到官方页面核对该候选人的收藏星标，不要直接重试",
+			{
+				"operator_actions": [
+					"到官方推荐牛人详情页核对该候选人右上角收藏星标；聊天记录不能证明收藏状态，不要直接重试",
+				],
+			},
+		)
 	command_name = "hr chatmsg <friend_id>" if _recruiter_side_command(ctx, command) else "chat"
 	check_command = boss_command_for_ctx(ctx, command_name, include_data_dir=True)
 	return (

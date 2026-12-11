@@ -249,7 +249,7 @@ For `favorites sync`, `data.pages_scanned` counts requested pages, and `data.tru
 
 ## Recruiter mode
 
-Recruiter-side native candidate favorites are not yet supported: adding a candidate, removing a candidate, and querying the separate favorites list. `boss favorites list/sync` handles candidate-side job favorites; the contact label named “收藏” and the local job shortlist do not replace native candidate favorites.
+Recruiter-side native candidate favorites support adding a candidate only. Removing a candidate and querying the separate favorites list are not yet supported. `boss favorites list/sync` handles candidate-side job favorites; the contact label named “收藏” and the local job shortlist do not replace native candidate favorites.
 
 `boss hr whoami` reads `getUserInfo`. `identity` 1 means the current login is on the recruiter side and `ready` is true. `profile_recruit` echoes the account `recruit` flag and is not the decision. A dual-identity account sitting on the candidate side returns `ready: false`; switch to recruiting on the official site and check again. This command does not switch identity.
 

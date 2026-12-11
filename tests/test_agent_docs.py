@@ -571,9 +571,11 @@ _CAPABILITY_COUNT_PATTERNS: tuple[tuple[str, str], ...] = (
 	(r"MCP\s+server\s+with\s+(\d+)\s+tools", "tools"),
 )
 
-# CHANGELOG 按定义记录历史事实（如「工具计数 31 → 32」），不该跟随当前值变化。
+# CHANGELOG 与已发布的发行说明按定义记录历史事实（如「工具计数 31 → 32」），
+# 不该跟随当前值变化。
 _CAPABILITY_COUNT_EXEMPT_DOCS = frozenset({
 	"CHANGELOG.md",
+	"docs/releases/4.0.0.md",
 	"docs/marketing/awesome-submissions.md",
 	"docs/marketing/en-launch-story.md",
 	"docs/marketing/zh-launch-story.md",

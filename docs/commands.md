@@ -247,7 +247,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 
 ## 招聘者模式
 
-招聘者侧原生「收藏牛人」的加入收藏、取消收藏及独立收藏列表查询尚未支持。`boss favorites list/sync` 面向求职者职位收藏；联系人「收藏」标签和本地职位池 `shortlist` 均不能替代原生牛人收藏。
+招聘者侧原生「收藏牛人」仅支持加入收藏；取消收藏和独立收藏列表查询尚未支持。`boss favorites list/sync` 面向求职者职位收藏；联系人「收藏」标签和本地职位池 `shortlist` 均不能替代原生牛人收藏。
 
 `boss hr whoami` 只读 `getUserInfo`。`identity` 为 1 表示当前登录态在招聘者侧，`ready` 为 true。`profile_recruit` 对应账号资料里的 `recruit`，只回显，不参与判断。双身份账号停在求职者侧时 `ready` 为 false，需要在官方页面切换到「我要招聘」后再查；命令本身不切换身份。
 

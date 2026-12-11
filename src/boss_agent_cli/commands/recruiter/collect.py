@@ -103,6 +103,8 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				platform,
 				result,
 				fallback_message="收藏候选人失败",
+				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
+				write_response=True,
 			)
 			return
 		handle_output(

@@ -1,15 +1,22 @@
-"""招聘者收藏推荐牛人：只覆盖已核实的加入收藏协议。"""
+"""招聘者收藏推荐牛人：只覆盖已核实的加入收藏协议。
+
+写响应内嵌 5xx 与 HTTP 503 都按结果未知处理：不可重试，也不把聊天记录当成
+收藏是否生效的证据。
+"""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.api.recruiter_endpoints import BOSS_USER_MARK_ADD_URL
 from boss_agent_cli.main import cli
+from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
 
 
 def _invoke(data_dir: Path, *args: str):
@@ -102,3 +109,69 @@ def test_collect_client_uses_mark_add_without_retry() -> None:
 		"retry": False,
 	}
 	assert BOSS_USER_MARK_ADD_URL.endswith("/wapi/zprelation/userMark/add")
+
+
+def _failing_platform(response: dict[str, Any]) -> MagicMock:
+	platform = MagicMock()
+	real = BossRecruiterPlatform(MagicMock())
+	platform.is_success.side_effect = real.is_success
+	platform.parse_error.side_effect = real.parse_error
+	platform.collect_geek.return_value = response
+	return platform
+
+
+def _collect(tmp_path: Path, platform: MagicMock):
+	with (
+		patch("boss_agent_cli.commands.recruiter.collect.AuthManager"),
+		patch("boss_agent_cli.commands.recruiter.collect.get_recruiter_platform_instance") as factory,
+	):
+		factory.return_value.__enter__.return_value = platform
+		return CliRunner().invoke(
+			cli,
+			[
+				"--data-dir", str(tmp_path), "--json",
+				"hr", "collect", "--geek-id", "geek-1", "--security-id", "security-1", "--yes",
+			],
+		)
+
+
+def _assert_unconfirmed(payload: dict[str, Any]) -> None:
+	error = payload["error"]
+	assert error["code"] == "ACTION_UNCONFIRMED"
+	assert error["recoverable"] is False
+	assert error["details"]["replay_safe"] is False
+	assert "收藏星标" in error["recovery_action"]
+	text = json.dumps(payload, ensure_ascii=False)
+	assert "chatmsg" not in text
+	assert "重试" not in error["recovery_action"].replace("不要直接重试", "")
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 500, "message": "服务暂时不可用"},
+		{"code": "500", "message": "服务暂时不可用"},
+		{"status": 502, "message": "网关错误"},
+	],
+)
+def test_embedded_5xx_is_unconfirmed_and_not_retryable(tmp_path: Path, response: dict[str, Any]) -> None:
+	platform = _failing_platform(dict(response))
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	_assert_unconfirmed(json.loads(result.output))
+	assert platform.collect_geek.call_count == 1
+	assert "security-1" not in result.output
+
+
+def test_http_503_points_at_the_official_star_not_chat_history(tmp_path: Path) -> None:
+	platform = _failing_platform({"code": 503, "message": "服务不可用"})
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.output)
+	_assert_unconfirmed(payload)
+	actions = payload["hints"]["operator_actions"]
+	assert actions
+	assert all("星标" in action for action in actions)
+	assert "next_actions" not in payload["hints"]

@@ -95,7 +95,7 @@ Compatibility modes `assisted` and `research` can both call every implemented ca
 
 ## Recruiter workflow
 
-Recruiter-side native candidate favorites are not yet supported, including adding, removing, and querying a separate list. Candidate-side job favorites (`favorites`), the local job shortlist, and the contact label named “收藏” do not replace this capability.
+Recruiter-side native candidate favorites support adding only. Removing a candidate and querying the separate list are not yet supported. Candidate-side job favorites (`favorites`), the local job shortlist, and the contact label named “收藏” do not replace this capability.
 
 | Capability | CLI command | Login required | Transport |
 |---|---|---|---|
