@@ -122,7 +122,7 @@ def test_capability_matrix_exists_and_covers_core_capabilities():
 	assert "`boss config`" in content
 	assert "`boss clean`" in content
 	assert "39 个顶层命令" in content
-	assert "15 个一级招聘者子命令" in content
+	assert "16 个一级招聘者子命令" in content
 	assert "`zhipin`" in content
 	assert "zhilian" not in content
 	assert "智联" not in content
@@ -433,7 +433,7 @@ def test_english_agent_docs_exist_and_are_linked_from_english_entrypoints():
 	assert "`boss schema`" in matrix
 	assert "`boss hr candidates`" in matrix
 	assert "39 top-level commands" in matrix
-	assert "15 first-level recruiter subcommands" in matrix
+	assert "16 first-level recruiter subcommands" in matrix
 
 	mcp_readme = _read("mcp-server/README.en.md")
 	assert "[Agent Quickstart](../docs/agent-quickstart.en.md)" in mcp_readme
@@ -571,9 +571,11 @@ _CAPABILITY_COUNT_PATTERNS: tuple[tuple[str, str], ...] = (
 	(r"MCP\s+server\s+with\s+(\d+)\s+tools", "tools"),
 )
 
-# CHANGELOG 按定义记录历史事实（如「工具计数 31 → 32」），不该跟随当前值变化。
+# CHANGELOG 与已发布的发行说明按定义记录历史事实（如「工具计数 31 → 32」），
+# 不该跟随当前值变化。
 _CAPABILITY_COUNT_EXEMPT_DOCS = frozenset({
 	"CHANGELOG.md",
+	"docs/releases/4.0.0.md",
 	"docs/marketing/awesome-submissions.md",
 	"docs/marketing/en-launch-story.md",
 	"docs/marketing/zh-launch-story.md",

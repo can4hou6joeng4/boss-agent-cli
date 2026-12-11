@@ -247,7 +247,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 
 ## 招聘者模式
 
-招聘者侧原生「收藏牛人」的加入收藏、取消收藏及独立收藏列表查询尚未支持。`boss favorites list/sync` 面向求职者职位收藏；联系人「收藏」标签和本地职位池 `shortlist` 均不能替代原生牛人收藏。
+招聘者侧原生「收藏牛人」仅支持加入收藏；取消收藏和独立收藏列表查询尚未支持。`boss favorites list/sync` 面向求职者职位收藏；联系人「收藏」标签和本地职位池 `shortlist` 均不能替代原生牛人收藏。
 
 `boss hr whoami` 只读 `getUserInfo`。`identity` 为 1 表示当前登录态在招聘者侧，`ready` 为 true。`profile_recruit` 对应账号资料里的 `recruit`，只回显，不参与判断。双身份账号停在求职者侧时 `ready` 为 false，需要在官方页面切换到「我要招聘」后再查；命令本身不切换身份。
 
@@ -268,11 +268,19 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 | `boss hr download-resume <friend_id> --message-id <mid> --output <文件路径>` | 检查权限后下载已收到的指定附件，不覆盖旧文件 |
 | `boss hr recommendations --job-id <encJobId>` | 读取推荐牛人完整卡片和首次开聊参数 |
 | `boss hr greet ... --message <话术> --yes` | 建立候选人会话并单次发送首次招呼，不修改已读状态 |
+| `boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --yes` | 收藏推荐牛人详情上的候选人；一次只加入一人。取消收藏和收藏列表还没有核实协议，本命令不做 |
 | `boss hr location <friend_id> --yes` | 向已有会话发送该职位的工作地点卡片；同一会话不重复发送。发送响应内嵌 5xx（`{"code": 500}` / `{"status": 502}` 或数字串形态）不是明确业务失败：保留本地预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，指向 `hr chatmsg <friend_id>` 核对，不能跟随「重试」重发（Issue #3450）；只有真正的业务失败码才释放预约 |
 
 `boss --role recruiter agent history` 从本地 `automation/action-log.jsonl` 按追加顺序倒序返回有限的历史事件，不登录、不请求平台、不改写日志。`--limit` 默认为 50（允许 1–500），`--status` 可按 `AUTO_EXECUTED`、`DRY_RUN`、`STOPPED_BY_SAFETY` 等事件状态筛选。信封 `pagination` 返回 `returned`、`order=desc`、筛选状态和 `has_more`；`has_more` 仅表示读到了额外的匹配事件。`skipped_oversized_lines` 是本次扫描中因单行超过 1 MiB 而跳过的行数，不统计未扫描的行，也无法判断超限行是否匹配筛选条件。该值大于 0 时同时给出人工提示，即使 `has_more=false`，历史也可能不完整。MCP 工具 `boss_agent_history` 使用相同的参数和结果契约。
 
-招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr` 组自身会设置 recruiter 角色，照抄提示无需再补 `--role`，也不会读取默认目录中另一套账号状态；当前平台不支持招聘者模式时，恢复命令固定 `--platform zhipin` 并保留原目录。
+招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr collect` 只实现已核实的加入收藏：单次 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（取推荐卡片 `encryptGeekId`）、`securityId`（同一张卡片）。不加参数时返回 `CONFIRMATION_REQUIRED`；`--dry-run` 只预览、不登录、不请求平台。停止开关打开时在任何请求之前拒绝。成功信封给出 `collected=true` 和 `mark_type=5`，不回显 `securityId`。取消收藏和收藏列表缺少脱敏协议，不在本命令里猜测。
+
+```bash
+boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --dry-run
+boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --yes
+```
+
+`hr` 组自身会设置 recruiter 角色，照抄提示无需再补 `--role`，也不会读取默认目录中另一套账号状态；当前平台不支持招聘者模式时，恢复命令固定 `--platform zhipin` 并保留原目录。
 
 `boss hr resume` 默认返回结构化简历；`data.basic.gender` 仅转换已识别的整数编码，字段缺失、`null` 或未知值保留为空字符串，不推断候选人的性别。加 `--raw` 可读取原始响应。查看路径同时传 `--friend-id` 却漏了 `--exchange` 时仍按查看成功返回，但 `hints` 会说明该参数本次未使用，并给出 `hr resume --friend-id <friend_id> --exchange` 后继命令。 查看与 `--exchange` 都按写语义处理：`boss_view_geek` 端点声明 `effect: unknown` / `replay_safe: false`，平台返回未识别错误（`error.code=UNKNOWN`）时不归一成可重试的 `NETWORK_ERROR`，而是按「先核对、勿自动重试」返回；MCP 的 `boss_hr_resume` 同样不在静态只读白名单，超时 / 取消返回 `outcome_unknown=true` 并提示重复查看会再次消耗查看额度（Issue #3443，与向导按写动作派发同口径）。平台在响应体内回传 5xx（如 `{"code": 500}`）时同样按结果未知返回 `ACTION_UNCONFIRMED`（`recoverable=false`、`details.replay_safe=false`），不再给出「重试」；写前的 `friend_detail` / 沟通列表读取失败则相反，按只读契约保持可重试，并明确「未发送」（Issue #3446）。
 

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 `boss hr collect`：单次收藏推荐牛人详情上的候选人（Issue #3466）。请求契约为已核实的 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（推荐卡片 `encryptGeekId`）、`securityId`。默认不请求：无 `--yes` 返回 `CONFIRMATION_REQUIRED`，`--dry-run` 只预览且不登录。停止开关在任何请求之前拒绝。成功信封给出 `collected` 与 `mark_type`，不回显 `securityId`。写响应内嵌 5xx 与 HTTP 5xx 返回不可重试的 `ACTION_UNCONFIRMED`，并要求到官方页面核对收藏星标，不指向聊天记录。取消收藏和收藏列表缺少脱敏协议，本版不实现。MCP 工具 `boss_hr_collect` 同步暴露，`yes` 默认不传。测试全部离线。
+
 ## [4.0.0]
 
 [4.0.0 发行说明 / Release notes](docs/releases/4.0.0.md)

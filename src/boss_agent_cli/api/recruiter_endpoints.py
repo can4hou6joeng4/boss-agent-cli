@@ -65,6 +65,7 @@ BOSS_INTERVIEW_INVITE_URL = _url("boss_interview_invite")
 BOSS_INTERVIEW_DETAIL_URL = _url("boss_interview_detail")
 
 # ── 候选人操作 ──────────────────────────────────────
+BOSS_USER_MARK_ADD_URL = _url("boss_user_mark_add")
 BOSS_MARK_UNSUITABLE_URL = _url("boss_mark_unsuitable")
 BOSS_ADD_FRIEND_URL = _url("boss_add_friend")
 

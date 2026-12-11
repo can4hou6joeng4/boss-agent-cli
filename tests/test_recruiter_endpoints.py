@@ -9,6 +9,7 @@ from boss_agent_cli.api.recruiter_endpoints import (
 	BOSS_JOB_LIST_URL,
 	BOSS_JOB_OFFLINE_URL,
 	BOSS_SEND_MESSAGE_URL,
+	BOSS_USER_MARK_ADD_URL,
 	CODE_ACCOUNT_RISK,
 	CODE_RATE_LIMITED,
 	CODE_STOKEN_EXPIRED,
@@ -63,6 +64,10 @@ def test_recruiter_spec_keeps_named_endpoint_methods_and_urls():
 	assert spec.endpoints["boss_search_geek"].url == BOSS_SEARCH_GEEK_URL
 	assert spec.endpoints["boss_send_message"].method == "POST"
 	assert spec.endpoints["boss_send_message"].url == BOSS_SEND_MESSAGE_URL
+	assert spec.endpoints["boss_user_mark_add"].method == "POST"
+	assert spec.endpoints["boss_user_mark_add"].effect == "write"
+	assert spec.endpoints["boss_user_mark_add"].replay_safe is False
+	assert spec.endpoints["boss_user_mark_add"].url == BOSS_USER_MARK_ADD_URL
 
 
 def test_recruiter_endpoint_urls_are_unique_and_referers_are_mapped():

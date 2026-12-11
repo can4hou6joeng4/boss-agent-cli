@@ -1300,6 +1300,24 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 			},
 		),
 		ToolDefinition(
+			name="boss_hr_collect",
+			description="招聘者模式：收藏推荐牛人详情上的候选人（网页右上角星标）；需操作者明确批准，只加入一次，不含取消和列表",
+			input_schema={
+				"type": "object",
+				"properties": {
+					"geek_id": {"type": "string", "description": "推荐卡片 encryptGeekId（即收藏接口 encryptMarkId）"},
+					"security_id": {"type": "string", "description": "推荐卡片 securityId"},
+					"yes": {
+						"type": "boolean",
+						"default": False,
+						"description": "人工确认位；只有操作者明确批准收藏该候选人后才置 true，不得自行推断",
+					},
+					"dry_run": {"type": "boolean", "default": False, "description": "只预览，不请求平台"},
+				},
+				"required": ["geek_id", "security_id"],
+			},
+		),
+		ToolDefinition(
 			name="boss_hr_location",
 			description="招聘者模式：向已有会话发送工作地点卡片；需操作者明确批准，同一会话不重复发送",
 			input_schema={

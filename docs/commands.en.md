@@ -13,7 +13,7 @@ boss schema --format mcp-tools         # export Model Context Protocol Tools def
 boss <cmd> --help                      # options for a single command
 ```
 
-`boss schema` currently exposes 39 top-level commands, plus 15 first-level recruiter
+`boss schema` currently exposes 39 top-level commands, plus 16 first-level recruiter
 subcommands under `hr`, grouped below by workflow stage.
 
 Compatibility setting: `boss config set operating_mode assisted|research`. Both modes can call every implemented capability; schema still reports risk/data classifications, and missing platform implementations return `NOT_SUPPORTED`.
@@ -249,7 +249,7 @@ For `favorites sync`, `data.pages_scanned` counts requested pages, and `data.tru
 
 ## Recruiter mode
 
-Recruiter-side native candidate favorites are not yet supported: adding a candidate, removing a candidate, and querying the separate favorites list. `boss favorites list/sync` handles candidate-side job favorites; the contact label named “收藏” and the local job shortlist do not replace native candidate favorites.
+Recruiter-side native candidate favorites support adding a candidate only. Removing a candidate and querying the separate favorites list are not yet supported. `boss favorites list/sync` handles candidate-side job favorites; the contact label named “收藏” and the local job shortlist do not replace native candidate favorites.
 
 `boss hr whoami` reads `getUserInfo`. `identity` 1 means the current login is on the recruiter side and `ready` is true. `profile_recruit` echoes the account `recruit` flag and is not the decision. A dual-identity account sitting on the candidate side returns `ready: false`; switch to recruiting on the official site and check again. This command does not switch identity.
 
@@ -262,11 +262,19 @@ Recruiter-side native candidate favorites are not yet supported: adding a candid
 | `boss hr accept-resume <friend_id> --message-id <mid> --yes` | Accept a specific incoming attached-resume request |
 | `boss hr download-resume <friend_id> --message-id <mid> --output <path>` | Check access and download an already received attachment without overwriting files |
 | `boss hr greet ... --message <text> --yes` | Create a conversation and send first contact once, without changing read status |
+| `boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --yes` | Add one recommended candidate to the recruiter collection. Removal and listing are not implemented |
 | `boss hr location <friend_id> --yes` | Send the job's work-location card into an existing chat; the same conversation is not sent twice. An embedded 5xx in the send response (`{"code": 500}` / `{"status": 502}`, numeric-string forms included) is not an explicit business failure: the local claim is kept and the command returns the non-retryable `LOCATION_RESULT_UNKNOWN` pointing at `hr chatmsg <friend_id>` instead of inviting a resend (Issue #3450); only genuine business failure codes release the claim. |
 
 `boss --role recruiter agent history` returns a bounded list of events from the local `automation/action-log.jsonl` in reverse append order. It does not log in, call the platform, or rewrite the log. `--limit` defaults to 50 (1–500), and `--status` filters values such as `AUTO_EXECUTED`, `DRY_RUN`, and `STOPPED_BY_SAFETY`. The envelope's `pagination` reports `returned`, `order=desc`, the selected status, and `has_more`, which only means that an extra matching event was read. `skipped_oversized_lines` counts lines skipped during this scan because they exceeded 1 MiB. It excludes unscanned lines and does not indicate whether a skipped line matched the filter. A nonzero count also adds an operator warning: the history may be incomplete even if `has_more=false`. MCP's `boss_agent_history` uses the same arguments and result contract.
 
-Recruiter follow-up and recovery hints carry the original `--data-dir`: `hints.next_actions`, TTY `next_steps`, failure and empty-result `recovery_action`, and the lookup commands embedded in `operator_actions` for `hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` all point back to the same login state and local caches. The `hr` group already sets the recruiter role, so replaying a hint needs no extra `--role` and will not read another account's state from the default directory. When the current platform does not support recruiter mode, the recovery command pins `--platform zhipin` while keeping the original directory.
+Recruiter follow-up and recovery hints carry the original `--data-dir`: `hints.next_actions`, TTY `next_steps`, failure and empty-result `recovery_action`, and the lookup commands embedded in `operator_actions` for `hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` all point back to the same login state and local caches. `hr collect` implements only the verified add-to-collection request: one `POST /wapi/zprelation/userMark/add` with form fields `markType=5`, `encryptMarkId` (the recommendation card `encryptGeekId`), and `securityId` from the same card. With no flag it returns `CONFIRMATION_REQUIRED`; `--dry-run` previews only and does not log in or call the platform. An open stop latch refuses the command before any request. Success sets `collected` to `true` and `mark_type` to `5`, and does not echo `securityId`. Removal and listing have no verified protocol and are not guessed here.
+
+```bash
+boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --dry-run
+boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --yes
+```
+
+The `hr` group already sets the recruiter role, so replaying a hint needs no extra `--role` and will not read another account's state from the default directory. When the current platform does not support recruiter mode, the recovery command pins `--platform zhipin` while keeping the original directory.
 
 `boss hr resume` returns a structured resume by default. `data.basic.gender` converts recognized integer codes only; missing, `null`, or unknown values remain an empty string without inferring the candidate's gender. Use `--raw` to read the original response. When `--friend-id` is passed to the view path without `--exchange`, the command still succeeds at viewing, but `hints` states that the option was not used and offers `hr resume --friend-id <friend_id> --exchange` as a next action. Both the view path and `--exchange` follow write semantics: the `boss_view_geek` endpoint declares `effect: unknown` / `replay_safe: false`, so an unrecognized platform error (`error.code=UNKNOWN`) is not normalized into a retryable `NETWORK_ERROR` but returned as check-first / do-not-retry; the MCP tool `boss_hr_resume` is likewise not in the static read-only allowlist, and a timeout / cancellation returns `outcome_unknown=true` noting that a repeated view consumes view quota again (Issue #3443, matching the wizard dispatching it as a write). A 5xx embedded in the response body (for example `{"code": 500}`) is likewise returned as an unconfirmed result, `ACTION_UNCONFIRMED` with `recoverable=false` and `details.replay_safe=false` instead of a retryable `NETWORK_ERROR`; a failed pre-write `friend_detail` / conversation-list read, by contrast, stays retryable under read-only semantics and states that nothing was sent (Issue #3446).
 

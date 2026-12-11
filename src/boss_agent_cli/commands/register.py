@@ -46,6 +46,7 @@ from boss_agent_cli.commands.recruiter import accept_resume as recruiter_accept_
 from boss_agent_cli.commands.recruiter import download_resume as recruiter_download_resume
 from boss_agent_cli.commands.recruiter import candidates as recruiter_candidates
 from boss_agent_cli.commands.recruiter import chat as recruiter_chat
+from boss_agent_cli.commands.recruiter import collect as recruiter_collect
 from boss_agent_cli.commands.recruiter import jobs as recruiter_jobs
 from boss_agent_cli.commands.recruiter import location as recruiter_location
 from boss_agent_cli.commands.recruiter import reply as recruiter_reply
@@ -145,4 +146,5 @@ def register_recruiter_commands(cli: click.Group) -> None:
 	hr_group.add_command(recruiter_download_resume.download_resume_cmd, "download-resume")
 	hr_group.add_command(recruiter_recommendations.recommendations_cmd, "recommendations")
 	hr_group.add_command(recruiter_recommendations.greet_cmd, "greet")
+	hr_group.add_command(recruiter_collect.collect_cmd, "collect")
 	hr_group.add_command(recruiter_location.location_cmd, "location")

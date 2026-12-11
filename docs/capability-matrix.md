@@ -95,7 +95,7 @@
 
 ## 招聘者工作流
 
-原生「收藏牛人」的加入收藏、取消收藏及独立列表查询尚未支持。求职者职位收藏 `favorites`、本地职位池 `shortlist` 和联系人「收藏」标签均不是该能力的替代。
+原生「收藏牛人」仅支持加入收藏；取消收藏和独立列表查询尚未支持。求职者职位收藏 `favorites`、本地职位池 `shortlist` 和联系人「收藏」标签均不是该能力的替代。
 
 | 能力 | CLI 命令 | 需要登录 | 通道 |
 |---|---|---|---|
@@ -115,6 +115,7 @@
 | 职位列表与上下线 | `boss hr jobs list [--page N]` | 是 | httpx；职位管理 `data/list` |
 | 推荐牛人 | `boss hr recommendations --job-id <id>` | 是 | httpx |
 | 首次招呼 | `boss hr greet ... --yes` | 是 | 单次 httpx POST；不修改已读状态 |
+| 收藏推荐牛人 | `boss hr collect --geek-id <id> --security-id <id> --yes` | 是 | 单次 httpx POST；只加入收藏，不含取消和列表 |
 | 工作地点卡片 | `boss hr location <friend_id> --yes` | 是 | 单次 httpx POST；会话级 securityId 来自 friend_detail；需明确批准且不重复发送 |
 
 说明：
@@ -123,4 +124,4 @@
 - 若以 CLI 直连为主，优先通过 `boss schema` 进行能力发现与参数校验；当前 schema 会同时暴露 `supported_platforms` 与 `supported_recruiter_platforms`。
 - 当前平台状态：`boss platforms` 返回本地平台注册与能力状态，也可通过 `boss platforms --platform zhipin` 查看单个平台；`zhipin` 是当前唯一注册平台，已覆盖求职者与招聘者（`zhipin-recruiter`）实现。
 - `crawl` 使用独立 Chrome profile、跨进程速率预算、SQLite 断点和 `crawl stop` kill switch。细粒度 MCP crawl tools 提供已有 run 的 `crawl_status/results/shortlist` 本地操作，`boss_wizard` 可启动、恢复和停止共享 workflow。默认 Hook 为 `none`；本地 Hook 目录必须提供 `SHA256SUMS`。风险码、安全页或预算耗尽会停止并返回恢复命令。
-- 以 `boss schema` 为准：当前暴露 39 个顶层命令；其中 `hr` 下还有 15 个一级招聘者子命令，`ai` / `resume` 为命令组入口。
+- 以 `boss schema` 为准：当前暴露 39 个顶层命令；其中 `hr` 下还有 16 个一级招聘者子命令，`ai` / `resume` 为命令组入口。

@@ -1,0 +1,116 @@
+"""招聘者 — 收藏推荐牛人详情上的候选人（网页右上角星标）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import click
+
+from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
+from boss_agent_cli.commands._text_guard import reject_unencodable_params
+from boss_agent_cli.commands.recruiter._hints import blank_option_names, hint_command
+from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
+from boss_agent_cli.compliance import require_compliance_allowed
+from boss_agent_cli.display import (
+	handle_auth_errors,
+	handle_error_output,
+	handle_output,
+	handle_platform_error_output,
+	render_action_result,
+)
+
+_COLLECT_MARK_TYPE = 5
+
+
+@click.command("collect")
+@click.option("--geek-id", required=True, help="recommendations 返回的 encryptGeekId（即收藏接口 encryptMarkId）")
+@click.option("--security-id", required=True, help="recommendations 返回的 securityId")
+@click.option("--yes", is_flag=True, help="操作者已明确批准收藏该候选人")
+@click.option("--dry-run", is_flag=True, help="只预览参数，不请求平台")
+@click.pass_context
+@handle_auth_errors("recruiter-collect")
+def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, dry_run: bool) -> None:
+	"""收藏推荐牛人详情上的候选人，对应网页右上角星标。
+
+	``encryptMarkId`` 取自卡片 ``encryptGeekId``，``markType`` 固定为 5。
+	默认不请求：``--dry-run`` 只预览，``--yes`` 才发出。取消收藏和收藏列表
+	还没有核实过的协议，本命令不做。
+	"""
+	if not require_compliance_allowed(ctx, "recruiter-collect"):
+		return
+	data: dict[str, Any] = {"geek_id": geek_id.strip(), "mark_type": _COLLECT_MARK_TYPE, "collected": False}
+	if blocked_by_recruiter_stop(
+		ctx,
+		"recruiter-collect",
+		action="本次不会收藏候选人",
+		operator_note="停止开关打开时不要收藏候选人",
+		details=data,
+	):
+		return
+	blank = blank_option_names(geek_id=geek_id, security_id=security_id)
+	rec_cmd = hint_command(ctx, "hr recommendations --job-id <id>")
+	if blank:
+		handle_error_output(
+			ctx,
+			"recruiter-collect",
+			code="INVALID_PARAM",
+			message=f"{' / '.join(blank)} 不能为空；先从推荐卡片取 encryptGeekId 和 securityId",
+			recovery_action=f"用 {rec_cmd} 取到卡片 ID 后重试",
+			hints={"next_actions": [rec_cmd]},
+		)
+		return
+	if reject_unencodable_params(ctx, "recruiter-collect", geek_id=geek_id, security_id=security_id):
+		return
+	if dry_run:
+		handle_output(
+			ctx,
+			"recruiter-collect",
+			{**data, "dry_run": True},
+			render=lambda payload: render_action_result(payload, title="hr collect", next_steps=[]),
+			hints={"operator_actions": ["核对候选人后才可加 --yes 收藏；一次只收藏一人，不要批量收藏"]},
+		)
+		return
+	if not yes:
+		handle_error_output(
+			ctx,
+			"recruiter-collect",
+			code="CONFIRMATION_REQUIRED",
+			message="尚未获得操作者对该候选人收藏的明确批准",
+			recoverable=True,
+			recovery_action="确认候选人后重新执行并加 --yes",
+			details=data,
+		)
+		return
+
+	auth = AuthManager(ctx.obj["data_dir"], logger=ctx.obj["logger"], platform=ctx.obj.get("platform", "zhipin"))
+	with get_recruiter_platform_instance(ctx, auth) as platform:
+		try:
+			result = platform.collect_geek(geek_id.strip(), security_id.strip())
+		except NotImplementedError:
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code="NOT_SUPPORTED",
+				message="当前平台不支持收藏候选人",
+				details=data,
+			)
+			return
+		if not platform.is_success(result):
+			handle_platform_error_output(
+				ctx,
+				"recruiter-collect",
+				platform,
+				result,
+				fallback_message="收藏候选人失败",
+				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
+				write_response=True,
+			)
+			return
+		handle_output(
+			ctx,
+			"recruiter-collect",
+			{**data, "collected": True},
+			render=lambda payload: render_action_result(payload, title="hr collect", next_steps=[rec_cmd]),
+			hints={"next_actions": [rec_cmd]},
+		)

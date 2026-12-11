@@ -159,6 +159,7 @@ MCP 同一 dispatcher 形成惰性 `InvocationPlan(route_tokens, render_tail)`�
 | `hr.download-resume` | `boss hr download-resume` / registered leaf | `dynamic helper (not statically resolved); auth: recruiter-download-resume` | boss_hr_download_resume / catalog defaults unchanged |
 | `hr.recommendations` | `boss hr recommendations` / registered leaf | `recruiter-recommendations` | boss_hr_recommendations / catalog defaults unchanged |
 | `hr.greet` | `boss hr greet` / registered leaf | `recruiter-greet` | boss_hr_greet / catalog defaults unchanged |
+| `hr.collect` | `boss hr collect` / registered leaf | `recruiter-collect` | boss_hr_collect / catalog defaults unchanged |
 | `hr.location` | `boss hr location` / registered leaf | `recruiter-location` | boss_hr_location / catalog defaults unchanged |
 
 ## 安全与验证边界

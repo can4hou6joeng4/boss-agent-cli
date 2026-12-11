@@ -119,6 +119,10 @@ class RecruiterPlatform(ABC):
 		"""向已有会话发送工作地点卡片。security_id 必须是本次会话的 friend_detail 值。"""
 		raise NotImplementedError(f"{self.name} does not implement send_job_location")
 
+	def collect_geek(self, geek_id: str, security_id: str) -> dict[str, Any]:
+		"""收藏推荐牛人详情上的候选人。只实现已核实的加入收藏，不含取消和列表。"""
+		raise NotImplementedError(f"{self.name} does not implement collect_geek")
+
 	def friend_labels(self) -> dict[str, Any]:
 		"""获取好友标签。"""
 		raise NotImplementedError(f"{self.name} does not implement friend_labels")

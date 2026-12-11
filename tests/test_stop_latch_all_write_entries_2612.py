@@ -33,6 +33,10 @@ _WRITE_COMMANDS: dict[str, tuple[str, list[str]]] = {
 		"boss_agent_cli.commands.recruiter.location",
 		["hr", "location", str(FRIEND_ID)],
 	),
+	"collect": (
+		"boss_agent_cli.commands.recruiter.collect",
+		["hr", "collect", "--geek-id", "geek-1", "--security-id", "security-1", "--yes"],
+	),
 	"request-resume": (
 		"boss_agent_cli.commands.recruiter.request_resume",
 		["hr", "request-resume", str(FRIEND_ID)],

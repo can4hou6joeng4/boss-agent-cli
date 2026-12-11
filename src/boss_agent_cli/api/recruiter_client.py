@@ -598,7 +598,12 @@ class BossRecruiterClient(_BaseHttpClient):
 
 	def _headers_for(self, url: str) -> dict[str, str]:
 		headers = super()._headers_for(url)
-		if url in (ep.BOSS_RECOMMEND_GEEK_LIST_URL, ep.BOSS_CHAT_START_URL, ep.BOSS_SEND_JOB_LOCATION_URL):
+		if url in (
+			ep.BOSS_RECOMMEND_GEEK_LIST_URL,
+			ep.BOSS_CHAT_START_URL,
+			ep.BOSS_SEND_JOB_LOCATION_URL,
+			ep.BOSS_USER_MARK_ADD_URL,
+		):
 			# 从当前 jar 取值，包含上次响应轮换的 bst；不改变既有端点的请求头。
 			# sendJobLocation 与推荐开聊一样要带页面 zp_token（bst），空值不发。
 			if bst := cookie_value(self._get_client().cookies, "bst"):
@@ -1152,6 +1157,15 @@ class BossRecruiterClient(_BaseHttpClient):
 		"""向已有会话发送工作地点卡片。调用方必须传入本次 friend_detail 的会话级 securityId。"""
 		data = {"jobId": job_id, "toUserId": to_user_id, "securityId": security_id}
 		return self._request("POST", ep.BOSS_SEND_JOB_LOCATION_URL, data=data, retry=False)
+
+	def collect_geek(self, geek_id: str, security_id: str) -> dict[str, Any]:
+		"""收藏推荐牛人详情上的候选人。encryptMarkId 即 encryptGeekId，markType 5 为收藏。"""
+		data = {
+			"markType": "5",
+			"encryptMarkId": geek_id,
+			"securityId": security_id,
+		}
+		return self._request("POST", ep.BOSS_USER_MARK_ADD_URL, data=data, retry=False)
 
 	# ── 候选人搜索与简历 ──────────────────────────────────
 

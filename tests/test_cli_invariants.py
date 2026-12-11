@@ -605,6 +605,7 @@ _LEGACY_INTERNAL_COMMAND_KEYS = frozenset({
 	"recruiter-applications",
 	"recruiter-candidates",
 	"recruiter-chat",
+	"recruiter-collect",
 	"recruiter-chatmsg",
 	"recruiter-download-resume",
 	"recruiter-greet",

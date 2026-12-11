@@ -37,6 +37,7 @@ from boss_agent_cli.commands.recruiter import (
 	applications,
 	candidates,
 	chat as recruiter_chat,
+	collect,
 	download_resume,
 	jobs as recruiter_jobs,
 	location,
@@ -85,6 +86,7 @@ _TOOL_PARAMS: dict[str, tuple[click.Command, dict[str, str]]] = {
 	"boss_hr_applications": (applications.applications_cmd, {"label_id": "label_id", "page": "page"}),
 	"boss_hr_candidates": (candidates.candidates_cmd, {"page": "page"}),
 	"boss_hr_recommendations": (recommendations.recommendations_cmd, {"page": "page"}),
+	"boss_hr_collect": (collect.collect_cmd, {}),
 	"boss_hr_location": (location.location_cmd, {"friend_id": "friend_id"}),
 	"boss_hr_chat": (
 		recruiter_chat.recruiter_chat_cmd,
