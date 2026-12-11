@@ -170,6 +170,9 @@ class BossRecruiterPlatform(RecruiterPlatform):
 	def send_job_location(self, *, job_id: str | int, to_user_id: int, security_id: str) -> dict[str, Any]:
 		return self._client.send_job_location(job_id=job_id, to_user_id=to_user_id, security_id=security_id)
 
+	def collect_geek(self, geek_id: str, security_id: str) -> dict[str, Any]:
+		return self._client.collect_geek(geek_id, security_id)
+
 	def friend_labels(self) -> dict[str, Any]:
 		return self._client.friend_labels()
 

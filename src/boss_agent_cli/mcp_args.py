@@ -1358,6 +1358,23 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 
 		return InvocationPlan(route, render_tail)
 
+	if name == "hr_collect":
+		route = ("hr", "collect")
+
+		def render_tail() -> list[str]:
+			args = [
+				*route,
+				"--geek-id", str(arguments["geek_id"]),
+				"--security-id", str(arguments["security_id"]),
+			]
+			if arguments.get("yes") is True:
+				args.append("--yes")
+			if arguments.get("dry_run") is True:
+				args.append("--dry-run")
+			return args[len(route):]
+
+		return InvocationPlan(route, render_tail)
+
 	if name == "hr_location":
 		route = ('hr', 'location',)
 

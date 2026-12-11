@@ -1657,7 +1657,7 @@ def test_read_only_tool_classification_covers_real_tools_only():
 		"boss_agent_review_approve", "boss_agent_review_reject",
 		"boss_shortlist_add", "boss_shortlist_annotate", "boss_shortlist_remove",
 		"boss_preset_add", "boss_preset_remove", "boss_watch_add", "boss_watch_remove",
-		"boss_hr_greet", "boss_hr_location", "boss_hr_reply", "boss_hr_request_resume",
+		"boss_hr_greet", "boss_hr_collect", "boss_hr_location", "boss_hr_reply", "boss_hr_request_resume",
 		"boss_hr_accept_resume", "boss_hr_exchange",
 		# boss_view_geek 声明 effect: unknown：查看简历同样不能承诺超时后可重放。
 		"boss_hr_resume",

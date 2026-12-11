@@ -1583,6 +1583,17 @@ SCHEMA_DATA = {
 					},
 					"--dry-run": {"type": "bool", "default": False, "description": "只预览，不发送"},
 				},
+				"collect": {
+				"description": "收藏推荐牛人详情上的候选人。encryptMarkId 取自推荐卡片 encryptGeekId，markType 固定为 5。只加入收藏，不含取消和列表。",
+					"--geek-id": {"type": "string", "required": True, "description": "recommendations 返回的 encryptGeekId"},
+					"--security-id": {"type": "string", "required": True, "description": "recommendations 返回的 securityId"},
+					"--yes": {
+						"type": "bool",
+						"default": False,
+						"description": "操作者明确批准收藏该候选人后才可发送",
+					},
+					"--dry-run": {"type": "bool", "default": False, "description": "只预览，不请求平台"},
+				},
 				"location": {
 				"description": "向已有会话发送该职位的工作地点卡片。securityId 与内部 jobId 取自本次 friend_detail，不使用推荐卡片上的 securityId。",
 					"args": [
@@ -1664,6 +1675,7 @@ SCHEMA_DATA = {
 				"download-resume": "检查权限并下载已收到的附件简历，不自动同意请求",
 				"recommendations": "读取推荐牛人完整卡片和首次开聊参数",
 				"greet": "单次建立候选人会话并发送首次招呼（需 --yes），不修改已读状态",
+				"collect": "单次收藏推荐牛人（需 --yes）；只加入，不含取消和列表，停止开关打开时拒绝",
 				"location": "向已有会话发送工作地点卡片（需 --yes）；同一会话不重复发送，停止开关打开时拒绝",
 			},
 		},

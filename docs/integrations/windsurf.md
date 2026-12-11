@@ -35,7 +35,7 @@ In Windsurf Settings → Cascade → MCP Servers, add:
 }
 ```
 
-Once enabled, Cascade will enumerate all 91 implemented MCP tools, including `boss_wizard`, `boss_agent_history`, candidate search/apply/chat workflows, recruiter candidate workflows, local resume tools, and AI helpers.
+Once enabled, Cascade will enumerate all 92 implemented MCP tools, including `boss_wizard`, `boss_agent_history`, candidate search/apply/chat workflows, recruiter candidate workflows, local resume tools, and AI helpers.
 
 ### Option 2: `.windsurfrules` integration
 

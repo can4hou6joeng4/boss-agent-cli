@@ -231,6 +231,15 @@ endpoints:
     referer: "/web/chat/index"
 
   # ── 候选人操作 ──────────────────────────────────────
+  # 推荐牛人详情右上角收藏。Issue #3466 脱敏抓包：表单 markType=5、
+  # encryptMarkId=推荐卡片 encryptGeekId、securityId=同一张卡片的 securityId。
+  # 只登记加入收藏；取消收藏和收藏列表还没有脱敏协议，不在这里猜测。
+  boss_user_mark_add:
+    method: POST
+    effect: write
+    replay_safe: false
+    path: "/wapi/zprelation/userMark/add"
+    referer: "/web/frame/recommend/"
   boss_mark_unsuitable:
     method: POST
     effect: write
