@@ -73,7 +73,7 @@ boss ai config \
 
 ### OpenDesign Go
 
-[OpenDesign Go](https://go.open-design.ai/) 提供 OpenAI 兼容 API（可在[控制台](https://open-design.ai/cloud/dashboard)获取 API Key，接口说明见[文档](https://open-design.ai/help/cloud-api/)）；可用模型以服务端 `/v1/models` 实际返回为准：
+[OpenDesign Go](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb) 提供 OpenAI 兼容 API（可在[控制台](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb)获取 API Key，接口说明见[文档](https://open-design.ai/help/cloud-api/)）；可用模型以服务端 `/v1/models` 实际返回为准：
 
 ```bash
 boss ai config \

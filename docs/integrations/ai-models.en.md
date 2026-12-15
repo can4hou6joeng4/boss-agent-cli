@@ -73,7 +73,7 @@ boss ai config \
 
 ### OpenDesign Go
 
-[OpenDesign Go](https://go.open-design.ai/) exposes an OpenAI-compatible API (create an API key in the [dashboard](https://open-design.ai/cloud/dashboard); see the [API docs](https://open-design.ai/help/cloud-api/)). The authoritative model list is whatever the server returns from `/v1/models`:
+[OpenDesign Go](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb) exposes an OpenAI-compatible API (create an API key in the [dashboard](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb); see the [API docs](https://open-design.ai/help/cloud-api/)). The authoritative model list is whatever the server returns from `/v1/models`:
 
 ```bash
 boss ai config \
