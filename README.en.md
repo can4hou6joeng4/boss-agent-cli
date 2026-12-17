@@ -67,6 +67,26 @@ boss --json platforms
 - **Agent integration:** Start with the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the MCP configuration below.
 - **Verification and contributions:** Run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules (not a live performance benchmark), or read the [contribution guide](CONTRIBUTING.en.md).
 
+## 🔗 Affiliate partnership: OpenDesign Go
+
+<a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_037&amp;ref=a24f0c25ad944a34a92ab8e8c995b9fb">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opendesign-go-logo-dark.png">
+    <img src="docs/assets/opendesign-go-logo-light.png" alt="OpenDesign Go" width="360">
+  </picture>
+</a>
+
+OpenDesign Go offers an OpenAI-compatible API and can be configured as an optional third-party model service in `boss-agent-cli`. See the [OpenDesign Go website](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb) for current models, pricing, and benefits.
+
+This project participates in the OpenDesign Go Affiliate Program. If you sign up through the affiliate links in this section and make a qualifying purchase, the maintainer may earn a commission to support the project's development and maintenance. Use your own API key. See the [AI integration guide](docs/integrations/ai-models.en.md) for full setup and model details.
+
+```bash
+boss ai config \
+  --provider opendesign-go \
+  --model deepseek-v4.1-flash \
+  --api-key <OPENDESIGN_GO_KEY>
+```
+
 ## 🎭 Roles & Platforms
 
 | Platform | Candidate | Recruiter | Status |

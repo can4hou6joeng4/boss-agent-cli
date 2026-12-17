@@ -67,6 +67,26 @@ boss --json platforms
 - **Agent 集成**：从 [Agent Quickstart](docs/agent-quickstart.md) 开始，或直接查看下方 MCP 配置。
 - **验证与贡献**：运行[离线 fixture 评测](evals/README.md)检查预置轨迹与评分规则（不是线上性能基准），或阅读[贡献指南](CONTRIBUTING.md)。
 
+## 🔗 合作推广：OpenDesign Go
+
+<a href="https://go.open-design.ai/?utm_source=affiliate&amp;utm_medium=creator&amp;utm_campaign=affiliate_evergreen&amp;utm_content=aff_037&amp;ref=a24f0c25ad944a34a92ab8e8c995b9fb">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/opendesign-go-logo-dark.png">
+    <img src="docs/assets/opendesign-go-logo-light.png" alt="OpenDesign Go" width="360">
+  </picture>
+</a>
+
+OpenDesign Go 提供 OpenAI 兼容 API，可作为可选的第三方模型服务接入 `boss-agent-cli`。模型、价格与权益以 [OpenDesign Go 官网](https://go.open-design.ai/?utm_source=affiliate&utm_medium=creator&utm_campaign=affiliate_evergreen&utm_content=aff_037&ref=a24f0c25ad944a34a92ab8e8c995b9fb) 实时信息为准。
+
+本项目参与 OpenDesign Go 推广合伙人计划。如果你通过本节专属链接注册并付费，项目维护者可能会获得佣金，用于支持项目的开发与维护。请使用你自己注册获取的 API Key。完整配置和可用模型说明见 [AI 模型接入](docs/integrations/ai-models.md)。
+
+```bash
+boss ai config \
+  --provider opendesign-go \
+  --model deepseek-v4.1-flash \
+  --api-key <OPENDESIGN_GO_KEY>
+```
+
 ## 🎭 角色与平台
 
 | 平台 | 求职者 | 招聘者 | 状态 |
