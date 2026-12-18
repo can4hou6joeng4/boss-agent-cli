@@ -576,6 +576,7 @@ _CAPABILITY_COUNT_PATTERNS: tuple[tuple[str, str], ...] = (
 _CAPABILITY_COUNT_EXEMPT_DOCS = frozenset({
 	"CHANGELOG.md",
 	"docs/releases/4.0.0.md",
+	"docs/releases/4.1.0.md",
 	"docs/marketing/awesome-submissions.md",
 	"docs/marketing/en-launch-story.md",
 	"docs/marketing/zh-launch-story.md",

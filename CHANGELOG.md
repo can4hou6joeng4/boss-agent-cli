@@ -4,9 +4,20 @@
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-19
+
+[4.1.0 发行说明 / Release notes](docs/releases/4.1.0.md)
+
 ### Added
 
 - 新增 `boss hr collect`：单次收藏推荐牛人详情上的候选人（Issue #3466）。请求契约为已核实的 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（推荐卡片 `encryptGeekId`）、`securityId`。默认不请求：无 `--yes` 返回 `CONFIRMATION_REQUIRED`，`--dry-run` 只预览且不登录。停止开关在任何请求之前拒绝。成功信封给出 `collected` 与 `mark_type`，不回显 `securityId`。写响应内嵌 5xx 与 HTTP 5xx 返回不可重试的 `ACTION_UNCONFIRMED`，并要求到官方页面核对收藏星标，不指向聊天记录。取消收藏和收藏列表缺少脱敏协议，本版不实现。MCP 工具 `boss_hr_collect` 同步暴露，`yes` 默认不传。测试全部离线。
+
+### Changed
+
+- 双语 README 与 AI 模型接入文档更新 OpenDesign Go 链接，补充推广合伙人返佣披露，并增加 README 合作推广入口（PR #3530）。
+- 更新锁定的 `cryptography` 51.0.1、`filelock` 4.5.0、`ruff` 0.17.7、`virtualenv` 21.17.3、`types-PyYAML` 6.0.12.20261206 与 `zstandard` 0.26.0（PR #3528 / #3529）。
+- 发版工作流的工件上传与下载组件更新到 `actions/upload-artifact` v7.0.2 和 `actions/download-artifact` v8.0.2（PR #3527）。
+- 刷新贡献者与 Star History 展示快照；中英文 README 的招聘者命令列表补入 `collect`。
 
 ## [4.0.0]
 
