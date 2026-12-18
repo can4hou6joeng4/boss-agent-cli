@@ -23,7 +23,7 @@ boss status
 ```
 
 Success criteria:
-- `boss doctor` returns `ok=true`
+- `boss doctor` returning `ok=true` only means the diagnostic command ran successfully; completion also requires `data.summary == "healthy"` (handle `degraded` / `broken` via their `recovery_action` and rerun)
 - `boss status` returns layered local login health; use `boss status --live` only when you need an online read-only probe
 
 If you plan to wire the CLI into an agent host instead of running commands manually in a terminal, start with [Agent Host Examples](agent-hosts.en.md).

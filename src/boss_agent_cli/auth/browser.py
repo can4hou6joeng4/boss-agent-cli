@@ -5,7 +5,7 @@ import os
 import sys
 import time
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 from patchright.sync_api import (
 	BrowserContext,
@@ -17,7 +17,12 @@ from patchright.sync_api import (
 )
 
 from boss_agent_cli.api.browser_source import CHANNEL_CDP, BrowserSourcePolicy, BrowserSourceUnavailable
-from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
+from boss_agent_cli.api.browser_urls import (
+	DEFAULT_CDP_URL,
+	is_valid_cdp_http_url,
+	is_valid_cdp_ws_url,
+	is_zhipin_url,
+)
 from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, resolve_proxy
 from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
@@ -324,6 +329,8 @@ def probe_cdp(cdp_url: str | None = None) -> str | None:
 	import httpx
 
 	base = cdp_url or DEFAULT_CDP_URL
+	if not is_valid_cdp_http_url(base):
+		return None
 	try:
 		resp = httpx.get(f"{base}/json/version", timeout=_CDP_PROBE_TIMEOUT)
 		payload = resp.json()
@@ -333,12 +340,9 @@ def probe_cdp(cdp_url: str | None = None) -> str | None:
 		if not isinstance(payload, dict):
 			return None
 		ws_url = payload.get("webSocketDebuggerUrl")
-		# 只做 cast 不会改变运行时类型：真值对象 / 相对地址会被 doctor 报成
-		# 可用通道，也会被 connect_over_cdp 当成端点（Issue #2869）。
-		if not isinstance(ws_url, str):
-			return None
-		parsed = urlparse(ws_url)
-		if parsed.scheme not in {"ws", "wss"} or not parsed.netloc:
+		# 真值对象 / 相对地址 / 公网 WS 会被 doctor 报成可用通道，也会被
+		# connect_over_cdp 当成端点（Issue #2869、#3531）。
+		if not isinstance(ws_url, str) or not is_valid_cdp_ws_url(ws_url, expected_http_url=base):
 			return None
 		return ws_url
 	# ValueError 覆盖 JSON 语法错误；深嵌套响应在 3.11–3.13 抛 RecursionError。

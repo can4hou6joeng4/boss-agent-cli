@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "boss-agent-cli"
 version = "4.1.0"
-description = "AI Agent 专用的 BOSS 直聘求职 CLI 工具"
+description = "BOSS 直聘求职与招聘的 schema-driven CLI + MCP harness"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -85,6 +85,9 @@ mcp = [
 	# 而 CI 走 uv.lock 里钉死的旧版本，永远看不到。这正是「门禁看到的和用户拿到的
 	# 不是一个东西」，也是 scripts/verify_release.py --fresh-install（刻意不走 uv.lock 做全新解析）存在的理由。
 	"mcp>=2.1.0,<3.0.0",
+	# mcp_server 直接导入这两个包；显式声明，避免依赖 mcp 内部传递依赖。
+	"anyio>=4.5,<5.0",
+	"jsonschema>=4.20,<5.0",
 	# 显式约束传递依赖，防止全新安装回退到已知 JWT 校验漏洞版本。
 	"PyJWT>=2.15.1,<3.0.0",
 ]

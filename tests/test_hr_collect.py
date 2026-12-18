@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -16,6 +17,7 @@ import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.api.recruiter_endpoints import BOSS_USER_MARK_ADD_URL
+from boss_agent_cli.api.recruiter_client import RecruiterAuthError
 from boss_agent_cli.main import cli
 from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
 
@@ -140,12 +142,99 @@ def _assert_unconfirmed(payload: dict[str, Any]) -> None:
 	error = payload["error"]
 	assert error["code"] == "ACTION_UNCONFIRMED"
 	assert error["recoverable"] is False
+	assert error["details"]["collected"] is None
 	assert error["details"]["replay_safe"] is False
 	assert error["details"]["outcome_unknown"] is True
 	assert "收藏星标" in error["recovery_action"]
 	text = json.dumps(payload, ensure_ascii=False)
 	assert "chatmsg" not in text
 	assert "重试" not in error["recovery_action"].replace("不要直接重试", "")
+
+
+def test_post_dispatch_runtime_error_is_unconfirmed_and_not_retryable(tmp_path: Path) -> None:
+	platform = MagicMock()
+	platform.collect_geek.side_effect = RuntimeError("fixture-secret")
+
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.output)
+	_assert_unconfirmed(payload)
+	assert "next_actions" not in payload["hints"]
+	assert platform.collect_geek.call_count == 1
+	assert "fixture-secret" not in result.output
+
+
+def _browser_navigation_error() -> Exception:
+	from boss_agent_cli.api.browser_client import BrowserNavigationError
+
+	return BrowserNavigationError(
+		"https://www.zhipin.com/",
+		attempts=2,
+		timeout_ms=1000,
+		channel="headless",
+	)
+
+
+def _browser_source_unavailable() -> Exception:
+	from boss_agent_cli.api.browser_source import POLICIES, BrowserSourceUnavailable
+
+	return BrowserSourceUnavailable(POLICIES["stored-cookie"], attempted=("cdp",))
+
+
+def _proxy_configuration_error() -> Exception:
+	from boss_agent_cli.api.proxy import ProxyConfigurationError
+
+	return ProxyConfigurationError("HTTPS_PROXY")
+
+
+def _browser_kernel_missing() -> Exception:
+	return RuntimeError("Executable doesn't exist at /fixture/chromium")
+
+
+@pytest.mark.parametrize(
+	("factory", "expected_code"),
+	[
+		(_browser_source_unavailable, "CDP_UNAVAILABLE"),
+		(_proxy_configuration_error, "INVALID_PARAM"),
+		(_browser_navigation_error, "BROWSER_NAV_TIMEOUT"),
+		(_browser_kernel_missing, "BROWSER_KERNEL_MISSING"),
+	],
+	ids=["source-unavailable", "proxy-config", "navigation", "kernel-missing"],
+)
+def test_predispatch_failures_are_not_misreported_as_unconfirmed(
+	tmp_path: Path, factory: Any, expected_code: str
+) -> None:
+	"""收藏请求确定未发出时，必须输出真实错误码而不是 ACTION_UNCONFIRMED。"""
+	platform = MagicMock()
+	platform.collect_geek.side_effect = factory()
+
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	error = json.loads(result.output)["error"]
+	assert error["code"] == expected_code
+	assert error["code"] != "ACTION_UNCONFIRMED"
+	assert platform.collect_geek.call_count == 1
+
+
+def test_recruiter_auth_error_maps_to_auth_required_with_data_dir_login(tmp_path: Path) -> None:
+	platform = MagicMock()
+	platform.collect_geek.side_effect = RecruiterAuthError("fixture-secret")
+
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.output)
+	error = payload["error"]
+	assert error["code"] == "AUTH_REQUIRED"
+	assert error["recoverable"] is True
+	assert shlex.split(error["recovery_action"]) == [
+		"boss", "--data-dir", str(tmp_path.resolve()), "login",
+	]
+	assert payload["hints"]["next_actions"] == [error["recovery_action"]]
+	assert platform.collect_geek.call_count == 1
+	assert "fixture-secret" not in result.output
 
 
 @pytest.mark.parametrize(

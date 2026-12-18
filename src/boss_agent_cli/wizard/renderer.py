@@ -203,6 +203,16 @@ _RECOVERY_COMMANDS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _terminal_text(value: Any) -> str:
+	"""向导外部文本：先脱敏，再按 Rich markup 字面量转义。"""
+	return display.escape_markup(display.redact_sensitive_text(_safe_text(value)))
+
+
+def _terminal_literal_text(value: Any) -> str:
+	"""同上，但供 ``Text`` / 表格使用：脱敏后只清洗控制字符，不解析 markup。"""
+	return display.literal_text(display.redact_sensitive_text(_safe_text(value)))
+
+
 def _rewrite_recovery_commands(text: str, command_for: Callable[[str], str] | None) -> str:
 	"""把静态恢复文案里的裸命令换成调用方上下文的命令（Issue #1090）。"""
 	if command_for is None:
@@ -404,13 +414,13 @@ def render_error(
 	command_for: Callable[[str], str] | None = None,
 	prefer_recovery_action: bool = False,
 ) -> None:
-	message_text = display.escape_markup(error_message(code, message))
+	message_text = _terminal_text(error_message(code, message))
 	display.console.print(Panel(message_text, title="操作未完成", border_style="red"))
 	recovery = recovery_message(
 		code, recovery_action, command_for=command_for, prefer_recovery_action=prefer_recovery_action
 	)
 	if recovery:
-		display.console.print(f"[bold]下一步：[/bold]{display.escape_markup(recovery)}")
+		display.console.print(f"[bold]下一步：[/bold]{_terminal_text(recovery)}")
 
 
 def render_cancelled() -> None:
@@ -677,7 +687,7 @@ def render_run(
 		if live == "completed" and (jobs_seen or 0) > 0:
 			if _render_crawl_summary(run, with_preview=with_preview):
 				return
-		reason = display.escape_markup(
+		reason = _terminal_text(
 			_safe_text(data.get("error")) or _safe_text(last.get("next_action")) or "需要补充信息或人工处理后才能继续"
 		)
 		inner_text = _safe_text(data.get("run_id"))
@@ -700,7 +710,7 @@ def render_run(
 		if action_lines:
 			# 数据驱动：step 自己声明「人该做什么」，renderer 不再猜。
 			lines.append("")
-			lines.extend(display.escape_markup(item) for item in action_lines)
+			lines.extend(_terminal_text(item) for item in action_lines)
 		elif data.get("status") == "risk_stopped" or "非 JSON" in reason or "未登录" in reason or "环境" in reason:
 			# 兜底：SQLite 里的历史 run 没有 operator_actions 字段，仍走旧的子串启发式。
 			lines.append("")
@@ -724,7 +734,7 @@ def render_run(
 		# 风险路径的 operator_actions 已含「命令行恢复：<cmd>」：不能再追加
 		# 一遍，否则同一命令连打两次（Issue #3053）。
 		if next_action and not any(next_action in line for line in action_lines):
-			lines.append(f"命令行恢复：{display.escape_markup(next_action)}")
+			lines.append(f"命令行恢复：{_terminal_text(next_action)}")
 		display.console.print(Panel("\n".join(lines), title="等待继续", border_style="yellow"))
 		return
 
@@ -778,13 +788,13 @@ def render_run(
 	if result_text:
 		if len(result_text) > 600:
 			result_text = result_text[:600] + "…"
-		table.add_row("结果", display.escape_markup(result_text))
+		table.add_row("结果", _terminal_text(result_text))
 	summary_text = _safe_text(data.get("summary"))
 	if summary_text:
-		table.add_row("摘要", f"[bold]{display.escape_markup(summary_text)}[/bold]")
+		table.add_row("摘要", f"[bold]{_terminal_text(summary_text)}[/bold]")
 	path_text = _safe_text(data.get("path"))
 	if path_text:
-		table.add_row("文件", f"[bold]{display.escape_markup(path_text)}[/bold]")
+		table.add_row("文件", f"[bold]{_terminal_text(path_text)}[/bold]")
 	artifacts = last.get("artifacts")
 	if not isinstance(artifacts, (Mapping, list, tuple)):
 		# 类型漂移的产物字段按缺失处理：字符串会被逐字符迭代成假产物、
@@ -1121,7 +1131,7 @@ def _render_management_result(
 		meta.add_row("待跟进", display.escape_markup(_count_text(data.get("follow_up_count"), "0")))
 		meta.add_row("面试", display.escape_markup(_count_text(data.get("interview_count"), "0")))
 		if summary:
-			meta.add_row("摘要", display.escape_markup(summary))
+			meta.add_row("摘要", _terminal_text(summary))
 		# Sample rows from each bucket.
 		preview = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
 		preview.add_column("类型", style="cyan", no_wrap=True)
@@ -1151,11 +1161,11 @@ def _render_management_result(
 			return False
 		body = Text()
 		if resume:
-			body.append(display.literal_text(f"简历 {resume}\n\n"), style="dim")
+			body.append(_terminal_literal_text(f"简历 {resume}\n\n"), style="dim")
 		# AI 服务商返回的文本是外部输入：`Text` 不解析 markup 也不剥离控制
 		# 字符，ESC / CSI / OSC 会原样打到终端（Issue #3340）。先清洗再按
 		# 可见长度截断——先截断会落在转义序列中间，留下半截参数。
-		clipped = display.literal_text(result)
+		clipped = _terminal_literal_text(result)
 		if len(clipped) > 1200:
 			clipped = clipped[:1200] + "…"
 		body.append(clipped)
@@ -1188,7 +1198,7 @@ def _render_management_result(
 				batch.add_row(
 					display.escape_markup(_safe_text(entry.get("name")) or "—"),
 					"—" if failed else display.escape_markup(_count_text(entry.get("new_count"))),
-					display.escape_markup(failed_text) if failed_text else ("失败" if failed else "完成"),
+					_terminal_text(failed_text) if failed_text else ("失败" if failed else "完成"),
 				)
 			display.console.print(Panel(batch, title=f"批量监控结果（{len(data['watches'])} 条）", border_style="cyan"))
 			skipped = data.get("skipped")
@@ -1263,7 +1273,7 @@ def _render_management_result(
 					# 与「被预算截断」（Issue #3054）。
 					count_text = f"{count_text} / 请求 {requested}"
 			table.add_row("条数", display.escape_markup(count_text))
-			table.add_row("文件", display.escape_markup(_safe_text(data.get("path")) or "—"))
+			table.add_row("文件", _terminal_text(_safe_text(data.get("path")) or "—"))
 			truncated = data.get("truncated") is True
 			if truncated:
 				note = truncation_operator_action(_safe_text(data.get("stop_reason")))
@@ -1458,7 +1468,7 @@ def _company_text(item: Mapping[str, Any]) -> str:
 
 def _clip_text(value: Any, limit: int) -> str:
 	"""裁剪成表格单元格用的单行文本，并按 Rich 字面量转义（见 ``display.escape_markup``）。"""
-	text = " ".join(_safe_text(value).split())
+	text = " ".join(display.redact_sensitive_text(_safe_text(value)).split())
 	if len(text) <= limit:
 		return display.escape_markup(text)
 	if limit <= 1:
@@ -1673,7 +1683,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 
 	error_text = _safe_text(data.get("error"))
 	if error_text and str(crawl_status) != "completed":
-		row("说明", f"[yellow]{display.escape_markup(error_text)}[/yellow]")
+		row("说明", f"[yellow]{_terminal_text(error_text)}[/yellow]")
 
 	# 风控解锁等人工步骤由 action 以 operator_actions 声明；查询型 run 不是
 	# waiting_input，不会走「等待继续」面板，这里必须自己渲染（Issue #3053）。
@@ -1705,7 +1715,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		checkpoint = data.get("checkpoint")
 		next_action = _safe_text(checkpoint.get("resume_command") if isinstance(checkpoint, Mapping) else None)
 	if next_action and str(crawl_status) != "completed":
-		row("下一步", f"[bold]{display.escape_markup(next_action)}[/bold]")
+		row("下一步", f"[bold]{_terminal_text(next_action)}[/bold]")
 
 	# ── Preview under meta: Markdown-style pipe table ───────────────
 	preview_rows = _preview_jobs_from_data(data, limit=5) if with_preview else []
@@ -1716,7 +1726,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		parts.append(Text("人工处理", style="bold"))
 		# 命令里内嵌 --data-dir（用户可控路径）：整行按 Text 组装，不解析
 		# markup，并剥离控制字符（Issue #3342）。
-		parts.extend(Text(display.literal_text(line), style="yellow") for line in operator_lines)
+		parts.extend(Text(_terminal_literal_text(line), style="yellow") for line in operator_lines)
 
 	if preview_rows:
 		shown = len(preview_rows)

@@ -210,6 +210,8 @@ curl http://localhost:9222/json/version
 boss --cdp-url http://localhost:9222 doctor
 ```
 
+`--cdp-url` 只接受本机回环地址（`127.0.0.1`、`::1` 或字面量 `localhost`），返回的 WebSocket 也必须与 HTTP 基址同主机、同端口。CLI 与本机 Chrome 应运行在同一台机器；远程 CDP 地址会被拒绝。
+
 ### CDP 启动示例
 
 macOS：
@@ -388,7 +390,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `INVALID_PARAM` | 参数错误 | 修正参数 |
 | `CONFIG_INVALID` | 本地配置文件（`config.json` / AI 配置）损坏或取值类型、枚举非法：命令在发起平台请求前停止，同一条命令重跑会复现 | 按信封的 `recovery_action` 用 `boss config reset <项>` / `boss ai config` / `boss ai local configure` 修正后再重试；修复前不要让 Agent 原样重跑 |
 | `ALREADY_GREETED` | 已打过招呼 | 跳过 |
-| `CONFIRMATION_REQUIRED` | 未确认操作目标与内容 | 先用 `hr greet --dry-run`、`hr accept-resume <friend_id> --message-id <mid> --dry-run` 或 `hr location <friend_id> --dry-run` 预览；操作者明确批准后才加 `--yes`，Agent 不可自行补确认 |
+| `CONFIRMATION_REQUIRED` | 未确认操作目标与内容 | 先用 `hr greet --dry-run`、`hr accept-resume <friend_id> --message-id <mid> --dry-run`、`hr collect --geek-id <id> --security-id <id> --dry-run` 或 `hr location <friend_id> --dry-run` 预览；操作者明确批准后才加 `--yes`，Agent 不可自行补确认 |
 | `RESUME_ACCEPT_RESULT_UNKNOWN` | 同意附件简历请求的结果未确认 | 保留 `accepted=null`，在官方页面核对请求状态；禁止自动重试同意操作 |
 | `ACTION_UNCONFIRMED` | 写请求已发出，但响应中断、不是 JSON 或页面动作未确认，结果可能已生效（也包括执行进程在结果确认前被终止，`--resume` 结算出的同码失败） | 禁止自动重发：求职者用 `boss chat` 核对招呼、`boss me --section deliver` 核对投递；招聘者用 `boss hr chatmsg <friend_id>` 核对。信封带 `replay_safe: false` 与 `outcome_unknown: true`，后继命令保留本次数据目录；招聘者页面动作还可能带页面日志、WS 统计（`ws_evidence`，含 `ws_send_without_text`：有发送帧但读不出文本的条数）与历史回读证据（`history_checked` / `history_matched_count` / `history_attempts` / `history_new_count` / `history_self_count` / `history_recipient_count`） |
 | `EXCHANGE_NOT_AVAILABLE` | 换电话/换微信按钮还没解锁（你还没在这个会话里发过消息），本次未发出任何请求 | 先回复候选人（`boss hr reply <friend_id> <消息>` 或 `boss hr request-resume <friend_id>`），再重新交换；`error.details` 里有命中的禁用信号 |

@@ -90,6 +90,7 @@ if TYPE_CHECKING:
 	from collections.abc import AsyncIterator
 
 	from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+	from mcp.server.transport_security import TransportSecuritySettings
 	from starlette.applications import Starlette
 	from starlette.types import Receive, Scope, Send
 
@@ -104,6 +105,9 @@ SERVER_INSTRUCTIONS = (
 	"before setting yes=true. Never infer approval or retry a confirmation failure with yes=true on your own. "
 	"An uncertain send result requires conversation verification, not another send. "
 	"After a post-send error, inspect error.details.sent and stop; a sent greeting must not be repeated. "
+	" For hr_collect, preview with dry_run and obtain explicit operator approval for that geek_id and security_id "
+	"before setting yes=true. If the collect outcome is unknown, verify the favorite star on the official "
+	"recommended-candidate detail page; never retry automatically. Do not call it while the automation stop switch is open. "
 	"For hr_location, preview with dry_run and obtain explicit operator approval before setting yes=true. "
 	"Do not resend a location card to the same friend, and do not call it while the automation stop switch is open."
 )
@@ -303,6 +307,12 @@ _HR_RESUME_VIEW_INTERRUPT_RECOVERY = (
 _HR_RESUME_EXCHANGE_INTERRUPT_RECOVERY = (
 	"联系方式交换已中断；先在会话中核对是否已出现交换请求，再决定是否重试"
 )
+#: 收藏没有本地 checkpoint；平台响应丢失时只能按官方详情页的星标核对结果，
+#: 重复收藏同样是一次平台写入，不能自动重试。
+_HR_COLLECT_INTERRUPT_RECOVERY = (
+	"收藏已中断；收藏操作没有本地 checkpoint，结果未知（outcome_unknown=true，replay_safe=false）。"
+	"先在官方页面核对官方推荐牛人详情页右上角的收藏星标，确认后再决定是否重新调用；不要自动重试"
+)
 _EXPORT_READ_INTERRUPT_RECOVERY = "导出已中断，不产生平台写入；可减少 count 或收窄筛选范围后重试"
 _FILTER_READ_INTERRUPT_RECOVERY = (
 	"只读命令已中断，不产生平台写入；福利 / 活跃度筛选可能逐条查详情，可缩小筛选范围后重试。"
@@ -390,6 +400,8 @@ def _write_interrupt_recovery(args: tuple[str, ...]) -> str:
 	if args[:2] == ("hr", "download-resume"):
 		# 只做平台读取 + 本地落盘，与 resume export 同形。
 		return _LOCAL_RESUME_EXPORT_INTERRUPT_RECOVERY
+	if args[:2] == ("hr", "collect"):
+		return _HR_COLLECT_INTERRUPT_RECOVERY
 	if args[:2] == ("hr", "resume"):
 		# 查看与 --exchange 都按写处理：view_geek 的 effect 是 unknown。
 		return (
@@ -1607,8 +1619,146 @@ def _normalize_path(path: str) -> str:
 	return path
 
 
-def _create_sse_app(*, sse_path: str = DEFAULT_SSE_PATH, message_path: str = DEFAULT_MESSAGE_PATH) -> "Starlette":
+_LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "[::1]")
+#: 通配绑定地址不对应任何可信 Host，必须由用户显式配置 allowlist。
+_WILDCARD_BIND_HOSTS = frozenset({"", "0.0.0.0", "::"})
+#: 这些监听地址已由默认回环配置覆盖，不需要再构造一份自定义设置。
+_DEFAULT_SECURITY_HOSTS = _WILDCARD_BIND_HOSTS | frozenset(_LOOPBACK_HOSTS) | {"::1"}
+
+
+def _validate_allow_host(value: str) -> str:
+	"""校验 ``--allow-host`` 的单条取值，拒绝空白、URL 与全开放通配。"""
+	if not isinstance(value, str) or not value or value != value.strip():
+		raise ValueError("--allow-host 不能为空或包含首尾空白")
+	if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in value):
+		raise ValueError("--allow-host 不能包含空白或控制字符")
+	if "://" in value or "/" in value:
+		raise ValueError("--allow-host 只接受 HOST[:PORT]，不要带协议或路径")
+	if value == "*" or value == "*:*":
+		raise ValueError("--allow-host 不允许全开放通配")
+	core = value[:-2] if value.endswith(":*") else value
+	if "*" in core:
+		raise ValueError("--allow-host 只支持末尾的 :* 端口通配")
+	return value
+
+
+def _validate_allow_origin(value: str) -> str:
+	"""校验 ``--allow-origin``：必须是 http(s) Origin，且只允许端口通配。"""
+	if not isinstance(value, str) or not value or value != value.strip():
+		raise ValueError("--allow-origin 不能为空或包含首尾空白")
+	if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in value):
+		raise ValueError("--allow-origin 不能包含空白或控制字符")
+	if value == "*" or value == "*:*":
+		raise ValueError("--allow-origin 不允许全开放通配")
+	core = value[:-2] if value.endswith(":*") else value
+	if "*" in core:
+		raise ValueError("--allow-origin 只支持末尾的 :* 端口通配")
+	from urllib.parse import urlsplit
+
+	parsed = urlsplit(value)
+	if parsed.scheme not in ("http", "https") or not parsed.netloc:
+		raise ValueError("--allow-origin 必须是 http:// 或 https:// 开头的 Origin")
+	return value
+
+
+def _allow_host_argument(value: str) -> str:
+	try:
+		return _validate_allow_host(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _allow_origin_argument(value: str) -> str:
+	try:
+		return _validate_allow_origin(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _dedupe(values: list[str]) -> list[str]:
+	return list(dict.fromkeys(values))
+
+
+def _configured_host_entries(host: str) -> tuple[list[str], list[str]]:
+	"""把显式绑定的具体主机加入 Host / Origin 允许列表。
+
+	``0.0.0.0`` / ``::`` 只是监听通配地址，不代表用户可信的远程主机名，
+	因此不自动放行；远程部署必须显式传 ``--allow-host`` / ``--allow-origin``。
+	"""
+	normalized = host.strip()
+	if normalized in _WILDCARD_BIND_HOSTS:
+		return [], []
+	if ":" in normalized and not normalized.startswith("["):
+		bracketed = f"[{normalized}]"
+	else:
+		bracketed = normalized
+	hosts: list[str] = []
+	origins: list[str] = []
+	for candidate in _dedupe([normalized, bracketed]):
+		hosts.extend([candidate, f"{candidate}:*"])
+		for scheme in ("http", "https"):
+			origins.extend([f"{scheme}://{candidate}", f"{scheme}://{candidate}:*"])
+	return hosts, origins
+
+
+def _transport_security_settings(
+	host: str = DEFAULT_HOST,
+	port: int = DEFAULT_PORT,
+	allow_hosts: tuple[str, ...] | list[str] = (),
+	allow_origins: tuple[str, ...] | list[str] = (),
+) -> "TransportSecuritySettings":
+	"""构造 MCP HTTP/SSE 的 DNS rebinding 防护配置。
+
+	SDK 在 ``security_settings=None`` 时为了向后兼容会关闭防护；这里始终显式
+	开启，并默认只允许本机回环。绑定具体地址时自动放行该字面 Host；绑定
+	``0.0.0.0`` / ``::`` 时远程访问必须由用户显式提供 allowlist。
+	"""
+	from mcp.server.transport_security import TransportSecuritySettings
+
+	host = host.strip()
+	hosts: list[str] = []
+	origins: list[str] = []
+	for loopback in _LOOPBACK_HOSTS:
+		hosts.extend([loopback, f"{loopback}:*"])
+		for scheme in ("http", "https"):
+			origins.extend([f"{scheme}://{loopback}", f"{scheme}://{loopback}:*"])
+	host_entries, origin_entries = _configured_host_entries(host)
+	hosts.extend(host_entries)
+	origins.extend(origin_entries)
+	if host not in _WILDCARD_BIND_HOSTS:
+		# 显式绑定端口时也接受带端口的精确 Origin；通配 :* 已覆盖该形态。
+		for candidate in _dedupe([host, f"[{host}]" if ":" in host and not host.startswith("[") else host]):
+			for scheme in ("http", "https"):
+				origins.append(f"{scheme}://{candidate}:{port}")
+			hosts.append(f"{candidate}:{port}")
+	for value in allow_hosts:
+		hosts.append(_validate_allow_host(value))
+	for value in allow_origins:
+		origins.append(_validate_allow_origin(value))
+	return TransportSecuritySettings(
+		enable_dns_rebinding_protection=True,
+		allowed_hosts=_dedupe(hosts),
+		allowed_origins=_dedupe(origins),
+	)
+
+
+def _needs_explicit_security_settings(
+	host: str,
+	allow_hosts: tuple[str, ...] | list[str],
+	allow_origins: tuple[str, ...] | list[str],
+) -> bool:
+	"""默认回环绑定交给工厂函数的默认配置，其余情况显式构造。"""
+	return bool(allow_hosts or allow_origins) or host.strip() not in _DEFAULT_SECURITY_HOSTS
+
+
+def _create_sse_app(
+	*,
+	sse_path: str = DEFAULT_SSE_PATH,
+	message_path: str = DEFAULT_MESSAGE_PATH,
+	security_settings: "TransportSecuritySettings | None" = None,
+) -> "Starlette":
 	from mcp.server.sse import SseServerTransport
+	from mcp.server.transport_security import TransportSecurityMiddleware
 	from starlette.applications import Starlette
 	from starlette.requests import Request
 	from starlette.responses import Response
@@ -1616,7 +1766,10 @@ def _create_sse_app(*, sse_path: str = DEFAULT_SSE_PATH, message_path: str = DEF
 
 	sse_path = _normalize_path(sse_path)
 	message_path = _normalize_path(message_path)
-	sse = SseServerTransport(message_path)
+	if security_settings is None:
+		security_settings = _transport_security_settings()
+	sse = SseServerTransport(message_path, security_settings=security_settings)
+	security = TransportSecurityMiddleware(security_settings)
 
 	async def handle_sse(scope: "Scope", receive: "Receive", send: "Send") -> Response:
 		async with sse.connect_sse(scope, receive, send) as streams:
@@ -1628,6 +1781,12 @@ def _create_sse_app(*, sse_path: str = DEFAULT_SSE_PATH, message_path: str = DEF
 		return Response()
 
 	async def sse_endpoint(request: Request) -> Response:
+		# SDK 的 connect_sse 在写出 421 / 403 后会以 ValueError 结束生成器，
+		# uvicorn 会把已拒绝的请求记成一条 ASGI traceback。这里先在入口做同一
+		# 校验并直接返回拒绝响应，既保持同样边界，也避免攻击流量刷日志。
+		error_response = await security.validate_request(request, is_post=False)
+		if error_response is not None:
+			return error_response
 		return await handle_sse(request.scope, request.receive, request._send)
 
 	return Starlette(
@@ -1646,13 +1805,19 @@ class _StreamableHTTPASGIApp:
 		await self.session_manager.handle_request(scope, receive, send)
 
 
-def _create_streamable_http_app(*, path: str = DEFAULT_HTTP_PATH) -> "Starlette":
+def _create_streamable_http_app(
+	*,
+	path: str = DEFAULT_HTTP_PATH,
+	security_settings: "TransportSecuritySettings | None" = None,
+) -> "Starlette":
 	from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 	from starlette.applications import Starlette
 	from starlette.routing import Route
 
 	path = _normalize_path(path)
-	session_manager = StreamableHTTPSessionManager(app=server)
+	if security_settings is None:
+		security_settings = _transport_security_settings()
+	session_manager = StreamableHTTPSessionManager(app=server, security_settings=security_settings)
 	http_app = _StreamableHTTPASGIApp(session_manager)
 
 	# 必须是 asynccontextmanager：Starlette 对裸 async generator lifespan 会走
@@ -1674,13 +1839,38 @@ def _serve_asgi_app(app: "Starlette", *, host: str, port: int) -> None:
 	uvicorn.run(app, host=host, port=port, log_level="info")
 
 
-def _run_sse_server(*, host: str, port: int, sse_path: str, message_path: str) -> None:
-	app = _create_sse_app(sse_path=sse_path, message_path=message_path)
+def _run_sse_server(
+	*,
+	host: str,
+	port: int,
+	sse_path: str,
+	message_path: str,
+	allow_hosts: tuple[str, ...] | list[str] = (),
+	allow_origins: tuple[str, ...] | list[str] = (),
+) -> None:
+	# 默认回环配置由工厂函数提供；只有需要额外放行或绑定具体主机时才显式传入，
+	# 保持既有调用契约不变。
+	if _needs_explicit_security_settings(host, allow_hosts, allow_origins):
+		settings = _transport_security_settings(host, port, allow_hosts, allow_origins)
+		app = _create_sse_app(sse_path=sse_path, message_path=message_path, security_settings=settings)
+	else:
+		app = _create_sse_app(sse_path=sse_path, message_path=message_path)
 	_serve_asgi_app(app, host=host, port=port)
 
 
-def _run_http_server(*, host: str, port: int, path: str) -> None:
-	app = _create_streamable_http_app(path=path)
+def _run_http_server(
+	*,
+	host: str,
+	port: int,
+	path: str,
+	allow_hosts: tuple[str, ...] | list[str] = (),
+	allow_origins: tuple[str, ...] | list[str] = (),
+) -> None:
+	if _needs_explicit_security_settings(host, allow_hosts, allow_origins):
+		settings = _transport_security_settings(host, port, allow_hosts, allow_origins)
+		app = _create_streamable_http_app(path=path, security_settings=settings)
+	else:
+		app = _create_streamable_http_app(path=path)
 	_serve_asgi_app(app, host=host, port=port)
 
 
@@ -1697,6 +1887,28 @@ def _parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
 	parser.add_argument("--path", default=DEFAULT_HTTP_PATH, help="HTTP streaming 路径")
 	parser.add_argument("--sse-path", default=DEFAULT_SSE_PATH, help="SSE 建链路径")
 	parser.add_argument("--message-path", default=DEFAULT_MESSAGE_PATH, help="SSE 消息回传路径")
+	parser.add_argument(
+		"--allow-host",
+		action="append",
+		default=[],
+		type=_allow_host_argument,
+		metavar="HOST[:PORT]",
+		help=(
+			"额外允许的 Host 头，可重复；默认仅允许本机回环。"
+			"绑定 0.0.0.0 / :: 后远程访问必须显式配置"
+		),
+	)
+	parser.add_argument(
+		"--allow-origin",
+		action="append",
+		default=[],
+		type=_allow_origin_argument,
+		metavar="ORIGIN",
+		help=(
+			"额外允许的 Origin，可重复（如 http://192.168.1.5:8765）；"
+			"默认仅允许本机回环"
+		),
+	)
 	parser.add_argument(
 		"--boss-bin",
 		default=None,
@@ -1727,10 +1939,31 @@ def run(argv: list[str] | None = None) -> None:
 	if args.transport == "stdio":
 		asyncio.run(main())
 		return
+	allow_hosts = tuple(args.allow_host or ())
+	allow_origins = tuple(args.allow_origin or ())
 	if args.transport == "sse":
-		_run_sse_server(host=args.host, port=args.port, sse_path=args.sse_path, message_path=args.message_path)
+		if allow_hosts or allow_origins:
+			_run_sse_server(
+				host=args.host,
+				port=args.port,
+				sse_path=args.sse_path,
+				message_path=args.message_path,
+				allow_hosts=allow_hosts,
+				allow_origins=allow_origins,
+			)
+		else:
+			_run_sse_server(host=args.host, port=args.port, sse_path=args.sse_path, message_path=args.message_path)
 		return
-	_run_http_server(host=args.host, port=args.port, path=args.path)
+	if allow_hosts or allow_origins:
+		_run_http_server(
+			host=args.host,
+			port=args.port,
+			path=args.path,
+			allow_hosts=allow_hosts,
+			allow_origins=allow_origins,
+		)
+	else:
+		_run_http_server(host=args.host, port=args.port, path=args.path)
 
 
 if __name__ == "__main__":

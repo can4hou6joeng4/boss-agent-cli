@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx
 import pytest
+from _verify_client_helpers import install_verify_client
 
 from boss_agent_cli.api import endpoints
 from boss_agent_cli.api._base_client import _MAX_COOLDOWN_SECONDS
@@ -36,6 +37,7 @@ class FakeCookieJar:
 
 class FakeResponse:
 	def __init__(self, *, status_code: int = 200, payload: dict | None = None, headers: dict | None = None):
+		self.url = endpoints.USER_INFO_URL
 		self.status_code = status_code
 		self._payload = payload if payload is not None else {"code": 0}
 		self.text = ""
@@ -170,15 +172,16 @@ def test_verify_cookie_follows_redirects_and_locks_risk_on_final_page(tmp_path) 
 	final_url = "https://www.zhipin.com/web/passport/zp/403.html?code=31"
 	response = FakeFinalResponse(url=final_url, text="<html></html>")
 	with (
-		patch("httpx.get", return_value=response) as mock_get,
+		patch("httpx.Client") as mock_client_cls,
 		patch.object(manager, "_record_cdp_risk_lock") as mock_lock,
 	):
+		install_verify_client(mock_client_cls, response=response)
 		with pytest.raises(Exception) as excinfo:
 			manager._verify_cookie({"cookies": {"wt2": "cookie"}})
 
 	assert type(excinfo.value).__name__ == "EnvironmentRiskError"
 	assert mock_lock.called
-	assert mock_get.call_args.kwargs["follow_redirects"] is True
+	assert mock_client_cls.call_args.kwargs["follow_redirects"] is True
 
 
 # ── #2237：限流不是登录态失效 ───────────────────────────────────────
@@ -194,7 +197,8 @@ def test_verify_cookie_follows_redirects_and_locks_risk_on_final_page(tmp_path) 
 def test_verify_cookie_rate_limit_raises_platform_rate_limit_error(tmp_path, status_code, payload) -> None:
 	manager = AuthManager(tmp_path)
 	response = FakeFinalResponse(url="https://www.zhipin.com/wapi/zpuser/wap/getUserInfo.json", status_code=status_code, payload=payload)
-	with patch("httpx.get", return_value=response):
+	with patch("httpx.Client") as mock_client_cls:
+		install_verify_client(mock_client_cls, response=response)
 		with pytest.raises(PlatformRateLimitError):
 			manager._verify_cookie({"cookies": {"wt2": "cookie"}})
 

@@ -3,9 +3,9 @@ import math
 import stat
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from boss_agent_cli.automation.config import AutomationConfig
+from boss_agent_cli.api.browser_urls import is_valid_cdp_http_url
 from boss_agent_cli.services.json_files import path_mode, read_bytes_if_regular
 
 #: 请求间隔默认值。来源：实测评测显示 15 秒间隔连续 3 次 search 会在第 3 次命中
@@ -69,29 +69,17 @@ DEFAULTS: dict[str, Any] = {
 
 
 #: ``--cdp-url`` / ``config set cdp_url`` 的取值要求，启动期校验与写配置共用同一句文案。
-CDP_URL_REQUIREMENT = "必须是形如 http://127.0.0.1:9222 的 http(s) 调试地址"
+CDP_URL_REQUIREMENT = "必须是本机回环的 http(s) 调试地址，形如 http://127.0.0.1:9222"
 
 
 def is_valid_cdp_url(value: str) -> bool:
-	"""``cdp_url`` 必须是带主机名的 http(s) 地址。
+	"""``cdp_url`` 必须是本机回环的 http(s) 地址。
 
 	``probe_cdp`` 只是把值拼成 ``{base}/json/version`` 交给 httpx：``:::``、
 	``http://``、``localhost:9222`` 这类值会让探测稳定失败，doctor 却仍把它原样
 	写进 next_actions，Agent 照着再执行一次还是同一个错误。
 	"""
-	try:
-		parsed = urlsplit(value)
-		_ = parsed.port  # 端口非数字 / 超出 1-65535 时抛 ValueError
-	except ValueError:
-		return False
-	# userinfo 会出现在 CDP 错误信封与 stderr 日志里；调试端点不需要凭据，
-	# 直接拒绝，避免口令随错误信息离开本机（Issue #1632）。
-	return (
-		parsed.scheme in {"http", "https"}
-		and bool(parsed.hostname)
-		and not parsed.username
-		and not parsed.password
-	)
+	return is_valid_cdp_http_url(value)
 
 
 def expand_budget_directory(value: str) -> Path:

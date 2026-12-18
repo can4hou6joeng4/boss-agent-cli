@@ -224,7 +224,12 @@ boss-mcp --transport http --host 127.0.0.1 --port 8765
 
 **设计约束**：
 - `stdio` 保持为默认行为，不破坏现有集成
-- HTTP 传输默认绑定 `127.0.0.1`，远程暴露需用户显式 `--host 0.0.0.0`
+- HTTP/SSE 传输默认绑定 `127.0.0.1`，并开启 DNS rebinding 防护；默认只接受
+  `127.0.0.1`、`localhost`、`[::1]` 的 Host / Origin
+- 远程暴露需同时显式配置监听地址与允许列表，例如：
+  `boss-mcp --transport http --host 0.0.0.0 --allow-host 192.168.1.5:8765 --allow-origin http://192.168.1.5:8765`
+- `--allow-host` / `--allow-origin` 可重复；不支持 `*` 全开放。反向代理部署时，
+  应填客户端实际发送的外部 Host 与 Origin（不是反代到本机的 `127.0.0.1`）
 - 不内置鉴权 / TLS，需要时通过反向代理处理
 
 ## 其他 Agent 宿主接入

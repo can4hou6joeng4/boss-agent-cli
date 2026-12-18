@@ -6,19 +6,24 @@ from typing import Any
 
 import click
 
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.recruiter_client import RecruiterAuthError
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.commands._text_guard import reject_unencodable_params
 from boss_agent_cli.commands.recruiter._hints import blank_option_names, hint_command
 from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.display import (
+	error_contract_for_code,
 	handle_auth_errors,
 	handle_error_output,
 	handle_output,
 	handle_platform_error_output,
 	render_action_result,
 )
+from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent
 
 _COLLECT_MARK_TYPE = 5
 
@@ -87,6 +92,20 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 	with get_recruiter_platform_instance(ctx, auth) as platform:
 		try:
 			result = platform.collect_geek(geek_id.strip(), security_id.strip())
+		except (AuthRequired, RecruiterAuthError):
+			recoverable, _ = error_contract_for_code("AUTH_REQUIRED")
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code="AUTH_REQUIRED",
+				message="登录态不可用，请重新登录后再收藏",
+				recoverable=recoverable,
+				details={**data, "collected": None},
+			)
+			return
+		except (TokenRefreshFailed, PlatformRiskError, RequestBudgetExceeded):
+			# 登录刷新 / 风控 / 预算各有统一停止契约，交给装饰器输出。
+			raise
 		except NotImplementedError:
 			handle_error_output(
 				ctx,
@@ -94,6 +113,27 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				code="NOT_SUPPORTED",
 				message="当前平台不支持收藏候选人",
 				details=data,
+			)
+			return
+		except Exception as exc:
+			# 单请求写操作的派发前失败（浏览器来源不可用、代理配置、首页导航、
+			# 内核缺失、编码 / 连接错误）都有明确「请求未发出」证据，仍交给
+			# 装饰器按真实错误码处理；其余异常可能发生在写请求之后，不能诱导重放。
+			if candidate_action_provably_unsent(exc):
+				raise
+			recoverable, _ = error_contract_for_code("ACTION_UNCONFIRMED")
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code="ACTION_UNCONFIRMED",
+				message="收藏结果未确认；请求可能已生效，请到官方页面核对收藏星标，不要直接重试",
+				recoverable=recoverable,
+				details={
+					**data,
+					"collected": None,
+					"outcome_unknown": True,
+					"replay_safe": False,
+				},
 			)
 			return
 		if not platform.is_success(result):
@@ -105,6 +145,9 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				fallback_message="收藏候选人失败",
 				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
 				write_response=True,
+				# 平台报错不等于“明确未收藏”：结果必须保持未知，避免调用方把
+				# collected=false 当成已确认的未生效。
+				extra_details={**data, "collected": None},
 			)
 			return
 		handle_output(

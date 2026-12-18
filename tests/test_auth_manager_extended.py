@@ -6,7 +6,9 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from _verify_client_helpers import install_verify_client
 
+from boss_agent_cli.api import endpoints
 from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 
 
@@ -159,29 +161,34 @@ def test_login_falls_back_to_patchright_when_cookie_invalid_and_cdp_down(
 
 
 @patch("boss_agent_cli.auth.manager.TokenStore")
-@patch("httpx.get")
-def test_verify_cookie_returns_true_when_code_zero(mock_get, mock_store_cls, tmp_path):
+@patch("httpx.Client")
+def test_verify_cookie_returns_true_when_code_zero(mock_client_cls, mock_store_cls, tmp_path):
 	mock_store_cls.return_value = _make_store()
 	mock_resp = MagicMock()
+	mock_resp.url = endpoints.USER_INFO_URL
 	mock_resp.json.return_value = {"code": 0, "zpData": {"name": "tester"}}
-	mock_get.return_value = mock_resp
+	install_verify_client(mock_client_cls, response=mock_resp)
 
 	manager = AuthManager(tmp_path)
 	result = manager._verify_cookie({"cookies": {"wt2": "abc"}, "user_agent": "UA"})
 	assert result is True
 	# 应使用 Cookie + UA
-	call = mock_get.call_args
-	assert call.kwargs["cookies"] == {"wt2": "abc"}
+	call = mock_client_cls.call_args
+	assert [
+		(cookie.name, cookie.value, cookie.domain, cookie.path) for cookie in call.kwargs["cookies"].jar
+	] == [("wt2", "abc", ".zhipin.com", "/")]
 	assert "UA" in call.kwargs["headers"]["User-Agent"]
+	assert call.kwargs["event_hooks"]["request"]
 
 
 @patch("boss_agent_cli.auth.manager.TokenStore")
-@patch("httpx.get")
-def test_verify_cookie_returns_false_when_code_nonzero(mock_get, mock_store_cls, tmp_path):
+@patch("httpx.Client")
+def test_verify_cookie_returns_false_when_code_nonzero(mock_client_cls, mock_store_cls, tmp_path):
 	mock_store_cls.return_value = _make_store()
 	mock_resp = MagicMock()
+	mock_resp.url = endpoints.USER_INFO_URL
 	mock_resp.json.return_value = {"code": 1001, "message": "need login"}
-	mock_get.return_value = mock_resp
+	install_verify_client(mock_client_cls, response=mock_resp)
 
 	manager = AuthManager(tmp_path)
 	result = manager._verify_cookie({"cookies": {"wt2": "stale"}})
@@ -189,11 +196,11 @@ def test_verify_cookie_returns_false_when_code_nonzero(mock_get, mock_store_cls,
 
 
 @patch("boss_agent_cli.auth.manager.TokenStore")
-@patch("httpx.get")
-def test_verify_cookie_returns_false_on_http_error(mock_get, mock_store_cls, tmp_path):
+@patch("httpx.Client")
+def test_verify_cookie_returns_false_on_http_error(mock_client_cls, mock_store_cls, tmp_path):
 	import httpx
 	mock_store_cls.return_value = _make_store()
-	mock_get.side_effect = httpx.ConnectError("no network")
+	install_verify_client(mock_client_cls, side_effect=httpx.ConnectError("no network"))
 
 	manager = AuthManager(tmp_path)
 	result = manager._verify_cookie({"cookies": {"wt2": "x"}})
@@ -201,13 +208,14 @@ def test_verify_cookie_returns_false_on_http_error(mock_get, mock_store_cls, tmp
 
 
 @patch("boss_agent_cli.auth.manager.TokenStore")
-@patch("httpx.get")
-def test_verify_cookie_returns_false_on_value_error(mock_get, mock_store_cls, tmp_path):
+@patch("httpx.Client")
+def test_verify_cookie_returns_false_on_value_error(mock_client_cls, mock_store_cls, tmp_path):
 	"""JSON 解析失败也要优雅返回 False。"""
 	mock_store_cls.return_value = _make_store()
 	mock_resp = MagicMock()
+	mock_resp.url = endpoints.USER_INFO_URL
 	mock_resp.json.side_effect = ValueError("not json")
-	mock_get.return_value = mock_resp
+	install_verify_client(mock_client_cls, response=mock_resp)
 
 	manager = AuthManager(tmp_path)
 	assert manager._verify_cookie({"cookies": {"wt2": "x"}}) is False

@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: "1"
+  RELEASE_PYTHON: "3.11.15"
+  UV_PYTHON: "3.11.15"
+  UV_LOCKED: "1"
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
@@ -16,8 +22,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # 发布门禁要证明 tag 提交属于 origin/master 的历史，需要完整历史。
+          fetch-depth: 0
           # 发布任务不推送提交，令牌不必留在 .git/config 里。
           persist-credentials: false
+
+      - name: Fetch master for ancestry check
+        run: git fetch origin master
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -26,12 +37,27 @@ jobs:
           enable-cache: false
 
       - name: Set up Python
-        run: uv python install 3.11
+        run: uv python install "$RELEASE_PYTHON"
 
       - name: Install dependencies
         # --locked：下面的产物校验带 --require-clean，uv 改写 uv.lock 会让发布
         # 因为「工作树不干净」失败；锁定安装则保证环境与提交的 lock 完全一致。
         run: uv sync --all-extras --locked
+
+      - name: Ruff
+        run: uv run ruff check src/ tests/ scripts/ mcp-server/ --output-format=github
+
+      - name: Mypy
+        run: uv run mypy src/boss_agent_cli
+
+      - name: Pre-commit
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      - name: CLI loads and schema envelope is valid
+        run: |
+          uv run boss --help > /dev/null
+          uv run boss schema --format native \
+            | python3 -c "import sys, json; d = json.load(sys.stdin); assert d['ok'], d; print('schema commands:', len(d['data']['commands']))"
 
       - name: Run tests
         run: uv run pytest tests/ -v --tb=short
@@ -41,7 +67,7 @@ jobs:
 
       - name: Verify release artifacts
         run: |
-          uv run python scripts/verify_release.py --artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --json
+          uv run python scripts/verify_release.py --artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --require-master --json
           python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts dist
 
       - id: handoff

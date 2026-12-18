@@ -75,7 +75,7 @@ Agent 调用 `boss schema` 一次，就能理解命令参数、返回格式和�
 ### Claude Code / MCP 一键集成
 
 ```bash
-claude mcp add boss-agent -- uvx --from boss-agent-cli[mcp] boss-mcp
+claude mcp add boss-agent -- uvx --from "boss-agent-cli[mcp]" boss-mcp
 ```
 
 接入后 Agent 自动获得调用能力。你只需要说：

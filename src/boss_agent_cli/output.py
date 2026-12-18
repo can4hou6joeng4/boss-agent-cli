@@ -80,6 +80,27 @@ _SENSITIVE_TEXT_PATTERNS = tuple(
 	)
 )
 
+#: ``--token SECRET`` 这类空格分隔的命令行参数不满足 ``key=value`` 形态，
+#: 上面的通用规则匹配不到；恢复命令和向导 next_action 可以原样照抄，真实密钥
+#: 同样不能出现在终端、截图、日志或 JSON 信封里。
+_CLI_SECRET_ARGUMENT = re.compile(
+	r"(?P<flag>--(?:api[-_]?key|token|stoken|password|passwd|secret|session(?:[-_]?id)?|cookie))"
+	r"(?P<sep>\s+)"
+	r"(?P<value>[^\s,;，。、；：（）「」『』【】《》！？…—]+)",
+	re.IGNORECASE,
+)
+
+
+def _redact_cli_secret_arguments(text: str) -> str:
+	def mask(match: re.Match[str]) -> str:
+		value = match.group("value")
+		if value.startswith("<") and value.endswith(">"):
+			# 恢复文案里的 --api-key <key> 是占位符，不是需要掩码的真实凭据。
+			return match.group(0)
+		return f"{match.group('flag')}{match.group('sep')}[REDACTED]"
+
+	return _CLI_SECRET_ARGUMENT.sub(mask, text)
+
 
 def _is_error_code_metadata(value: Any, path: SchemaPath = ()) -> bool:
 	"""Schema error-code metadata is public even when the code contains TOKEN.
@@ -234,7 +255,7 @@ def redact_sensitive_text(message: str) -> str:
 	redacted = _URL_TOKEN_USERINFO.sub(_redact_token_userinfo, redacted)
 	for pattern in _SENSITIVE_TEXT_PATTERNS:
 		redacted = pattern.sub(r"\g<key>\g<quote>\g<sep>[REDACTED]", redacted)
-	return redacted
+	return _redact_cli_secret_arguments(redacted)
 
 
 #: ``json.dumps`` 对整数做十进制转换时受 ``sys.get_int_max_str_digits()`` 限制

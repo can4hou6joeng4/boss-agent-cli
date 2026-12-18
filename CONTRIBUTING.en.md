@@ -80,7 +80,7 @@ Before investing in promotion, examples, or integrations, check those passive si
 3. **TDD first**: write failing tests, then implementation, then run the suite.
 4. **Lint + Test** locally:
    ```bash
-   uv run ruff check src/ tests/ mcp-server/
+   uv run ruff check src/ tests/ scripts/ mcp-server/
    uv run pytest tests/ -q
    ```
 5. **Commit** atomically — one logical change per commit.
@@ -120,7 +120,7 @@ Every command must output a JSON envelope to **stdout**:
 ```json
 {
   "ok": true,
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "command": "search",
   "data": [...],
   "pagination": {...},

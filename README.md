@@ -5,7 +5,7 @@
 
 # boss-agent-cli
 
-*🤖 面向真人与 AI Agent 的招聘平台 CLI —— 纯终端向导 · 福利筛选 · 双角色工作流 · JSON 信封。*
+*🤖 BOSS 直聘的 schema-driven CLI + MCP harness —— 真人终端向导 · Agent 能力发现 · 双角色工作流 · 可恢复执行。*
 
 [![Python](https://img.shields.io/badge/Python-≥3.11-3776AB?logo=python&logoColor=white&style=flat-square)](https://python.org)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
@@ -22,6 +22,8 @@
 </a>
 
 **[观看 48 秒发布会动画](demo/showcase/boss-agent-cli-showcase.mp4)** · [交互版](https://can4hou6joeng4.github.io/boss-agent-cli/keynote-animation/) · [终端交互演示](demo/demo-zh.gif) · 福利筛选 · 双角色工作流 · Agent 接入
+
+<sub>画面为历史 v3 演示；其中版本与能力数字不代表当前版本，当前能力以 <code>boss schema</code> 为准。</sub>
 
 </div>
 
@@ -43,8 +45,8 @@ boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟�
 - **HR 活跃度筛选**：`--active 3d` 只留最近活跃的 HR，避免把投递次数浪费在长期不上线的岗位上；`online` 只看列表、请求量与普通搜索相同，其余档位可能要逐个查职位详情，更慢、风控风险更高，低风险场景建议用 `--active online` —— `search --active`
 - **纯终端向导**：直接运行 `boss` 或 `boss wizard`，选择角色、平台和目标；同一 workflow 也可用 `--input-json`、run ID 或 MCP 推进和恢复
 - **本地候选池与统计**：查看详情后本地保存、读取带有效状态的网页职位收藏并仅同步有效项 / 用标签和备注复盘候选岗位、离线对比、查看漏斗统计 —— `shortlist` `stats` `watch` `preset` `favorites`
-- **AI 求职增强 + 本地模型**：JD 分析、简历润色、定向优化、候选池匹配、模拟面试、沟通指导；本地模型权重外置，支持 Ollama/vLLM OpenAI 兼容接口 —— `ai analyze-jd` `ai local configure` `ai local smoke`
-- **Schema 驱动 + JSON 信封**：stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封，`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK
+- **AI 求职增强 + 本地模型**：JD 分析、简历润色、定向优化、关键词建议、候选池匹配、模拟面试、沟通指导；本地模型权重外置，支持 Ollama/vLLM OpenAI 兼容接口 —— `ai analyze-jd` `ai suggest-keywords` `ai resume-optimize` `ai interview-prep` `ai chat-coach` `ai local configure` `ai local smoke`
+- **Schema 驱动 + JSON 信封**：stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封，`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK；MCP server 提供 92 个已实现工具
 - **招聘者完整链路**：先确认招聘者身份，再进入候选人搜索、推荐牛人、收藏推荐候选人、首次招呼、工作地点、附件简历接收与下载、简历、聊天/最近消息、回复和职位管理 —— `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **平台抽象**：`Platform` / `RecruiterPlatform` 双注册表 + `--platform` 全局选项；当前注册平台为 `zhipin`（BOSS 直聘）
 
@@ -66,6 +68,10 @@ boss --json platforms
 - **求职者或招聘者**：运行 `boss` 进入终端向导。需要操作平台时，再按[上手指南](docs/getting-started.md)登录。
 - **Agent 集成**：从 [Agent Quickstart](docs/agent-quickstart.md) 开始，或直接查看下方 MCP 配置。
 - **验证与贡献**：运行[离线 fixture 评测](evals/README.md)检查预置轨迹与评分规则（不是线上性能基准），或阅读[贡献指南](CONTRIBUTING.md)。
+
+### ⬆️ 从 3.x 升级到 4.x
+
+4.x 使用七键信封 2.0。若同时使用兼容宿主（boss-harness），请先升级宿主再升级后端；旧宿主可能只识别 1.x，暂时无法升级时继续使用 `boss-agent-cli==3.9.98`。4.1 起 `--cdp-url` 只接受本机回环地址，远程调试端点会被拒绝。差异见 [4.0.0 发布说明](docs/releases/4.0.0.md) 与 [4.1.0 发布说明](docs/releases/4.1.0.md)，本文不重复逐版本日志。
 
 ## 🔗 合作推广：OpenDesign Go
 
@@ -154,6 +160,7 @@ with BossClient(AuthManager(...)) as client:
 - **简历 / AI**：`resume` · `me` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai fit` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
 - **系统 / workflow**：`wizard` · `schema` · `platforms` · `export` · `config` · `clean`
 - **候选者动作**：`greet` · `batch-greet` · `apply` · `exchange` · `chat` · `chatmsg` · `chat-summary` · `mark` · `interviews` · `pipeline` · `digest` · `follow-up`
+- **招聘自动化**：`agent run` · `agent train` · `agent review list/approve/reject` · `agent pending list` · `agent stats` · `agent history` · `agent control` · `agent stop` · `agent crawl`
 - **招聘者**：`hr whoami/applications/candidates/recommendations/collect/greet/location/resume/chat/chatmsg/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 
 完整命令表、参数与福利筛选原理见 **[命令参考](docs/commands.md)**；能力真源是 `boss schema`（支持 `--format openai-tools` / `anthropic-tools` / `mcp-tools` 导出工具定义）。
@@ -199,10 +206,11 @@ boss config reset log_level         # 恢复单个配置项的默认值
 
 ```
 CLI (Click)
-  └─ 兼容运行元数据（assisted / research 均开放已实现能力）
-       └─ AuthManager ── 用户主动登录态（Fernet + PBKDF2 机器绑定加密）
-       └─ Platform 双注册表 ── BossPlatform / BossRecruiterPlatform
-       └─ BossClient ── httpx + 节流（高斯延迟）；兼容 CDP / patchright 登录与导出
+  └─ Wizard / WorkflowRunner（TTY + headless JSON + 持久化 run 状态）
+       ├─ 兼容运行元数据（assisted / research 兼容；无模式门禁）
+       ├─ AuthManager ── 用户主动登录态（Fernet + PBKDF2 机器绑定加密）
+       ├─ Platform 双注册表 ── BossPlatform / BossRecruiterPlatform
+       ├─ BossClient ── httpx + 节流（高斯延迟）；兼容 CDP / patchright 登录与导出
        └─ CacheStore（SQLite WAL） · AIService（OpenAI-compatible / Ollama / vLLM）
             └─ output.py → JSON 信封 → stdout
 ```

@@ -21,7 +21,7 @@ from typing import Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-	("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "--output-format=concise")),
+	("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "mcp-server", "--output-format=concise")),
 	("pytest", ("pytest", "-q")),
 	("mypy", ("mypy", "src/boss_agent_cli")),
 )
@@ -48,11 +48,9 @@ class StepResult:
 
 
 def _resolve_command(command: Sequence[str]) -> tuple[str, ...]:
-	if shutil.which(command[0]):
-		return tuple(command)
 	uv = shutil.which("uv")
 	if uv:
-		return (uv, "run", *command)
+		return (uv, "run", "--locked", *command)
 	return tuple(command)
 
 

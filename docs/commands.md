@@ -75,6 +75,8 @@ BOSS 的 code `31`（IP/环境限制）/ `32`（账号限制）/ `35` / `36`、�
 
 浏览器来源耗尽（`BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE` / `BROWSER_DISABLED`）的信封同样保留本次数据目录与平台：`error.recovery_action`、`hints.next_actions` 与 `hints.operator_actions` 里出现的 `doctor`、`status --live`、`login --cdp`、`clean --risk-lock` 都改写成 `boss --data-dir <绝对路径> ...`。`doctor` 检查的是该目录的登录态、缓存与风险锁；静态 `boss schema` 与来源策略表本身仍展示通用示例。
 
+`--cdp-url` / `config set cdp_url` 只接受 `127.0.0.1`、`::1` 或字面量 `localhost` 上的本机 HTTP(S) 调试地址，且 `/json/version`、`/json` 返回的 WebSocket 必须与基址同主机、同端口。远程 CDP 地址会被拒绝；需要远程调试时应在目标机器本地运行 CLI。
+
 ### 浏览器 Cookie 提取与 macOS 钥匙串
 
 `boss login` 默认先从本机浏览器提取 BOSS Cookie，按 chrome、firefox、edge、brave、opera、chromium、vivaldi、arc、librewolf、safari 的顺序尝试，`--cookie-source` 可只指定一个。macOS 上 Chromium 系浏览器的 Cookie 由钥匙串里的「<浏览器> Safe Storage」加密，读取时系统会弹出授权框。CLI 会先以只读方式查看 Cookie 库中明文的域名和名称两列：确认某个浏览器没有 `zhipin.com` 的 `wt2` 登录记录，就直接跳过它，不读取钥匙串；找不到 Cookie 库或无法读取时，仍按原方式交给 browser-cookie3。这一步不读取任何 Cookie 值。同一浏览器有多个配置（Default、Profile 1……）时，macOS 上直接读取含登录记录的那个配置（按 Default、Profile N、测试版的顺序取第一个），钥匙串仍只读一次；其他系统仍由 browser-cookie3 读取默认配置。`boss doctor` 默认不读取浏览器 Cookie，`--probe-cookies` 走同一套逻辑。显式用 `--cookie-source` 指定浏览器却没提取到时，stderr 会说明是读取失败还是该浏览器没有登录 Cookie；拿不到解密密钥（macOS 钥匙串未授权、Windows 上新版 Chrome / Edge 的 App-Bound 加密、Linux 密钥环未解锁）时，提示改用 `--cdp` 或 `--curl-file`。自动探测全部落空时，只汇总无法解密的浏览器。
@@ -260,7 +262,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 | `boss hr chat` | 查看候选人沟通列表 |
 | `boss hr chatmsg <friend_id>` | 查看候选人聊天记录 |
 | `boss hr last-messages [--friend-id <id>]` | 批量查看候选人最近消息摘要 |
-| `boss hr jobs list [--page N]` / `offline` / `online` | 职位管理列表与上下线。`list` 读取 `data/list`，默认第 1 页，并把平台的 `page` / `hasMore` / `totalSize` 映射到信封 `pagination`（`hasMore` 缺失时为 `null`） |
+| `boss hr jobs list [--page N]` / `offline` / `online` / `detail <enc_job_id>` | 职位管理列表、详情与上下线。`list` 读取 `data/list`，默认第 1 页，并把平台的 `page` / `hasMore` / `totalSize` 映射到信封 `pagination`（`hasMore` 缺失时为 `null`） |
 | `boss hr candidates <keyword>` | 搜索和筛选候选人 |
 | `boss hr reply <friend_id> <message>` | 回复候选人消息 |
 | `boss hr request-resume <friend_id>` | 请求候选人分享附件简历 |
@@ -273,7 +275,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 
 `boss --role recruiter agent history` 从本地 `automation/action-log.jsonl` 按追加顺序倒序返回有限的历史事件，不登录、不请求平台、不改写日志。`--limit` 默认为 50（允许 1–500），`--status` 可按 `AUTO_EXECUTED`、`DRY_RUN`、`STOPPED_BY_SAFETY` 等事件状态筛选。信封 `pagination` 返回 `returned`、`order=desc`、筛选状态和 `has_more`；`has_more` 仅表示读到了额外的匹配事件。`skipped_oversized_lines` 是本次扫描中因单行超过 1 MiB 而跳过的行数，不统计未扫描的行，也无法判断超限行是否匹配筛选条件。该值大于 0 时同时给出人工提示，即使 `has_more=false`，历史也可能不完整。MCP 工具 `boss_agent_history` 使用相同的参数和结果契约。
 
-招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr collect` 只实现已核实的加入收藏：单次 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（取推荐卡片 `encryptGeekId`）、`securityId`（同一张卡片）。不加参数时返回 `CONFIRMATION_REQUIRED`；`--dry-run` 只预览、不登录、不请求平台。停止开关打开时在任何请求之前拒绝。成功信封给出 `collected=true` 和 `mark_type=5`，不回显 `securityId`。取消收藏和收藏列表缺少脱敏协议，不在本命令里猜测。
+招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `collect` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr collect` 只实现已核实的加入收藏：单次 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（取推荐卡片 `encryptGeekId`）、`securityId`（同一张卡片）。不加参数时返回 `CONFIRMATION_REQUIRED`；`--dry-run` 只预览、不登录、不请求平台。停止开关打开时在任何请求之前拒绝。成功信封给出 `collected=true` 和 `mark_type=5`，不回显 `securityId`。取消收藏和收藏列表缺少脱敏协议，不在本命令里猜测。
 
 ```bash
 boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --dry-run

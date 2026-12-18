@@ -21,11 +21,15 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 import httpx
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
+from boss_agent_cli.api.browser_urls import is_secure_zhipin_url
 from boss_agent_cli.api.httpx_helpers import (
 	PAGE_IDENTITY_HEADERS,
+	OutboundRequestBlocked,
 	add_stoken_to_get_params,
 	new_trace_id,
 	browser_headers,
+	domain_bound_cookies,
+	guard_outbound_request,
 	merge_response_cookies,
 	referer_header,
 )
@@ -417,12 +421,15 @@ class _BaseHttpClient:
 			headers = browser_headers(self._DEFAULT_HEADERS, token)
 			self._client = httpx.Client(
 				base_url=self._BASE_URL,
-				cookies=token.get("cookies", {}),
+				cookies=domain_bound_cookies(token.get("cookies", {})),
 				headers=headers,
 				follow_redirects=True,
 				timeout=30,
 				# 真机全是 HTTP/2；HTTP/1.1 的请求在协议层就与浏览器不同。
 				http2=True,
+				# 每一跳（含重定向）发送前校验 HTTPS + BOSS 域：客户端默认头里
+				# 带页面身份信息，不能让跨域 / 明文第二跳先收到再事后拒绝。
+				event_hooks={"request": [guard_outbound_request]},
 			)
 		return self._client
 
@@ -545,6 +552,10 @@ class _BaseHttpClient:
 					if isinstance(error, PlatformRiskError):
 						self._record_cdp_risk_lock(error=error)
 						raise
+					if isinstance(error, OutboundRequestBlocked):
+						# guard 在请求真正发出之前就失败了：这是确定性的目标地址
+						# 违规，不是可重试的网络故障（Issue #3531）。
+						raise PlatformResponseInvalid(str(error)) from None
 					if (
 						write_possible
 						and isinstance(error, (httpx.TransportError, httpx.TooManyRedirects))
@@ -569,6 +580,14 @@ class _BaseHttpClient:
 					self._throttle.mark()
 				self._merge_cookies(resp)
 
+				try:
+					final_url = str(resp.url)
+				except Exception:
+					# 无法确认最终主机时按非平台响应 fail closed，绝不能继续解析正文。
+					final_url = ""
+				if not is_secure_zhipin_url(final_url):
+					raise PlatformResponseInvalid("平台响应跳转到非 BOSS 域名或非 HTTPS 地址，已拒绝处理")
+
 				# HTTP 状态和“安全验证”文案不能先覆盖风险业务码，更不能触发自动换登录通道。
 				try:
 					payload = resp.json()
@@ -583,10 +602,6 @@ class _BaseHttpClient:
 				if data is not None:
 					self._raise_platform_risk_response(data)
 				try:
-					try:
-						final_url = str(resp.url)
-					except (AttributeError, RuntimeError):
-						final_url = ""
 					response_headers = getattr(resp, "headers", {})
 					page_risk = platform_risk_page_response(
 						url=final_url,

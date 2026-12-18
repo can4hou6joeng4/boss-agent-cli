@@ -1,7 +1,13 @@
 from pathlib import Path
 from typing import Any
 
+from boss_agent_cli.api.browser_urls import is_secure_zhipin_url
 from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.httpx_helpers import (
+	OutboundRequestBlocked,
+	domain_bound_cookies,
+	guard_outbound_request,
+)
 from boss_agent_cli.api.proxy import ProxyConfigurationError, resolve_proxy
 from boss_agent_cli.api.request_budget import RequestBudgetExceeded
 from boss_agent_cli.api.zhipin_errors import is_platform_success_code, normalize_risk_code
@@ -358,20 +364,30 @@ class AuthManager:
 			from boss_agent_cli.api.client import AccountRiskError, PlatformRateLimitError
 			from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
 
-			resp = httpx.get(
-				endpoints.USER_INFO_URL,
-				cookies=token.get("cookies", {}),
+			# 平台可能以 302 把请求送到 403 / verify / security 页：不跟随重定向
+			# 时响应体是空的重定向页、resp.url 仍是原地址，风控页判定不命中，
+			# 风险锁也不会落盘（Issue #2236）。与 _base_client 的最终 URL 口径一致。
+			# 同时给每一跳挂出站 guard：跨域 / HTTPS→HTTP 第二跳必须在发送前中止，
+			# 不能先把 Cookie 与 Referer 交出去再校验最终 URL（Issue #3531）。
+			with httpx.Client(
+				cookies=domain_bound_cookies(token.get("cookies", {})),
 				headers={
 					"User-Agent": token.get("user_agent")
 					or "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
 					"Referer": "https://www.zhipin.com/",
 				},
 				timeout=10,
-				# 平台可能以 302 把请求送到 403 / verify / security 页：不跟随重定向
-				# 时响应体是空的重定向页、resp.url 仍是原地址，风控页判定不命中，
-				# 风险锁也不会落盘（Issue #2236）。与 _base_client 的最终 URL 口径一致。
 				follow_redirects=True,
-			)
+				event_hooks={"request": [guard_outbound_request]},
+			) as client:
+				resp = client.get(endpoints.USER_INFO_URL)
+			try:
+				final_url = str(resp.url)
+			except Exception:
+				# 无法确认最终主机时不能把响应正文当作平台结果。
+				return False
+			if not is_secure_zhipin_url(final_url):
+				return False
 			try:
 				data = resp.json()
 			except (ValueError, RecursionError):
@@ -380,10 +396,6 @@ class AuthManager:
 				data = None
 			if isinstance(data, dict):
 				raise_platform_risk_response(data)
-			try:
-				final_url = str(resp.url)
-			except (AttributeError, RuntimeError):
-				final_url = ""
 			page_risk = platform_risk_page_response(
 				url=final_url,
 				content_type=str(getattr(resp, "headers", {}).get("content-type", "")),
@@ -412,6 +424,10 @@ class AuthManager:
 		except PlatformRiskError as error:
 			self._record_cdp_risk_lock(error=error, token=token)
 			raise
+		except OutboundRequestBlocked:
+			# 出站 guard 在发送前中止：这不是登录态失效的证据，也不应触发换通道；
+			# 明确返回 False，让调用方按原有流程处理。
+			return False
 		except (httpx.HTTPError, ValueError, KeyError):
 			return False
 

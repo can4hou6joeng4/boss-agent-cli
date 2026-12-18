@@ -1,10 +1,80 @@
-"""浏览器通道共用的 URL 常量与平台域名校验（api / auth / automation / doctor 共用的单一实现）。"""
+"""浏览器通道共用的 URL 常量、回环校验与平台域名校验（api / auth / automation / doctor 共用的单一实现）。"""
 
-from urllib.parse import urlparse
+import ipaddress
+from urllib.parse import SplitResult, urlparse, urlsplit
 
 DEFAULT_CDP_URL = "http://localhost:9222"
 
 _ZHIPIN_HOST = "zhipin.com"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def _normalize_host(host: str) -> str:
+	if not isinstance(host, str):
+		return ""
+	normalized = host.lower()
+	if normalized.endswith("."):
+		normalized = normalized[:-1]
+	if normalized.startswith("[") and normalized.endswith("]"):
+		normalized = normalized[1:-1]
+	return normalized
+
+
+def is_loopback_host(host: str) -> bool:
+	"""只接受字面量本机回环主机，拒绝 ``localhost.evil`` 这类子串陷阱。
+
+	IPv4 / IPv6 统一交给 ``ipaddress`` 判定，于是 ``[0:0:0:0:0:0:0:1]`` 这类
+	等价写法与 ``::1`` 同样被接受；域名仍只认字面量 ``localhost``，不做任何
+	后缀或子串匹配。
+	"""
+	normalized = _normalize_host(host)
+	if normalized in _LOOPBACK_HOSTS:
+		return True
+	if not normalized:
+		return False
+	try:
+		return ipaddress.ip_address(normalized).is_loopback
+	except ValueError:
+		return False
+
+
+def _parse_cdp_url(url: str, schemes: frozenset[str]) -> SplitResult | None:
+	"""解析并校验 CDP 地址中与主机、凭据、端口有关的安全边界。"""
+	if not isinstance(url, str) or not url:
+		return None
+	try:
+		parsed = urlsplit(url)
+		port = parsed.port
+	except (TypeError, ValueError):
+		return None
+	if parsed.scheme not in schemes:
+		return None
+	# 空用户名（``http://@localhost``）同样属于 userinfo，不能因为值为空就放行。
+	if parsed.username is not None or parsed.password is not None:
+		return None
+	if port == 0 or not is_loopback_host(parsed.hostname or ""):
+		return None
+	return parsed
+
+
+def is_valid_cdp_http_url(url: str) -> bool:
+	"""CDP HTTP base 必须是本机回环的 http(s) 地址且不含 userinfo。"""
+	return _parse_cdp_url(url, frozenset({"http", "https"})) is not None
+
+
+def is_valid_cdp_ws_url(url: str, expected_http_url: str | None = None) -> bool:
+	"""CDP WebSocket 必须是回环 ws(s)；给出 base 时还须与其同 host、同 port。"""
+	parsed_ws = _parse_cdp_url(url, frozenset({"ws", "wss"}))
+	if parsed_ws is None:
+		return False
+	if expected_http_url is None:
+		return True
+	parsed_http = _parse_cdp_url(expected_http_url, frozenset({"http", "https"}))
+	if parsed_http is None:
+		return False
+	ws_host = _normalize_host(parsed_ws.hostname or "")
+	http_host = _normalize_host(parsed_http.hostname or "")
+	return ws_host == http_host and parsed_ws.port == parsed_http.port
 
 
 def _is_platform_url(url: str, expected_host: str) -> bool:
@@ -21,4 +91,20 @@ def _is_platform_url(url: str, expected_host: str) -> bool:
 
 
 def is_zhipin_url(url: str) -> bool:
+	return _is_platform_url(url, _ZHIPIN_HOST)
+
+
+def is_secure_zhipin_url(url: str) -> bool:
+	"""只有 HTTPS 的 BOSS 域（含子域）才是可信平台地址。
+
+	``is_zhipin_url`` 刻意保持「只看主机」的历史语义（页面对象、诊断文本等
+	调用方只关心主机）；凡是携带登录态、会把响应正文当作平台结果的出站请求
+	与最终响应校验，都必须再要求 HTTPS，防止 302 把请求降级到明文。
+	"""
+	try:
+		parsed = urlparse(url)
+	except (TypeError, ValueError):
+		return False
+	if parsed.scheme.lower() != "https":
+		return False
 	return _is_platform_url(url, _ZHIPIN_HOST)

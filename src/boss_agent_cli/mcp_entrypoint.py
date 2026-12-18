@@ -9,7 +9,10 @@ def run(argv: list[str] | None = None) -> None:
 	try:
 		from boss_agent_cli.mcp_server import run as run_server
 	except ModuleNotFoundError as exc:
-		if exc.name != "mcp":
+		# mcp_server 在导入 mcp 之前先导入 jsonschema；基础安装两者都没有时，
+		# 首先抛出的原因是 jsonschema。只把这两个可选 SDK 依赖视为未安装，
+		# 其余传递依赖错误（如 starlette）仍原样抛出。
+		if exc.name not in {"mcp", "jsonschema"}:
 			raise
 		from boss_agent_cli.services.install_extras import extras_requirement
 

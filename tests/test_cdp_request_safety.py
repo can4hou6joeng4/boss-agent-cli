@@ -176,7 +176,7 @@ def test_non_cdp_job_card_keeps_httpx_first(tmp_path):
 def test_non_cdp_low_risk_reads_stay_on_httpx(tmp_path):
 	client = BossClient(FakeAuth(tmp_path))
 	http_client = MagicMock()
-	response = MagicMock(status_code=200, text="{}", cookies={})
+	response = MagicMock(url=endpoints.DETAIL_URL, status_code=200, text="{}", cookies={})
 	response.json.return_value = {"code": 0}
 	http_client.request.return_value = response
 	client._client = http_client

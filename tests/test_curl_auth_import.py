@@ -1,5 +1,5 @@
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from click.testing import CliRunner
@@ -164,15 +164,19 @@ def test_login_curl_file_option_is_in_schema_and_reads_utf8(tmp_path):
 
 def test_import_verifies_user_info_instead_of_replaying_curl(tmp_path):
 	from boss_agent_cli.api import endpoints
+	from _verify_client_helpers import install_verify_client
 
 	manager = AuthManager(tmp_path)
-	with patch("httpx.get") as get, patch.object(manager._store, "save"):
-		get.return_value.json.return_value = {"code": 0}
+	with patch("httpx.Client") as client_cls, patch.object(manager._store, "save"):
+		response = MagicMock()
+		response.url = endpoints.USER_INFO_URL
+		response.json.return_value = {"code": 0}
+		install_verify_client(client_cls, response=response)
 		manager.import_curl(_CURL + " --request POST --data-raw 'must-not-send'")
-	get.assert_called_once()
-	assert get.call_args.args == (endpoints.USER_INFO_URL,)
-	assert "data" not in get.call_args.kwargs
-	assert "must-not-send" not in str(get.call_args)
+	client = client_cls.return_value.__enter__.return_value
+	client.get.assert_called_once_with(endpoints.USER_INFO_URL)
+	assert "data" not in client.get.call_args.kwargs
+	assert "must-not-send" not in str(client.get.call_args)
 
 
 def test_parse_curl_rejects_conflicting_cookies():

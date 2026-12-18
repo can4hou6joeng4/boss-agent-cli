@@ -204,6 +204,19 @@ def test_page_code36_latches_original_account_risk(tmp_path):
 	assert error.value.details["risk_lock"]["reason"] == "ACCOUNT_RISK"
 
 
+def test_page_code38_during_send_latches_account_risk(tmp_path):
+	"""页面事件 38 与响应体解析同口径：立即停动作并落账号风险锁。"""
+	events = [{"kind": "http_risk", "path": "/wapi/zpchat/x", "code": 38, "message": "请完成身份验证"}]
+	client, _ = _client(tmp_path, events=events)
+	result = client.send_message_by_friend(1, "你好")
+	assert result["code"] == 38
+	assert BossRecruiterPlatform(client).parse_error(result)[0] == "ACCOUNT_RISK"
+	lock = cdp_risk_lock.read_lock(tmp_path)
+	assert lock is not None and lock.reason == "ACCOUNT_RISK" and lock.platform_code == 38
+	with pytest.raises(AccountRiskError):
+		client.send_message_by_friend(1, "x")
+
+
 @pytest.mark.parametrize("code", [35, "35"])
 def test_page_code35_stops_history_polls_and_latches_original_code(tmp_path, code):
 	client, browser = _client(tmp_path, events=[{"kind": "http_risk", "path": "/wapi/zpchat/x", "code": code}])

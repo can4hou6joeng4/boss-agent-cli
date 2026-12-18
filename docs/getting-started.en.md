@@ -20,7 +20,7 @@ uv sync --all-extras
 uv run patchright install chromium
 ```
 
-## 2. Local preflight
+## 2. Environment preflight (includes one site probe by default)
 
 ```bash
 boss doctor

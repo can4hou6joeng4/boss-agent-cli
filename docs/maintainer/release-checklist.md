@@ -25,20 +25,22 @@ for feature batches and major versions for breaking changes.
 
 ### Independent artifact acceptance
 
-Freeze the tracked source first. With uv 0.13.12 and Python 3.11, build from `git archive HEAD` using the version's build constraints and a fixed `SOURCE_DATE_EPOCH`. Hand off the wheel and sdist privately for independent acceptance. Only after acceptance add `release-receipts/v<version>.toml` with the integer `source_date_epoch` and a `[sha256]` table mapping both exact, quoted filenames to their accepted digests. Do not generate the receipt during publication. The receipt directory is excluded from both distributions. Rebuild and compare again after recording it; changed bytes require new acceptance, not a checksum refresh.
+Freeze the tracked source first. With uv 0.13.12 and Python 3.11.15, build from `git archive HEAD` using the version's build constraints and a fixed `SOURCE_DATE_EPOCH`. Hand off the wheel and sdist privately for independent acceptance. Only after acceptance add `release-receipts/v<version>.toml` with the integer `source_date_epoch` and a `[sha256]` table mapping both exact, quoted filenames to their accepted digests. Do not generate the receipt during publication. The receipt directory is excluded from both distributions. Rebuild and compare again after recording it; changed bytes require new acceptance, not a checksum refresh.
 
 The tag workflow rejects missing or extra files and mismatches before any release channel runs. Each publishing job downloads the preflight artifact by ID and verifies it against the receipt again. The release image installs that wheel, not a source rebuild.
 
 ## 2. Local verification
 
 ```bash
-uv sync --all-extras
+uv sync --all-extras --locked
 uv run pytest tests/ -q
-uv run ruff check src/ tests/
+uv run ruff check src/ tests/ scripts/ mcp-server/
 uv run mypy src/boss_agent_cli
+uv run pre-commit run --all-files --show-diff-on-failure
 uv run boss --help
 uv run boss schema --format native
 BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
+uv run python evals/run_eval.py --mode fixture
 git diff --check
 ```
 
@@ -54,7 +56,7 @@ git diff --check
 ```bash
 uv build --out-dir dist/release-check
 uv run python scripts/verify_release.py --artifacts dist/release-check --json
-uv run python scripts/verify_release.py --artifacts dist/release-check --fresh-install --python 3.11 --require-clean --json
+uv run python scripts/verify_release.py --artifacts dist/release-check --fresh-install --python 3.11.15 --require-clean --json
 ```
 
 Use a dedicated output directory containing exactly one wheel and one sdist for the
@@ -82,10 +84,13 @@ fixture` is a pure local scoring pass and may be run inside an active agent
 session; only `--mode external`, which launches an external runner, needs a
 standalone terminal.
 
-The tag-triggered `release.yml` runs the same artifact check
-(`--artifacts dist --tag "$GITHUB_REF_NAME" --require-clean`) between `uv build`
-and `uv publish`, so a tag that does not match `pyproject.toml` fails before
-anything reaches PyPI.
+The tag-triggered `release.yml` fetches full history, reruns ruff, mypy,
+pre-commit, the CLI/schema smoke tests, and the full offline test suite before
+building the accepted distributions. It then verifies the artifacts with
+`--artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --require-master`
+and checks the release receipt. A tag that does not match `pyproject.toml`, a
+commit outside `origin/master`, or an incomplete sdist fails before anything
+reaches PyPI.
 The release build installs dependencies without restoring any cache; the
 reasons are in `docs/maintainer/branch-protection.md` under "Workflow rules".
 
@@ -111,7 +116,7 @@ target, then verify and push it:
 ```bash
 git tag -a vX.Y.Z -m "vX.Y.Z" origin/master
 test "$(git rev-parse 'vX.Y.Z^{commit}')" = "$(git rev-parse origin/master)"
-uv run python scripts/verify_release.py --artifacts dist/release-check --tag vX.Y.Z --require-clean --json
+uv run python scripts/verify_release.py --artifacts dist/release-check --tag vX.Y.Z --require-clean --require-master --json
 git push origin vX.Y.Z
 ```
 
@@ -129,7 +134,7 @@ uv publish
 - Verify the published version in a fresh temporary environment (replace `X.Y.Z`):
 
   ```bash
-  uv run python scripts/verify_release.py --pypi-version X.Y.Z --python 3.11 --json
+  uv run python scripts/verify_release.py --pypi-version X.Y.Z --python 3.11.15 --json
   ```
 
   This explicitly downloads packages from PyPI, checks CLI/MCP contracts, and

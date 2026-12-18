@@ -13,7 +13,7 @@ Applies to the current `boss-agent-cli` open-capability CLI contract as of Augus
 Preferred path: connect the MCP server (Claude Code supports MCP).
 
 ```bash
-claude mcp add boss-agent -- uvx --from boss-agent-cli[mcp] boss-mcp
+claude mcp add boss-agent -- uvx --from "boss-agent-cli[mcp]" boss-mcp
 ```
 
 If you prefer a rules-file workflow, you can add guidance like this:

@@ -200,7 +200,14 @@ Default path:
 
 **Design constraints**:
 - `stdio` remains the default behavior so existing integrations do not break
-- HTTP transports bind to `127.0.0.1` by default; exposing them remotely requires an explicit `--host 0.0.0.0`
+- HTTP/SSE transports bind to `127.0.0.1` by default and enable DNS rebinding
+  protection; only `127.0.0.1`, `localhost`, and `[::1]` Host/Origin values are
+  accepted by default
+- Remote exposure requires both an explicit listen address and an allowlist, for
+  example: `boss-mcp --transport http --host 0.0.0.0 --allow-host 192.168.1.5:8765 --allow-origin http://192.168.1.5:8765`
+- `--allow-host` / `--allow-origin` are repeatable; open `*` wildcards are
+  rejected. Behind a reverse proxy, list the external Host and Origin that
+  clients actually send, not the proxy's `127.0.0.1` upstream
 - Authentication and TLS are not built in; add them via a reverse proxy when needed
 
 ## Other agent hosts

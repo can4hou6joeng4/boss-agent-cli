@@ -40,10 +40,10 @@ jobs:
       - name: Install dependencies
         run: |
           uv python install
-          uv sync --all-extras
+          uv sync --all-extras --locked
 
       - name: Ruff
-        run: uv run ruff check src/boss_agent_cli tests scripts --output-format=github
+        run: uv run ruff check src/boss_agent_cli tests scripts mcp-server --output-format=github
 
       - name: Mypy
         run: uv run mypy src/boss_agent_cli

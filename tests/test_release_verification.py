@@ -37,7 +37,7 @@ def metadata(version=VERSION, extra=""):
 	return f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n{extra}\n".encode()
 
 
-def make_artifacts(directory, *, version=VERSION, package_version=None, member=None):
+def make_artifacts(directory, *, version=VERSION, package_version=None, member=None, sdist_members=()):
 	directory.mkdir(parents=True, exist_ok=True)
 	wheel = directory / f"boss_agent_cli-{version}-py3-none-any.whl"
 	with zipfile.ZipFile(wheel, "w") as archive:
@@ -49,7 +49,19 @@ def make_artifacts(directory, *, version=VERSION, package_version=None, member=N
 		info = tarfile.TarInfo(f"boss_agent_cli-{version}/PKG-INFO")
 		info.size = len(raw)
 		archive.addfile(info, io.BytesIO(raw))
+		for name in sdist_members:
+			member_info = tarfile.TarInfo(name)
+			member_info.size = len(b"placeholder")
+			archive.addfile(member_info, io.BytesIO(b"placeholder"))
 	return wheel
+
+
+def sdist_members(*paths):
+	return [
+		f"boss_agent_cli-{VERSION}/",
+		f"boss_agent_cli-{VERSION}/PKG-INFO",
+		*(f"boss_agent_cli-{VERSION}/{path}" for path in paths),
+	]
 
 
 def source_tree(root):
@@ -80,6 +92,7 @@ def options(artifacts=None, **kwargs):
 		timeout=10,
 		require_clean=False,
 		tag=None,
+		require_master=False,
 		json=True,
 	)
 	return argparse.Namespace(**(values | kwargs))
@@ -183,9 +196,74 @@ def test_artifacts_reject_members_that_git_does_not_track(verifier, tmp_path):
 		verifier.check_tracked_members(["boss_agent_cli/private_module.py"], tracked, version=VERSION)
 
 
+def test_sdist_completeness_accepts_all_tracked_files(verifier):
+	tracked = {
+		"README.md",
+		"docs/assets/social-preview.html",
+		"tests/test_recruiter_client.py",
+	}
+	result = verifier.check_sdist_completeness(
+		sdist_members(*tracked),
+		tracked,
+		version=VERSION,
+	)
+	assert result["ok"] is True
+	assert result["tracked_count"] == 3
+	assert result["required_count"] == 3
+	assert result["included_count"] == 3
+	assert result["missing"] == []
+
+
+def test_sdist_completeness_rejects_missing_social_preview(verifier):
+	tracked = {"README.md", "docs/assets/social-preview.html"}
+	with pytest.raises(verifier.VerificationError, match="docs/assets/social-preview.html"):
+		verifier.check_sdist_completeness(sdist_members("README.md"), tracked, version=VERSION)
+
+
+def test_sdist_completeness_rejects_missing_tracked_test(verifier):
+	tracked = {"README.md", "tests/test_recruiter_client.py"}
+	with pytest.raises(verifier.VerificationError, match="tests/test_recruiter_client.py"):
+		verifier.check_sdist_completeness(sdist_members("README.md"), tracked, version=VERSION)
+
+
+def test_sdist_completeness_allows_only_explicit_exclusions(verifier):
+	tracked = {
+		"README.md",
+		"release-receipts/v4.0.0.constraints",
+		"demo/demo-en.gif",
+		"demo/showcase/boss-agent-cli-showcase.mp4",
+	}
+	result = verifier.check_sdist_completeness(sdist_members("README.md"), tracked, version=VERSION)
+	assert result["excluded"] == [
+		"demo/demo-en.gif",
+		"demo/showcase/boss-agent-cli-showcase.mp4",
+		"release-receipts/v4.0.0.constraints",
+	]
+	with pytest.raises(verifier.VerificationError, match="boss-agent-cli-showcase-thumb.jpg"):
+		verifier.check_sdist_completeness(
+			sdist_members("README.md"),
+			tracked | {"demo/showcase/boss-agent-cli-showcase-thumb.jpg"},
+			version=VERSION,
+		)
+
+
+def test_sdist_completeness_truncates_missing_list(verifier):
+	tracked = {f"docs/missing-{index:02}.md" for index in range(25)}
+	with pytest.raises(verifier.VerificationError) as error:
+		verifier.check_sdist_completeness([], tracked, version=VERSION)
+	message = str(error.value)
+	assert "docs/missing-19.md" in message
+	assert "docs/missing-20.md" not in message
+	assert "其余 5 个已截断" in message
+
+
 def test_artifact_check_reads_the_tracked_file_list(verifier, tmp_path, monkeypatch):
 	"""`root` 给出时必须真的去问 git，而不是只做形状检查。"""
-	make_artifacts(tmp_path, member="boss_agent_cli/private_module.py")
+	make_artifacts(
+		tmp_path,
+		member="boss_agent_cli/private_module.py",
+		sdist_members=[f"boss_agent_cli-{VERSION}/src/boss_agent_cli/private_module.py"],
+	)
 	calls = []
 
 	def fake_tracked_files(root, *, timeout):
@@ -199,7 +277,9 @@ def test_artifact_check_reads_the_tracked_file_list(verifier, tmp_path, monkeypa
 	monkeypatch.setattr(
 		verifier, "tracked_files", lambda root, *, timeout: {"PKG-INFO", "src/boss_agent_cli/private_module.py"}
 	)
-	assert verifier.check_artifacts(tmp_path, VERSION, root=tmp_path, timeout=3)["files"]
+	result = verifier.check_artifacts(tmp_path, VERSION, root=tmp_path, timeout=3)
+	assert result["files"]
+	assert result["sdist_completeness"]["ok"] is True
 
 
 def test_archive_links_and_wrong_sdist_root_are_rejected(verifier):
@@ -239,6 +319,99 @@ def test_git_clean_and_tag_checks(verifier, monkeypatch, tmp_path):
 		verifier.check_git(tmp_path, VERSION, timeout=1, require_clean=True, tag=None)
 	with pytest.raises(verifier.VerificationError, match="标签"):
 		verifier.check_git(tmp_path, VERSION, timeout=1, require_clean=False, tag="v0.0.1")
+
+
+def _git(repo, *args):
+	return subprocess.run(
+		["git", *args],
+		cwd=repo,
+		check=True,
+		capture_output=True,
+		text=True,
+	).stdout.strip()
+
+
+def _git_repository(tmp_path):
+	repo = tmp_path / "repo"
+	repo.mkdir()
+	_git(repo, "init", "-b", "master")
+	_git(repo, "config", "user.name", "Release Test")
+	_git(repo, "config", "user.email", "release-test@example.invalid")
+	_git(repo, "config", "commit.gpgsign", "false")
+	(repo / "tracked.txt").write_text("first\n", encoding="utf-8")
+	_git(repo, "add", "tracked.txt")
+	_git(repo, "commit", "-m", "first")
+	return repo
+
+
+def test_require_master_accepts_ancestor_and_rejects_unrelated_history(verifier, tmp_path):
+	repo = _git_repository(tmp_path)
+	first = _git(repo, "rev-parse", "HEAD")
+	(repo / "tracked.txt").write_text("second\n", encoding="utf-8")
+	_git(repo, "commit", "-am", "second")
+	second = _git(repo, "rev-parse", "HEAD")
+	_git(repo, "update-ref", "refs/remotes/origin/master", second)
+
+	_git(repo, "checkout", "--detach", first)
+	result = verifier.check_git(
+		repo,
+		VERSION,
+		timeout=10,
+		require_clean=True,
+		tag=None,
+		require_master=True,
+	)
+	assert result["commit"] == first
+	assert result["master"] == second
+	assert result["master_ancestor"] is True
+
+	_git(repo, "checkout", "--orphan", "unrelated")
+	_git(repo, "rm", "-rf", ".")
+	_git(repo, "commit", "--allow-empty", "-m", "unrelated")
+	with pytest.raises(verifier.VerificationError, match="origin/master"):
+		verifier.check_git(
+			repo,
+			VERSION,
+			timeout=10,
+			require_clean=True,
+			tag=None,
+			require_master=True,
+		)
+
+
+def test_require_master_needs_fetched_origin_master(verifier, tmp_path):
+	repo = _git_repository(tmp_path)
+	without_requirement = verifier.check_git(
+		repo,
+		VERSION,
+		timeout=10,
+		require_clean=True,
+		tag=None,
+	)
+	assert "master" not in without_requirement
+	with pytest.raises(verifier.VerificationError, match="git fetch origin master"):
+		verifier.check_git(
+			repo,
+			VERSION,
+			timeout=10,
+			require_clean=True,
+			tag=None,
+			require_master=True,
+		)
+
+
+def test_verify_forwards_require_master(verifier, monkeypatch, tmp_path):
+	source_tree(tmp_path)
+	seen = {}
+
+	def fake_check_git(*args, **kwargs):
+		seen.update(kwargs)
+		return {"clean": True}
+
+	monkeypatch.setattr(verifier, "check_git", fake_check_git)
+	report = verifier.verify(options(require_master=True), tmp_path)
+	assert report["ok"]
+	assert seen["require_master"] is True
 
 
 def test_command_timeout_kills_process_group(verifier, monkeypatch, tmp_path):

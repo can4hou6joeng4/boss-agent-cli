@@ -21,7 +21,7 @@ Long workflows are bounded by timeout, retry, budget, checkpoint and stop contro
 - Four entry points: CLI, JSON, MCP and Python API.
 
 ## Install
-- MCP: `uvx --from boss-agent-cli[mcp] boss-mcp`
+- MCP: `uvx --from "boss-agent-cli[mcp]" boss-mcp`
 - Registry: `io.github.can4hou6joeng4/boss-agent-cli`
 - Image: `ghcr.io/can4hou6joeng4/boss-agent-cli:latest`
 - CLI: `uv tool install boss-agent-cli`

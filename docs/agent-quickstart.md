@@ -23,7 +23,7 @@ boss status
 ```
 
 完成标准：
-- `boss doctor` 返回 `ok=true`
+- `boss doctor` 返回 `ok=true` 只代表诊断命令执行成功；完成标准还要求 `data.summary == "healthy"`（`degraded` / `broken` 需按 `recovery_action` 处理后重跑）
 - `boss status` 返回本地登录态的分层健康状态；如需真实只读验证，显式运行 `boss status --live`
 
 如果你不是直接在终端里手动跑命令，而是准备把它接进 Agent 宿主，先看 [Agent Host Examples](agent-hosts.md) 选择对应接入模板。

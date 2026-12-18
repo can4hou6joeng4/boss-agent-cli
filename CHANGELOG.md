@@ -12,14 +12,33 @@
 
 - 新增 `boss hr collect`：单次收藏推荐牛人详情上的候选人（Issue #3466）。请求契约为已核实的 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（推荐卡片 `encryptGeekId`）、`securityId`。默认不请求：无 `--yes` 返回 `CONFIRMATION_REQUIRED`，`--dry-run` 只预览且不登录。停止开关在任何请求之前拒绝。成功信封给出 `collected` 与 `mark_type`，不回显 `securityId`。写响应内嵌 5xx 与 HTTP 5xx 返回不可重试的 `ACTION_UNCONFIRMED`，并要求到官方页面核对收藏星标，不指向聊天记录。取消收藏和收藏列表缺少脱敏协议，本版不实现。MCP 工具 `boss_hr_collect` 同步暴露，`yes` 默认不传。测试全部离线。
 
+### Security
+
+- 平台 HTTP 请求的登录 Cookie 现在绑定到 `.zhipin.com` 并强制 `Secure`，不再随跨域重定向发送；每一跳出站请求（含重定向）在真正发送前校验 HTTPS 与 BOSS 精确域，跨域或 HTTPS→HTTP 降级会在第二跳发出前直接阻断。客户端还会在解析正文前校验最终 URL，异域或明文响应按不可解析的平台响应 fail-closed；登录态验证使用同一道 guard。Cookie 提取同时改为精确域边界匹配，拒绝仿冒同缀域。
+- CDP 通道只接受本机回环 HTTP(S) 地址，并校验 `/json/version`、`/json` 返回的 WebSocket 与基址同主机、同端口；远程 CDP 配置现在返回参数错误。此前依赖远程调试端点的用户需在目标机器本地运行 CLI。
+- 向导 TTY 的错误、恢复动作和下一步命令统一先脱敏再渲染，避免 `wt2`、`__zp_stoken__` 或 `--token SECRET` 出现在终端、截图和会话日志中。
+- 招聘者聊天页响应开始识别页面事件风险码 `38`，与已有账号风险码一样停止并锁存，不继续轮询或切换通道。
+- MCP HTTP/SSE 传输默认启用 DNS rebinding 防护，只信任回环 Host / Origin；绑定 `0.0.0.0` / `::` 时远程访问必须显式配置 `--allow-host` / `--allow-origin`，避免恶意网页借 DNS rebinding 调用本地 MCP 工具（GHSA-h37c-g3h3-85jr）。
+
 ### Changed
 
 - 双语 README 与 AI 模型接入文档更新 OpenDesign Go 链接，补充推广合伙人返佣披露，并增加 README 合作推广入口（PR #3530）。
 - 更新锁定的 `cryptography` 51.0.1、`filelock` 4.5.0、`ruff` 0.17.7、`virtualenv` 21.17.3、`types-PyYAML` 6.0.12.20261206 与 `zstandard` 0.26.0（PR #3528 / #3529）。
 - 发版工作流的工件上传与下载组件更新到 `actions/upload-artifact` v7.0.2 和 `actions/download-artifact` v8.0.2（PR #3527）。
+- 发版门禁补齐完整历史校验、ruff / mypy / pre-commit / CLI schema 冒烟、全量离线测试、sdist 跟踪文件完整性检查，并要求 tag 提交属于 `origin/master` 历史；本地一键门禁固定走 `uv run --locked`，发布构建固定 Python 3.11.15。
 - 刷新贡献者与 Star History 展示快照；中英文 README 的招聘者命令列表补入 `collect`。
 
-## [4.0.0]
+### Fixed
+
+- `hr collect` 在写请求派发后遇到普通异常时不再误报为可重试的 `NETWORK_ERROR`，统一返回 `ACTION_UNCONFIRMED`（`replay_safe=false`）；招聘者认证异常改为 `AUTH_REQUIRED`，保留当前数据目录的登录恢复动作。
+- `hr collect` 对浏览器来源不可用、代理配置错误、首页导航失败、浏览器内核缺失、参数编码失败与连接类异常等「请求确定未发出」的派发前错误，改回真实错误码，不再误报 `ACTION_UNCONFIRMED` 并阻止用户修正后重试。
+- 向导的普通结果、摘要、文件路径、digest 摘要、AI 输出与采集错误统一走脱敏出口；JSON 信封和终端文本现在也能识别空格分隔的 `--token SECRET` / `--api-key SECRET`，同时保留 `--api-key <key>` 占位符。
+- 基础安装未包含可选 MCP SDK 依赖时，`boss-mcp --help` 输出安装提示而非 traceback；portable 安装包改为安装 `wheel[mcp]`，并补上 `boss-mcp` 可用性说明。
+- `mcp` extra 显式声明代码直接使用的 `anyio` 与 `jsonschema`，不再依赖 `mcp` 包的传递依赖。
+- MCP 超时或取消 `hr collect` 时不再建议读取聊天记录或自动重放，改为提示核对官方推荐页收藏星标，并保留结果未知、不可重放语义。
+- CDP 回环校验接受 `0:0:0:0:0:0:0:1` 等完整 IPv6 展开写法，同时继续拒绝 `localhost.evil`、`0.0.0.0` 与非回环地址。
+
+## [4.0.0] - 2026-12-10
 
 [4.0.0 发行说明 / Release notes](docs/releases/4.0.0.md)
 
