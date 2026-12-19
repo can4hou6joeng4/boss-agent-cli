@@ -160,7 +160,7 @@ def test_transport_security_appends_explicit_allowlists() -> None:
 	assert "192.168.1.5:8765" in settings.allowed_hosts
 	assert "mcp.example.com:*" in settings.allowed_hosts
 	assert "http://192.168.1.5:8765" in settings.allowed_origins
-	assert "https://mcp.example.com" in settings.allowed_origins
+	assert settings.allowed_origins[-1] == "https://mcp.example.com"
 
 
 @pytest.mark.parametrize("value", ["", " ", "*", "*:*", "evil host", "http://x", "a/b", "a*b"])
@@ -225,8 +225,8 @@ def test_run_sse_server_passes_security_and_allowlists(mock_create: Any, mock_se
 	settings = mock_create.call_args.kwargs["security_settings"]
 	assert settings.enable_dns_rebinding_protection is True
 	assert "192.168.1.5:*" in settings.allowed_hosts
-	assert "mcp.example.com:9000" in settings.allowed_hosts
-	assert "https://mcp.example.com" in settings.allowed_origins
+	assert settings.allowed_hosts[-1] == "mcp.example.com:9000"
+	assert settings.allowed_origins[-1] == "https://mcp.example.com"
 	mock_serve.assert_called_once()
 
 
