@@ -21,7 +21,9 @@ from boss_agent_cli.display import (
 	handle_error_output,
 	handle_output,
 	handle_platform_error_output,
+	platform_error_contract,
 	render_action_result,
+	risk_error_message,
 )
 from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent
 
@@ -103,9 +105,38 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				details={**data, "collected": None},
 			)
 			return
-		except (TokenRefreshFailed, PlatformRiskError, RequestBudgetExceeded):
-			# 登录刷新 / 风控 / 预算各有统一停止契约，交给装饰器输出。
+		except (TokenRefreshFailed, RequestBudgetExceeded):
+			# 登录刷新 / 预算只在调度前失败，交给装饰器输出停止契约。
 			raise
+		except PlatformRiskError as exc:
+			# 本地风险锁在发送前拒绝（request_sent=False）时保留原证据，交给
+			# 装饰器输出；其余风控异常说明请求已发出，收藏结果未知，必须带着
+			# outcome_unknown / replay_safe=false 收口，不能诱导重试。
+			if isinstance(exc.details, dict) and exc.details.get("request_sent") is False:
+				raise
+			_, recovery_action, risk_hints = platform_error_contract(exc.code, ctx=ctx)
+			hints: dict[str, Any] = dict(risk_hints or {})
+			hints["operator_actions"] = [
+				*(hints.get("operator_actions") or []),
+				"收藏结果未知；先到官方推荐页核对收藏星标，不要自动重试",
+			]
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code=exc.code,
+				message=risk_error_message(exc.code),
+				recoverable=False,
+				recovery_action=recovery_action,
+				details={
+					**data,
+					"collected": None,
+					**(exc.details or {}),
+					"outcome_unknown": True,
+					"replay_safe": False,
+				},
+				hints=hints,
+			)
+			return
 		except NotImplementedError:
 			handle_error_output(
 				ctx,
