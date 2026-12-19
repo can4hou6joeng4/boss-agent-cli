@@ -1,6 +1,6 @@
-# 让 AI Agent 辅助整理职位：boss-agent-cli 开源实践
+# 把求职流程接进 AI Agent：boss-agent-cli 开源实践
 
-> **历史快照：** 本文中的手动官网交接定位已被当前开放能力与纯向导设计取代，请以 README 和 `boss schema` 为准。
+> 核验日期：2026-12-19。当前能力以 README 和 `boss schema` 为准。
 
 > 双休、五险一金、年终奖——这些福利条件你还在一个个手动翻看 BOSS 直聘？
 
@@ -12,7 +12,7 @@
 2. **重复劳动**——每天刷推荐、搜关键词、看详情、整理候选岗位，动作完全一样
 3. **信息不对称**——招聘者的活跃度、公司的真实福利，都需要多次操作才能获取到
 
-如果有个工具能帮你：**搜索职位时自动过滤「双休+五险一金」，查看详情，加入本地候选池，导出整理好的 CSV**——而投递和沟通仍由你在官方页面手动完成呢？
+如果有个工具能帮你：**搜索职位时自动过滤「双休+五险一金」，查看详情，加入本地候选池，导出整理好的 CSV**——投递和沟通则在你明确确认后执行，结果不确定时绝不自动重放呢？
 
 ## boss-agent-cli 是什么
 
@@ -27,7 +27,7 @@ boss detail <security_id> --job-id <job_id>
 boss shortlist add <security_id> <job_id>
 ```
 
-所有输出都是结构化 JSON，AI Agent 可以直接解析执行。也可以当普通 CLI 用，终端会渲染成漂亮的表格。
+所有输出都是结构化 JSON，AI Agent 可以直接解析执行。也可以当普通 CLI 用，终端会渲染成漂亮的表格。当前运行时提供 39 个顶层命令、16 个一级招聘者子命令和 92 个 MCP 工具，均可通过 `boss schema` 自检。
 
 ## 核心特色：福利精准筛选
 
@@ -44,13 +44,13 @@ boss shortlist add <security_id> <job_id>
 
 市面上类似工具大多用 Selenium 或 Puppeteer。我们选了不同的路：
 
-**默认低风险边界**：项目默认启用低风险辅助模式，阻断打招呼、投递、联系方式交换、聊天记录读取、招聘者候选人处理等敏感链路。
+**真实边界是平台风控与有界流程**：已实现的求职者和招聘者能力在 `assisted` / `research` 下权限一致，历史 `COMPLIANCE_BLOCKED` 仅作协议兼容保留。真正会中止流程的是账号 / 环境风控、安全页、请求预算与 timeout / retry / checkpoint / stop 约束。
 
 **双通道架构**：
-- 用户主动触发的职位搜索/详情 → CLI 输出结构化 JSON
-- 投递、沟通、候选人处理 → 回到官方页面手动完成
+- 低风险读写 → httpx 输出结构化 JSON
+- 需要页面上下文的操作 → 浏览器通道；写操作要求显式确认，并保留“结果未知、禁止盲目重放”语义
 
-**CDP / 浏览器能力**：仅作为登录兼容路径保留，不用于规避平台风控或重试被平台拦截的操作。
+**CDP / 浏览器能力**：用于登录与需要页面上下文的操作，仅接受本机回环调试地址；命中平台风控立即停止并保存 checkpoint，不换通道重试。
 
 **登录兼容路径**：
 1. 优先复用用户本地登录态
@@ -70,7 +70,7 @@ boss shortlist add <security_id> <job_id>
 }
 ```
 
-Agent 调用 `boss schema` 一次，就能理解命令参数、返回格式和默认低风险阻断边界。`hints.next_actions` 告诉 Agent 下一步该做什么。错误响应包含 `recovery_action`，Agent 可以据此提示用户恢复登录或调整输入。
+Agent 调用 `boss schema` 一次，就能理解命令参数、返回格式、错误码与重放语义。`hints.next_actions` 告诉 Agent 下一步该做什么。错误响应包含 `recovery_action`，Agent 可以据此提示用户恢复登录或调整输入；写操作的结果未知会明确标记 `outcome_unknown=true` 与 `replay_safe=false`。
 
 ### Claude Code / MCP 一键集成
 
@@ -82,7 +82,7 @@ claude mcp add boss-agent -- uvx --from "boss-agent-cli[mcp]" boss-mcp
 
 > "帮我搜广州的 Golang 职位，要双休五险一金，找到合适的加入候选池"
 
-Agent 会自动执行 `status → search → detail → shortlist` 的低风险本地整理链路。
+Agent 会自动执行 `status → search → detail → shortlist` 的整理链路；涉及写操作时会先请求你的明确确认。
 
 ## 安装
 
@@ -99,7 +99,7 @@ boss search "你的目标职位"
 ## 数据安全
 
 - Token 使用 Fernet 对称加密 + PBKDF2 机器绑定密钥，换机器无法解密
-- 所有数据存储在本地 `~/.boss-agent/`，不上传任何服务器
+- 登录态、缓存、简历与配置默认存储在本地 `~/.boss-agent/`；只有你显式调用 AI API 或下载模型时，相关内容才会发往所选服务
 - 开源代码，可以自行审计
 
 ## 写在最后
