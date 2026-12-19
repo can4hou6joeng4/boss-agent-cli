@@ -665,14 +665,17 @@ def _help_command_for_placeholder(ctx: Any, action: str) -> str:
 			continue
 		break
 
-	command = None
+	command: click.Command | None = None
 	if ctx is not None and hasattr(ctx, "find_root"):
 		command = ctx.find_root().command
 	if command is None:
+		root_command: click.Command | None
 		try:
-			from boss_agent_cli.main import cli as root_command
+			from boss_agent_cli.main import cli as imported_cli
 		except ImportError:
 			root_command = None
+		else:
+			root_command = imported_cli
 		command = root_command
 	command_path: list[str] = []
 	while isinstance(command, click.Group) and index < len(tokens):
