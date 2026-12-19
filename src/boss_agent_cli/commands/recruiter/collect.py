@@ -30,6 +30,24 @@ from boss_agent_cli.services.candidate_actions import candidate_action_provably_
 _COLLECT_MARK_TYPE = 5
 
 
+def _emit_collect_unconfirmed(ctx: click.Context, data: dict[str, Any]) -> None:
+	"""写请求可能已生效但结果无法确认：禁止重放并指引核对官方收藏星标。"""
+	recoverable, _ = error_contract_for_code("ACTION_UNCONFIRMED")
+	handle_error_output(
+		ctx,
+		"recruiter-collect",
+		code="ACTION_UNCONFIRMED",
+		message="收藏结果未确认；请求可能已生效，请到官方页面核对收藏星标，不要直接重试",
+		recoverable=recoverable,
+		details={
+			**data,
+			"collected": None,
+			"outcome_unknown": True,
+			"replay_safe": False,
+		},
+	)
+
+
 @click.command("collect")
 @click.option("--geek-id", required=True, help="recommendations 返回的 encryptGeekId（即收藏接口 encryptMarkId）")
 @click.option("--security-id", required=True, help="recommendations 返回的 securityId")
@@ -112,7 +130,7 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 			# 本地风险锁在发送前拒绝（request_sent=False）时保留原证据，交给
 			# 装饰器输出；其余风控异常说明请求已发出，收藏结果未知，必须带着
 			# outcome_unknown / replay_safe=false 收口，不能诱导重试。
-			if isinstance(exc.details, dict) and exc.details.get("request_sent") is False:
+			if candidate_action_provably_unsent(exc):
 				raise
 			_, recovery_action, risk_hints = platform_error_contract(exc.code, ctx=ctx)
 			hints: dict[str, Any] = dict(risk_hints or {})
@@ -152,22 +170,16 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 			# 装饰器按真实错误码处理；其余异常可能发生在写请求之后，不能诱导重放。
 			if candidate_action_provably_unsent(exc):
 				raise
-			recoverable, _ = error_contract_for_code("ACTION_UNCONFIRMED")
-			handle_error_output(
-				ctx,
-				"recruiter-collect",
-				code="ACTION_UNCONFIRMED",
-				message="收藏结果未确认；请求可能已生效，请到官方页面核对收藏星标，不要直接重试",
-				recoverable=recoverable,
-				details={
-					**data,
-					"collected": None,
-					"outcome_unknown": True,
-					"replay_safe": False,
-				},
-			)
+			_emit_collect_unconfirmed(ctx, data)
 			return
-		if not platform.is_success(result):
+		# collect_geek 已返回：从这里开始任何未知异常都无法证明收藏没有生效，
+		# 必须按结果未知收口，不能逃到装饰器落成可重试的 NETWORK_ERROR。
+		try:
+			success = platform.is_success(result)
+		except Exception:
+			_emit_collect_unconfirmed(ctx, data)
+			return
+		if not success:
 			error_details = {**data, "collected": None}
 			try:
 				error_code, _ = platform.parse_error(result)
@@ -178,16 +190,19 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				# 风控和未识别响应没有证明收藏动作未生效。即使错误码本身不可重试，
 				# 也要在 details 中明确结果未知，避免调用方按 collected=false 解释。
 				error_details.update(outcome_unknown=True, replay_safe=False)
-			handle_platform_error_output(
-				ctx,
-				"recruiter-collect",
-				platform,
-				result,
-				fallback_message="收藏候选人失败",
-				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
-				write_response=True,
-				extra_details=error_details,
-			)
+			try:
+				handle_platform_error_output(
+					ctx,
+					"recruiter-collect",
+					platform,
+					result,
+					fallback_message="收藏候选人失败",
+					# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
+					write_response=True,
+					extra_details=error_details,
+				)
+			except Exception:
+				_emit_collect_unconfirmed(ctx, data)
 			return
 		handle_output(
 			ctx,

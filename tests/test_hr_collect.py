@@ -166,6 +166,39 @@ def test_post_dispatch_runtime_error_is_unconfirmed_and_not_retryable(tmp_path: 
 	assert "fixture-secret" not in result.output
 
 
+def test_post_dispatch_response_classification_error_is_unconfirmed(tmp_path: Path) -> None:
+	"""响应已经返回后，分类函数抛错同样不能再落成可重试的 NETWORK_ERROR。"""
+	platform = MagicMock()
+	platform.collect_geek.return_value = {"code": 0}
+	platform.is_success.side_effect = RuntimeError("fixture-secret")
+
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.output)
+	_assert_unconfirmed(payload)
+	assert "next_actions" not in payload["hints"]
+	assert platform.collect_geek.call_count == 1
+	assert "fixture-secret" not in result.output
+
+
+def test_post_dispatch_error_parse_failure_is_unconfirmed(tmp_path: Path) -> None:
+	"""平台错误响应解析失败也属于派发后的结果未知，不能提示重试。"""
+	platform = MagicMock()
+	platform.collect_geek.return_value = {"code": 999, "message": "unknown"}
+	platform.is_success.return_value = False
+	platform.parse_error.side_effect = RuntimeError("fixture-secret")
+
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.output)
+	_assert_unconfirmed(payload)
+	assert "next_actions" not in payload["hints"]
+	assert platform.collect_geek.call_count == 1
+	assert "fixture-secret" not in result.output
+
+
 def _browser_navigation_error() -> Exception:
 	from boss_agent_cli.api.browser_client import BrowserNavigationError
 

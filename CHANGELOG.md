@@ -8,6 +8,10 @@
 
 - `login --curl-file` 现在只保留 BOSS 登录与接口所需的 `wt2` / `__zp_stoken__` / `bst` / `wbg` / `zp_at` Cookie，解析阶段丢弃其他 Cookie，避免把任意 Cookie 名重新种到 `.zhipin.com`；同名保留 Cookie 冲突仍按原错误拒绝。
 
+### Fixed
+
+- `hr collect` 在写请求返回后，响应分类或错误解析抛出未知异常时不再落成可重试的 `NETWORK_ERROR`，统一返回 `ACTION_UNCONFIRMED` 并保留核对官方收藏星标的恢复指引。
+
 ## [4.1.0] - 2026-12-19
 
 [4.1.0 发行说明 / Release notes](docs/releases/4.1.0.md)
