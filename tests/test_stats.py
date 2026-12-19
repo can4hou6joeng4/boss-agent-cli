@@ -77,7 +77,7 @@ def test_stats_empty_cache(tmp_path):
 	assert parsed["data"]["window_days"] == 30
 	assert "缓存尚未建立" in parsed["data"]["note"]
 	assert parsed["hints"]["next_actions"] == [
-		_hint(tmp_path, "search <query>"),
+		_hint(tmp_path, "search --help"),
 		_hint(tmp_path, "pipeline"),
 		_hint(tmp_path, "follow-up"),
 	]

@@ -129,8 +129,8 @@ def test_favorites_list_hints_avoid_detail_with_redacted_sid(mock_auth_cls, mock
 	# 链路三要素：sync 落库 → --json shortlist list 取 id（--json 必须前置）→ detail 带 --job-id
 	assert "favorites sync" in joined
 	assert "--json shortlist list" in joined
-	assert "--job-id" in joined
-	# 不得有"裸 detail <security_id>"（无 --job-id）的整条，锁死不退回误导版
+	assert "detail --help" in joined
+	# 不带 --job-id 的 detail 模板已收窄为帮助命令，不能再给出裸 detail <security_id>。
 	import re
 	assert not any(re.search(r"detail <security_id>(?! --job-id)", a) for a in next_actions)
 

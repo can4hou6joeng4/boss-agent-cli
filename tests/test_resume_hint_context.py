@@ -57,6 +57,11 @@ def _replay(action, data_dir, **placeholders):
 	return json.loads(result.stdout)
 
 
+def _replay_help(action, data_dir):
+	result = CliRunner().invoke(cli, _hint_argv(action, data_dir))
+	assert result.exit_code == 0, result.output
+
+
 def _default_resumes():
 	return Path.home() / ".boss-agent" / "resumes"
 
@@ -72,7 +77,13 @@ def test_resume_init_followups_replay_in_original_directory(resume_dir):
 
 	shown = _replay(actions[0], resume_dir)
 	assert shown["data"]["name"] == "后端"
-	edited = _replay(actions[1], resume_dir)
+	assert _hint_argv(actions[1], resume_dir)[2:] == ["resume", "edit", "--help"]
+	prefix = _hint_argv(actions[1], resume_dir)[:2]
+	edited = CliRunner().invoke(
+		cli, ["--json", *prefix, "resume", "edit", "后端", "--field", "title", "--value", "新标题"]
+	)
+	assert edited.exit_code == 0, edited.output
+	edited = json.loads(edited.stdout)
 	assert edited["data"]["field"] == "title"
 	assert edited["data"]["value"] == "新标题"
 	# 默认目录没有被提示写出第二份简历。
@@ -110,7 +121,13 @@ def test_resume_edit_name_field_clone_hint_replays_in_original_directory(resume_
 	clone_segment = parsed["error"]["recovery_action"].split("先用 ", 1)[1].split(" 复制出", 1)[0]
 	_hint_argv(clone_segment, resume_dir)
 	(action,) = parsed["hints"]["next_actions"]
-	cloned = _replay(action, resume_dir)
+	assert _hint_argv(action, resume_dir)[2:] == ["resume", "clone", "--help"]
+	prefix = _hint_argv(action, resume_dir)[:2]
+	cloned = CliRunner().invoke(
+		cli, ["--json", *prefix, "resume", "clone", "oldname", "renamed"]
+	)
+	assert cloned.exit_code == 0, cloned.output
+	cloned = json.loads(cloned.stdout)
 	assert cloned["data"]["name"] == "renamed"
 
 
@@ -122,9 +139,15 @@ def test_resume_import_retry_replays_in_original_directory(resume_dir, tmp_path)
 	parsed = json.loads(result.stdout)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	actions = parsed["hints"]["next_actions"]
-	# 恢复正文与 next_actions 都指回原目录；重试用真实文件后直接成功。
+	# 恢复正文保留原目录；模板已收窄为帮助命令，真实重试仍用同一前缀。
 	assert "--data-dir" in parsed["error"]["recovery_action"]
-	imported = _replay(actions[0], resume_dir, **{"<file>": str(source)})
+	assert _hint_argv(actions[0], resume_dir)[2:] == ["resume", "import", "--help"]
+	prefix = _hint_argv(actions[0], resume_dir)[:2]
+	imported = CliRunner().invoke(
+		cli, ["--json", *prefix, "resume", "import", str(source)]
+	)
+	assert imported.exit_code == 0, imported.output
+	imported = json.loads(imported.stdout)
 	assert imported["data"]["name"] == "imported"
 	assert (resume_dir / "resumes" / "imported.json").exists()
 	assert not _default_resumes().exists()
@@ -146,7 +169,13 @@ def test_resume_applications_empty_link_hint_replays_in_original_directory(resum
 	result = _run(resume_dir, "resume", "applications", "apptest")
 	assert result.exit_code == 0, result.output
 	(action,) = json.loads(result.stdout)["hints"]["next_actions"]
-	linked = _replay(action, resume_dir)
+	assert _hint_argv(action, resume_dir)[2:] == ["resume", "link", "--help"]
+	prefix = _hint_argv(action, resume_dir)[:2]
+	linked = CliRunner().invoke(
+		cli, ["--json", *prefix, "resume", "link", "apptest", "sid_replay", "jid_replay"]
+	)
+	assert linked.exit_code == 0, linked.output
+	linked = json.loads(linked.stdout)
 	assert linked["data"]["action"] == "link"
 	assert linked["data"]["security_id"] == "sid_replay"
 

@@ -52,7 +52,7 @@ def test_watch_run_all_aggregates_all_watches(tmp_path: Path) -> None:
 	assert names == {"p1", "p2"}
 	assert [shlex.split(cmd) for cmd in envelope["hints"]["next_actions"]] == [
 		_hinted_args(tmp_path, "watch", "list"),
-		_hinted_args(tmp_path, "detail", "<security_id>"),
+		_hinted_args(tmp_path, "detail", "--help"),
 	]
 
 
@@ -66,7 +66,7 @@ def test_watch_run_all_with_no_watches(tmp_path: Path) -> None:
 	assert envelope["data"]["watches"] == []
 	# 没有跑出任何职位时 detail 没有 security_id 可填，下一步应该是先建一个 watch。
 	assert [shlex.split(cmd) for cmd in envelope["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "watch", "add", "<name>", "<关键词>"),
+		_hinted_args(tmp_path, "watch", "add", "--help"),
 	]
 
 

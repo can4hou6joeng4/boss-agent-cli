@@ -53,6 +53,11 @@ def _replay(action: str, data_dir, **placeholders) -> dict[str, Any]:
 	return json.loads(result.stdout)
 
 
+def _replay_help(action: str) -> None:
+	result = CliRunner().invoke(cli, shlex.split(action)[1:])
+	assert result.exit_code == 0, result.output
+
+
 def _setup_resume(data_dir) -> None:
 	result = _run(data_dir, "resume", "init", "--name", "test-resume", "--template", "default")
 	assert result.exit_code == 0, result.output
@@ -112,10 +117,8 @@ def test_ai_fit_empty_shortlist_hint_replays_in_original_directory(ai_dir):
 
 	assert result.exit_code == 0, result.output
 	action = json.loads(result.stdout)["hints"]["next_actions"][0]
-	assert _prefix(action, ai_dir)[3:] == ["shortlist", "add", "<security_id>", "<job_id>"]
-	_replay(action, ai_dir)
-	listed = _run(ai_dir, "shortlist", "list")
-	assert len(json.loads(listed.stdout)["data"]) == 1
+	assert _prefix(action, ai_dir)[3:] == ["shortlist", "add", "--help"]
+	_replay_help(action)
 
 
 def test_ai_reply_hints_keep_directory(ai_dir):
@@ -125,7 +128,7 @@ def test_ai_reply_hints_keep_directory(ai_dir):
 
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.stdout)
-	assert _prefix(parsed["hints"]["next_actions"][0], ai_dir)[3:] == ["chatmsg", "<uid>"]
+	assert _prefix(parsed["hints"]["next_actions"][0], ai_dir)[3:] == ["chatmsg", "--help"]
 	# 操作指引里引用的 chat 命令同样要指向同一个数据目录。
 	operator = parsed["hints"]["operator_actions"][1]
 	chat_hint = operator.split("见 ", 1)[1].split(" 输出", 1)[0]
@@ -141,7 +144,7 @@ def test_ai_interview_prep_hint_keeps_directory(ai_dir):
 
 	assert result.exit_code == 0, result.output
 	action = json.loads(result.stdout)["hints"]["next_actions"][0]
-	assert _prefix(action, ai_dir)[3:] == ["ai", "chat-coach", "<chat_text>"]
+	assert _prefix(action, ai_dir)[3:] == ["ai", "chat-coach", "--help"]
 
 
 def test_ai_suggest_keywords_hints_keep_directory(ai_dir):
@@ -161,8 +164,8 @@ def test_ai_suggest_keywords_hints_keep_directory(ai_dir):
 
 	assert result.exit_code == 0, result.output
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
-	assert _prefix(actions[0], ai_dir)[3:] == ["search", "<推荐关键词>"]
-	assert _prefix(actions[1], ai_dir)[3:] == ["preset", "add", "<name>", "<关键词>"]
+	assert _prefix(actions[0], ai_dir)[3:] == ["search", "--help"]
+	assert _prefix(actions[1], ai_dir)[3:] == ["preset", "add", "--help"]
 
 
 @pytest.mark.parametrize("subcommand", ["resume-optimize", "cover-letter"])
@@ -175,7 +178,7 @@ def test_ai_jd_recovery_keeps_directory(ai_dir, subcommand):
 
 	assert missing.exit_code == 1, missing.output
 	parsed = json.loads(missing.stdout)
-	assert _prefix(parsed["hints"]["next_actions"][0], ai_dir)[3:] == ["search", "<关键词>"]
+	assert _prefix(parsed["hints"]["next_actions"][0], ai_dir)[3:] == ["search", "--help"]
 	assert "boss --data-dir" in parsed["error"]["recovery_action"]
 
 	assert cache_miss.exit_code == 1, cache_miss.output

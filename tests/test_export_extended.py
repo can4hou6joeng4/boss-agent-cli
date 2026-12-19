@@ -683,7 +683,7 @@ def test_export_invalid_search_url_points_at_keyword_export():
 	assert "完整的 BOSS 直聘搜索页链接" in parsed["error"]["recovery_action"]
 	actions = parsed["hints"]["next_actions"]
 	assert len(actions) == 1
-	assert actions[0].endswith("export <关键词>")
+	assert actions[0].endswith("export --help")
 
 
 # ── 平台错误契约 ─────────────────────────────────────────────────────

@@ -104,8 +104,8 @@ def test_hr_chat_hints_keep_directory(hr_dir):
 
 	assert result.exit_code == 0, result.output
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
-	assert _prefix(actions[0], hr_dir)[3:] == ["hr", "resume", "<geek_id>", "--job-id", "<id>", "--security-id", "<id>"]
-	assert _prefix(actions[1], hr_dir)[3:] == ["hr", "chatmsg", "<friend_id>"]
+	assert _prefix(actions[0], hr_dir)[3:] == ["hr", "resume", "--help"]
+	assert _prefix(actions[1], hr_dir)[3:] == ["hr", "chatmsg", "--help"]
 
 
 def test_hr_last_messages_empty_result_keeps_directory_in_prose(hr_dir):

@@ -1219,6 +1219,7 @@ def cli(
 	json_output: bool,
 	exit_codes: str,
 ) -> None:
+	"""真人运行 boss 进入向导；Agent 用 boss --json <命令> 取信封；MCP 宿主运行 boss-mcp。"""
 	ctx.ensure_object(dict)
 	resolved_dir = _resolve_data_dir(data_dir)
 	ctx.obj["data_dir"] = resolved_dir

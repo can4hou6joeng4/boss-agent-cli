@@ -542,7 +542,7 @@ def test_watch_run_missing_reports_saved_search_not_found(tmp_path):
 	assert str(tmp_path.resolve()) in parsed["error"]["recovery_action"]
 	assert [shlex.split(cmd) for cmd in parsed["hints"]["next_actions"]] == [
 		_hinted_args(tmp_path, "watch", "list"),
-		_hinted_args(tmp_path, "watch", "add", "ghost", "<关键词>"),
+		_hinted_args(tmp_path, "watch", "add", "--help"),
 	]
 
 
@@ -553,13 +553,13 @@ def test_watch_list_json_hints_follow_the_actual_list(tmp_path):
 	empty = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "watch", "list"]).output)
 	assert empty["data"] == []
 	assert [shlex.split(cmd) for cmd in empty["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "watch", "add", "<name>", "<关键词>"),
+		_hinted_args(tmp_path, "watch", "add", "--help"),
 	]
 
 	runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "watch", "add", "golang", "golang"])
 	filled = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "watch", "list"]).output)
 	assert [item["name"] for item in filled["data"]] == ["golang"]
 	assert [shlex.split(cmd) for cmd in filled["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "watch", "run", "<name>"),
-		_hinted_args(tmp_path, "watch", "remove", "<name>"),
+		_hinted_args(tmp_path, "watch", "run", "--help"),
+		_hinted_args(tmp_path, "watch", "remove", "--help"),
 	]

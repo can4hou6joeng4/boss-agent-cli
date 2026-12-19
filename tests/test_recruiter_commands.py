@@ -67,7 +67,7 @@ def test_recruiter_candidates_supports_data_envelope(mock_auth_cls, mock_platfor
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
 	assert parsed["data"]["geekList"][0]["name"] == "候选人A"
-	assert parsed["hints"]["next_actions"][0] == _hint("hr resume <geek_id> --job-id <id> --security-id <id>")
+	assert parsed["hints"]["next_actions"][0] == _hint("hr resume --help")
 	assert parsed["hints"]["next_actions"][1] == _hint("hr chat")
 
 
@@ -159,7 +159,7 @@ def test_recruiter_chat_supports_data_envelope(mock_auth_cls, mock_platform_cls)
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert parsed["data"]["friendList"][0]["name"] == "候选人B"
-	assert parsed["hints"]["next_actions"][0] == _hint("hr resume <geek_id> --job-id <id> --security-id <id>")
+	assert parsed["hints"]["next_actions"][0] == _hint("hr resume --help")
 
 
 @patch("boss_agent_cli.commands.recruiter.chat.get_recruiter_platform_instance")
@@ -321,7 +321,7 @@ def test_recruiter_applications_supports_data_envelope(mock_auth_cls, mock_platf
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert parsed["data"]["friendList"][0]["name"] == "候选人C"
-	assert parsed["hints"]["next_actions"][0] == _hint("hr resume <geek_id> --job-id <id> --security-id <id>")
+	assert parsed["hints"]["next_actions"][0] == _hint("hr resume --help")
 	assert parsed["hints"]["next_actions"][1] == _hint("hr chat")
 
 
@@ -429,7 +429,7 @@ def test_recruiter_jobs_success_paths_point_to_the_next_step(mock_auth_cls, mock
 	mock_platform.job_detail.return_value = {"code": 0, "zpData": {"jobName": "后端工程师"}}
 
 	cases = [
-		(("hr", "jobs", "list"), [_hint("hr jobs detail <enc_job_id>")]),
+		(("hr", "jobs", "list"), [_hint("hr jobs detail --help")]),
 		(("hr", "jobs", "offline", "enc-job-1"), [_hint("hr jobs list"), _hint("hr jobs online enc-job-1")]),
 		(("hr", "jobs", "online", "enc-job-1"), [_hint("hr jobs list"), _hint("hr jobs offline enc-job-1")]),
 		(

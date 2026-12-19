@@ -202,9 +202,9 @@ def test_ai_resume_optimize_requires_jd_or_job_id(tmp_path):
 	assert parsed["ok"] is False
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	assert "需要指定 --jd 或 --job-id" in parsed["error"]["message"]
-	search_hint = f"boss --data-dir {tmp_path.resolve()} search <关键词>"
+	search_hint = f"boss --data-dir {tmp_path.resolve()} search --help"
 	assert parsed["hints"]["next_actions"] == [search_hint]
-	assert search_hint in parsed["error"]["recovery_action"]
+	assert f"boss --data-dir {tmp_path.resolve()} search <关键词>" in parsed["error"]["recovery_action"]
 
 
 def test_ai_resume_optimize_reports_cache_miss_for_job_id(tmp_path):

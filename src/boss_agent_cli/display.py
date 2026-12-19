@@ -9,6 +9,7 @@ import datetime
 import json
 import math
 import re
+import shlex
 import sqlite3
 import sys
 import threading
@@ -615,6 +616,103 @@ def json_forced(ctx: Any) -> bool:
 	return bool(ctx.obj.get("json_output", False)) if ctx and ctx.obj else False
 
 
+_NEXT_ACTION_PLACEHOLDER = re.compile(r"<[^<>\s]+>")
+_GLOBAL_FLAG_OPTIONS = {"--json", "--no-json", "--version", "--help"}
+_GLOBAL_VALUE_OPTIONS = {
+	"--data-dir",
+	"--delay",
+	"--cdp-url",
+	"--browser-source",
+	"--platform",
+	"--role",
+	"--log-level",
+	"--exit-codes",
+}
+
+
+def _help_command_for_placeholder(ctx: Any, action: str) -> str:
+	"""把含占位符的后继命令收窄为同路径的 ``--help``。
+
+	``hints.next_actions`` 是 Agent 直接执行的通道，``<关键词>`` / ``<键> <值>``
+	这类模板照抄必然失败。保留全局前缀，定位到 Click 命令树中的叶子后追加
+	``--help``；无法定位时退回根帮助，仍然是可执行命令。
+	"""
+	try:
+		tokens = shlex.split(action)
+	except ValueError:
+		return "boss --help"
+	if not tokens or tokens[0] != "boss":
+		return action
+
+	index = 1
+	prefix = ["boss"]
+	while index < len(tokens):
+		token = tokens[index]
+		if token in _GLOBAL_FLAG_OPTIONS:
+			prefix.append(token)
+			index += 1
+			continue
+		if token in _GLOBAL_VALUE_OPTIONS:
+			prefix.append(token)
+			index += 1
+			if index < len(tokens):
+				prefix.append(tokens[index])
+				index += 1
+			continue
+		if token.startswith("-"):
+			prefix.append(token)
+			index += 1
+			continue
+		break
+
+	command = None
+	if ctx is not None and hasattr(ctx, "find_root"):
+		command = ctx.find_root().command
+	if command is None:
+		try:
+			from boss_agent_cli.main import cli as root_command
+		except ImportError:
+			root_command = None
+		command = root_command
+	command_path: list[str] = []
+	while isinstance(command, click.Group) and index < len(tokens):
+		name = tokens[index]
+		if name not in command.commands:
+			break
+		command = command.commands[name]
+		command_path.append(name)
+		index += 1
+
+	return shlex.join([*prefix, *command_path, "--help"])
+
+
+def executable_next_actions(ctx: Any, hints: dict[str, Any] | None) -> dict[str, Any] | None:
+	"""返回只含可直接执行命令的 ``hints.next_actions``。
+
+	命令层仍可保留模板作为可读的 TTY 提示；进入信封前在这里统一转换为
+	``boss <命令路径> --help``。非 ``boss`` 命令与已无占位符的条目原样保留。
+	"""
+	if not hints:
+		return hints
+	actions = hints.get("next_actions")
+	if not isinstance(actions, (list, tuple)):
+		return hints
+	normalized: list[str] = []
+	for action in actions:
+		if not isinstance(action, str):
+			continue
+		command = (
+			_help_command_for_placeholder(ctx, action)
+			if _NEXT_ACTION_PLACEHOLDER.search(action)
+			else action
+		)
+		if command not in normalized:
+			normalized.append(command)
+	if not normalized:
+		return hints
+	return {**hints, "next_actions": normalized}
+
+
 def is_json_mode(ctx: Any) -> bool:
 	"""Check if --json flag is set or stdout is piped (non-TTY)."""
 	return json_forced(ctx) or not sys.stdout.isatty()
@@ -649,6 +747,7 @@ def handle_output(
 	hints: dict[str, Any] | None = None,
 ) -> None:
 	"""Smart output: TTY -> rich render, pipe -> JSON envelope."""
+	hints = executable_next_actions(ctx, hints)
 	if is_json_mode(ctx):
 		emit_success(command, data, pagination=pagination, hints=hints)
 	elif render:
@@ -718,6 +817,7 @@ def handle_error_output(
 	# boss clean --risk-lock」「请先 boss hr chatmsg <id> 核实」）。这些文案在
 	# api/ 与 crawler/ 层没有 ctx，只能在出口按本次运行改写（Issue #1097）。
 	message = registry_recovery_for_ctx(ctx, message)
+	hints = executable_next_actions(ctx, hints)
 
 	use_json = is_json_mode(ctx) if json_mode is None else json_mode
 	if use_json:

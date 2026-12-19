@@ -50,7 +50,7 @@ def test_search_rejects_preset_with_blank_query(tmp_path: Path) -> None:
 	assert "关键词不能为空" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"] == [
 		_hinted(tmp_path, "preset remove blank"),
-		_hinted(tmp_path, "preset add blank <关键词>"),
+		_hinted(tmp_path, "preset add --help"),
 	]
 
 

@@ -6,6 +6,7 @@ from cli_runner_helpers import separated_cli_runner
 
 import ast
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -193,6 +194,59 @@ def test_flag_global_option_hint_is_a_runnable_command(tmp_path: Any) -> None:
 
 	runnable = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), *payload["hints"]["next_actions"][0].split()[1:]])
 	assert runnable.exit_code == 0
+
+
+def test_placeholder_next_actions_are_replaced_with_help_commands() -> None:
+	"""``next_actions`` 里的模板必须变成可直接执行的 ``--help``。
+
+	Agent 拿到 ``boss config set <键> <值>`` / ``boss search <关键词>`` 时照抄只会
+	换回参数错误；信封出口统一收窄为同路径帮助命令，并保留数据目录与平台前缀。
+	"""
+	from boss_agent_cli.display import executable_next_actions
+
+	payload = executable_next_actions(
+		None,
+		{
+			"next_actions": [
+				"boss --json search <关键词>",
+				"boss --data-dir '/tmp/a b' config set <键> <值>",
+				"boss --platform zhipin --role recruiter hr chatmsg <friend_id>",
+				"boss schema",
+			]
+		},
+	)
+	assert payload is not None
+	assert payload["next_actions"] == [
+		"boss --json search --help",
+		"boss --data-dir '/tmp/a b' config set --help",
+		"boss --platform zhipin --role recruiter hr chatmsg --help",
+		"boss schema",
+	]
+	for action in payload["next_actions"]:
+		assert "<" not in action and ">" not in action
+
+
+def test_next_actions_from_config_list_are_runnable(tmp_path: Any) -> None:
+	"""真实信封里的 ``next_actions`` 不得再含占位符，且每条都能被 CLI 接受。"""
+	runner = CliRunner()
+	result = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "config", "list"])
+	assert result.exit_code == 0, result.output
+	payload = _parse_single_envelope(result)
+	actions = payload["hints"]["next_actions"]
+	assert actions
+	assert all("<" not in action and ">" not in action for action in actions)
+	for action in actions:
+		argv = shlex.split(action)
+		replayed = runner.invoke(cli, argv[1:])
+		assert replayed.exit_code == 0, (action, replayed.output)
+
+
+def test_root_help_names_agent_and_mcp_entrypoints() -> None:
+	"""根帮助要同时说明 Agent 命令与 MCP 入口，避免只看到 TTY 向导。"""
+	result = CliRunner().invoke(cli, ["--help"])
+	assert result.exit_code == 0
+	assert "boss --json" in result.output
+	assert "boss-mcp" in result.output
 
 
 def test_no_json_after_subcommand_is_also_global(tmp_path: Any) -> None:

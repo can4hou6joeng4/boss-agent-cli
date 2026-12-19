@@ -302,7 +302,7 @@ def test_search_with_missing_preset_reports_saved_search_not_found(tmp_path):
 	assert parsed["error"]["recovery_action"] == f"用 {_hinted(tmp_path, 'preset list')} 查看已保存的预设后重试"
 	assert parsed["hints"]["next_actions"] == [
 		_hinted(tmp_path, "preset list"),
-		_hinted(tmp_path, "preset add ghost <关键词>"),
+		_hinted(tmp_path, "preset add --help"),
 	]
 
 
@@ -317,9 +317,9 @@ def test_search_with_missing_preset_quotes_name_with_spaces(tmp_path):
 	parsed = json.loads(result.output)
 	assert parsed["error"]["code"] == "SAVED_SEARCH_NOT_FOUND"
 	add_hint = parsed["hints"]["next_actions"][1]
-	assert add_hint == _hinted(tmp_path, "preset add '我的 列表' <关键词>")
+	assert add_hint == _hinted(tmp_path, "preset add --help")
 	assert shlex.split(add_hint) == [
-		"boss", "--data-dir", str(tmp_path.resolve()), "preset", "add", "我的 列表", "<关键词>",
+		"boss", "--data-dir", str(tmp_path.resolve()), "preset", "add", "--help",
 	]
 
 
@@ -340,7 +340,7 @@ def test_search_with_corrupt_preset_quotes_name_with_spaces(tmp_path):
 	assert parsed["error"]["code"] == "SAVED_SEARCH_INVALID"
 	assert parsed["hints"]["next_actions"] == [
 		_hinted(tmp_path, "preset remove '我的 列表'"),
-		_hinted(tmp_path, "preset add '我的 列表' <关键词>"),
+		_hinted(tmp_path, "preset add --help"),
 	]
 
 
@@ -355,14 +355,14 @@ def test_preset_list_json_hints_follow_the_actual_list(tmp_path):
 
 	empty = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "preset", "list"]).output)
 	assert empty["data"] == []
-	assert empty["hints"]["next_actions"] == [_hinted(tmp_path, "preset add <name> <关键词>")]
+	assert empty["hints"]["next_actions"] == [_hinted(tmp_path, "preset add --help")]
 
 	runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "preset", "add", "golang", "golang"])
 	filled = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "preset", "list"]).output)
 	assert [item["name"] for item in filled["data"]] == ["golang"]
 	assert filled["hints"]["next_actions"] == [
-		_hinted(tmp_path, "search --preset <name>"),
-		_hinted(tmp_path, "preset remove <name>"),
+		_hinted(tmp_path, "search --help"),
+		_hinted(tmp_path, "preset remove --help"),
 	]
 
 

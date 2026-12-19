@@ -80,7 +80,7 @@ def test_chat_hint_points_to_uid(mock_auth_cls, mock_client_cls):
 	result = CliRunner().invoke(cli, ["chat"])
 	parsed = json.loads(result.output)
 	actions = " ".join(parsed["hints"]["next_actions"])
-	assert "chatmsg <uid>" in actions
+	assert "chatmsg --help" in actions
 
 
 # ── 2. boss chatmsg 按 uid 命中，并传本次的 securityId ───────────────

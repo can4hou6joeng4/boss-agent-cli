@@ -303,6 +303,35 @@ def test_architecture_docs_exist_and_are_linked():
 			assert (Path(path).parent / target).exists(), f"{path} 链接不存在: {target}"
 
 
+def test_docs_put_global_json_option_before_subcommands():
+	"""公开示例必须把全局 ``--json`` 放在子命令之前。
+
+	Click 的全局选项不接受子命令后的写法；架构文档曾写成
+	``boss <命令> --json``，照抄会直接得到 ``INVALID_PARAM``。
+	"""
+	zh = read("docs/architecture.md")
+	en = read("docs/architecture.en.md")
+	assert "`boss --json <命令>`" in zh
+	assert "`boss --json <command>`" in en
+
+	checked = [
+		"README.md",
+		"README.en.md",
+		"llms.txt",
+		*(
+			path.relative_to(ROOT).as_posix()
+			for path in sorted((ROOT / "docs").rglob("*.md"))
+			if "marketing" not in path.parts
+		),
+	]
+	offenders: list[str] = []
+	for path in checked:
+		for lineno, line in enumerate(read(path).splitlines(), 1):
+			if re.search(r"\bboss\s+<[^>]+>\s+--json\b", line):
+				offenders.append(f"{path}:{lineno}")
+	assert offenders == [], f"全局 --json 必须写在子命令之前: {offenders}"
+
+
 def test_adr_index_covers_every_record():
 	"""ADR 目录必须有索引，索引覆盖每份记录，且从架构文档与贡献指南可达。
 

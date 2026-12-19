@@ -78,7 +78,7 @@ def test_greet_rejects_blank_ids_before_auth_request_and_reservation(tmp_path, f
 	assert body["error"]["code"] == "INVALID_PARAM"
 	assert f"--{field.replace('_', '-')}" in body["error"]["message"]
 	assert body["error"]["recovery_action"]
-	assert body["hints"]["next_actions"][0].endswith("hr recommendations --job-id <job_id>")
+	assert body["hints"]["next_actions"][0].endswith("hr recommendations --help")
 	client.start_chat.assert_not_called()
 	assert not (tmp_path / "cache" / "boss_agent.db").exists()
 

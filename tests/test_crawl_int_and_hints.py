@@ -93,7 +93,7 @@ def test_crawl_run_profile_busy_hint_carries_run_id_placeholder(tmp_path, monkey
 	assert result.exit_code == 1, result.stdout
 	payload = json.loads(result.stdout)
 	assert payload["error"]["code"] == "CRAWL_PROFILE_BUSY"
-	assert any("crawl status <run_id>" in action for action in payload["hints"]["next_actions"])
+	assert any("crawl status --help" in action for action in payload["hints"]["next_actions"])
 
 
 def test_wizard_profile_busy_recovery_carries_run_id_placeholder(tmp_path, monkeypatch):

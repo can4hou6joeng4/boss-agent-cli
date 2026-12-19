@@ -52,7 +52,7 @@ def test_show_index_out_of_range(mock_get_entry):
 	assert "超出范围" in parsed["error"]["message"]
 	assert "结果数以内的编号" in parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
-		f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
 		f"boss --data-dir {_DEFAULT_DATA_DIR} recommend",
 	]
 
@@ -69,7 +69,7 @@ def test_show_non_positive_index_rejected_before_cache(mock_get_entry):
 		assert parsed["error"]["code"] == "INVALID_PARAM"
 		assert "编号必须从 1 开始" in parsed["error"]["message"]
 		assert parsed["hints"]["next_actions"] == [
-			f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
+			f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
 			f"boss --data-dir {_DEFAULT_DATA_DIR} recommend",
 		]
 	mock_get_entry.assert_not_called()
@@ -85,7 +85,7 @@ def test_show_no_cached_results(mock_get_entry):
 	assert "没有缓存的搜索结果" in parsed["error"]["message"]
 	assert "建立结果缓存" in parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
-		f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
 		f"boss --data-dir {_DEFAULT_DATA_DIR} recommend",
 	]
 
@@ -104,7 +104,7 @@ def test_show_missing_security_id(mock_get_entry):
 	assert "security_id" in parsed["error"]["message"]
 	assert "重新搜索后再查看" in parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
-		f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
 		f"boss --data-dir {_DEFAULT_DATA_DIR} recommend",
 	]
 
@@ -127,7 +127,7 @@ def test_show_job_card_empty_returns_not_found(mock_get_entry, mock_auth_cls, mo
 	# 「下架」不是死胡同：恢复指引与下一步必须能直接换线索。
 	assert parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
-		f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
 		f"boss --data-dir {_DEFAULT_DATA_DIR} recommend",
 	]
 

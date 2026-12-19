@@ -131,7 +131,7 @@ def test_config_get_valid_key(tmp_path):
 	assert parsed["data"]["key"] == "log_level"
 	assert parsed["data"]["value"] == "error"
 	assert parsed["data"]["default"] == "error"
-	assert parsed["hints"]["next_actions"] == [_hint("config set log_level <值>", tmp_path), _hint("config list", tmp_path)]
+	assert parsed["hints"]["next_actions"] == [_hint("config set --help", tmp_path), _hint("config list", tmp_path)]
 
 
 def test_config_get_renders_value_in_tty(tmp_path, monkeypatch):

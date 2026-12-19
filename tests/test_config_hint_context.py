@@ -42,12 +42,12 @@ def test_config_get_followups_replay_in_original_directory(data_dir):
 	first = runner.invoke(cli, ["--data-dir", str(data_dir), "--json", "config", "get", "log_level"])
 	assert first.exit_code == 0, first.output
 	actions = json.loads(first.stdout)["hints"]["next_actions"]
-	assert [shlex.split(action)[:4] for action in actions] == [
-		["boss", "--data-dir", str(data_dir.resolve()), "config"],
-		["boss", "--data-dir", str(data_dir.resolve()), "config"],
+	assert [shlex.split(action)[3:] for action in actions] == [
+		["config", "set", "--help"],
+		["config", "list"],
 	]
-	# 用真实取值替换占位符后重放：写入的必须是原目录的 config.json。
-	set_args = ["debug" if part == "<值>" else part for part in _argv(actions[0])]
+	# 模板已收窄为帮助命令；用原目录重放一次真实写入，验证目录未被改写。
+	set_args = [*_argv(actions[0])[:3], "set", "log_level", "debug"]
 	changed = runner.invoke(cli, ["--json", *set_args])
 	assert changed.exit_code == 0, changed.output
 	assert json.loads(changed.stdout)["data"]["value"] == "debug"
@@ -111,10 +111,12 @@ def test_config_list_followups_replay_in_original_directory(data_dir):
 	result = runner.invoke(cli, ["--data-dir", str(data_dir), "--json", "config", "list"])
 	assert result.exit_code == 0, result.output
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
-	assert len(actions) == 3
+	assert [shlex.split(action)[3:] for action in actions] == [
+		["config", "set", "--help"],
+		["config", "get", "--help"],
+		["config", "reset", "--help"],
+	]
 	for action in actions:
-		assert _argv(action)[:3] == ["--data-dir", str(data_dir.resolve()), "config"]
-		# get / reset 的提示带的是真实键名，可直接重放；set 的占位符只核对前缀。
-		if "<键>" not in action:
-			replayed = _replay(runner, action, data_dir)
-			assert replayed.exit_code == 0, replayed.output
+		assert _argv(action)[:2] == ["--data-dir", str(data_dir.resolve())]
+		replayed = runner.invoke(cli, _argv(action))
+		assert replayed.exit_code == 0, replayed.output

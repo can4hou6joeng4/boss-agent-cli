@@ -164,7 +164,7 @@ def test_search_preset_not_found_hint_guards_dash_name(tmp_path: Path) -> None:
 	assert payload["error"]["code"] == "SAVED_SEARCH_NOT_FOUND"
 	add_hint = payload["hints"]["next_actions"][1]
 	assert shlex.split(add_hint) == [
-		"boss", "--data-dir", str(tmp_path.resolve()), "preset", "add", "--", "-draft", "<关键词>",
+		"boss", "--data-dir", str(tmp_path.resolve()), "preset", "add", "--help",
 	]
 
 
@@ -186,4 +186,4 @@ def test_search_preset_invalid_params_hints_guard_dash_name(tmp_path: Path) -> N
 	remove_hint, add_hint = payload["hints"]["next_actions"]
 	prefix = ["boss", "--data-dir", str(tmp_path.resolve()), "preset"]
 	assert shlex.split(remove_hint) == [*prefix, "remove", "--", "-draft"]
-	assert shlex.split(add_hint) == [*prefix, "add", "--", "-draft", "<关键词>"]
+	assert shlex.split(add_hint) == [*prefix, "add", "--help"]
