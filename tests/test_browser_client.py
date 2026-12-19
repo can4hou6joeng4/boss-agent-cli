@@ -898,7 +898,7 @@ class _FakeJsonResponse:
 
 
 def _pick_chat_target(payload):
-	with patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)):
+	with patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=_FakeJsonResponse(payload)):
 		return _pick_chat_target_ws("http://127.0.0.1:9222")
 
 
