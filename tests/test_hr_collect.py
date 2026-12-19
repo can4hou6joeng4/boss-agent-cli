@@ -238,6 +238,30 @@ def test_recruiter_auth_error_maps_to_auth_required_with_data_dir_login(tmp_path
 
 
 @pytest.mark.parametrize(
+	("response", "expected_code"),
+	[
+		({"code": 31, "message": "环境异常"}, "ENVIRONMENT_RISK"),
+		({"code": 36, "message": "账号风险"}, "ACCOUNT_RISK"),
+		({"code": 999, "message": "未知响应"}, "UNKNOWN"),
+	],
+)
+def test_risk_and_unknown_platform_errors_keep_collect_outcome_unknown(
+	tmp_path: Path, response: dict[str, Any], expected_code: str
+) -> None:
+	platform = _failing_platform(dict(response))
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	error = json.loads(result.output)["error"]
+	assert error["code"] == expected_code
+	assert error["recoverable"] is False
+	assert error["details"]["collected"] is None
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
+	assert "security-1" not in result.output
+
+
+@pytest.mark.parametrize(
 	"response",
 	[
 		{"code": 500, "message": "服务暂时不可用"},

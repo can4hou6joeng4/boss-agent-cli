@@ -137,6 +137,16 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 			)
 			return
 		if not platform.is_success(result):
+			error_details = {**data, "collected": None}
+			try:
+				error_code, _ = platform.parse_error(result)
+			except Exception:
+				# 仅用于补充结果未知标记；解析异常仍由下面的统一错误出口处理。
+				error_code = None
+			if error_code in {"ACCOUNT_RISK", "ENVIRONMENT_RISK", "UNKNOWN"}:
+				# 风控和未识别响应没有证明收藏动作未生效。即使错误码本身不可重试，
+				# 也要在 details 中明确结果未知，避免调用方按 collected=false 解释。
+				error_details.update(outcome_unknown=True, replay_safe=False)
 			handle_platform_error_output(
 				ctx,
 				"recruiter-collect",
@@ -145,9 +155,7 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				fallback_message="收藏候选人失败",
 				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
 				write_response=True,
-				# 平台报错不等于“明确未收藏”：结果必须保持未知，避免调用方把
-				# collected=false 当成已确认的未生效。
-				extra_details={**data, "collected": None},
+				extra_details=error_details,
 			)
 			return
 		handle_output(
