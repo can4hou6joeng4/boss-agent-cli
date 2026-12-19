@@ -208,6 +208,9 @@ Default path:
 - `--allow-host` / `--allow-origin` are repeatable; open `*` wildcards are
   rejected. Behind a reverse proxy, list the external Host and Origin that
   clients actually send, not the proxy's `127.0.0.1` upstream
+- Values must be strict `HOST[:PORT]` / `http(s)://HOST[:PORT]` forms. IPv6
+  uses `[addr]`; userinfo, paths, queries, fragments, and malformed ports are
+  rejected
 - Authentication and TLS are not built in; add them via a reverse proxy when needed
 
 ## Other agent hosts

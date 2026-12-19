@@ -8,14 +8,17 @@
 import argparse
 import asyncio
 import errno
+import ipaddress
 import json
 import math
 import os
+import re
 import signal
 import stat
 import subprocess
 import sys
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -1621,44 +1624,314 @@ def _normalize_path(path: str) -> str:
 
 _LOOPBACK_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost", "[::1]")
 #: 通配绑定地址不对应任何可信 Host，必须由用户显式配置 allowlist。
-_WILDCARD_BIND_HOSTS = frozenset({"", "0.0.0.0", "::"})
+_WILDCARD_BIND_HOSTS = frozenset({"", "0.0.0.0", "::", "[::]"})
 #: 这些监听地址已由默认回环配置覆盖，不需要再构造一份自定义设置。
 _DEFAULT_SECURITY_HOSTS = _WILDCARD_BIND_HOSTS | frozenset(_LOOPBACK_HOSTS) | {"::1"}
 
+#: RFC 3986 默认端口；Origin 规范化时省略，避免 ``:80`` / ``:443`` 两种写法
+#: 在精确匹配下被当成不同来源。
+_DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
+_HOST_LABEL_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
+
+
+@dataclass(frozen=True)
+class _HostSpec:
+	"""规范化后的 Host / host:port；IPv6 始终带方括号。"""
+
+	host: str
+	port: int | None = None
+	port_wildcard: bool = False
+
+
+@dataclass(frozen=True)
+class _OriginSpec:
+	scheme: str
+	host: str
+	port: int | None = None
+	port_wildcard: bool = False
+
+
+def _require_plain_token(value: str, option: str) -> str:
+	if not isinstance(value, str) or not value or value != value.strip():
+		raise ValueError(f"{option} 不能为空或包含首尾空白")
+	if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in value):
+		raise ValueError(f"{option} 不能包含空白或控制字符")
+	return value
+
+
+def _parse_ipv6_literal(value: str, *, option: str) -> str:
+	if not value or "%" in value:
+		raise ValueError(f"{option} 的 IPv6 地址不合法")
+	try:
+		return ipaddress.IPv6Address(value).compressed
+	except ValueError as exc:
+		raise ValueError(f"{option} 的 IPv6 地址不合法") from exc
+
+
+def _normalize_host_name(value: str, *, option: str) -> str:
+	if not value or not value.isascii():
+		raise ValueError(f"{option} 的主机名必须是 ASCII")
+	if value.endswith("."):
+		value = value[:-1]
+	if not value or len(value) > 253:
+		raise ValueError(f"{option} 的主机名长度不合法")
+	labels = value.split(".")
+	if all(label.isdigit() for label in labels):
+		if len(labels) != 4:
+			raise ValueError(f"{option} 的 IPv4 地址不合法")
+		try:
+			return str(ipaddress.IPv4Address(value))
+		except ValueError as exc:
+			raise ValueError(f"{option} 的 IPv4 地址不合法") from exc
+	if any(not label or len(label) > 63 or _HOST_LABEL_RE.fullmatch(label) is None for label in labels):
+		raise ValueError(f"{option} 的主机名不合法")
+	return value.lower()
+
+
+def _parse_host_spec(
+	value: str,
+	*,
+	option: str,
+	allow_wildcard: bool,
+	allow_unbracketed_ipv6: bool,
+) -> _HostSpec:
+	"""严格解析 HOST[:PORT]，拒绝 userinfo、路径、畸形端口与后缀混淆。"""
+	value = _require_plain_token(value, option)
+	if value == "*" or value == "*:*":
+		raise ValueError(f"{option} 不允许全开放通配")
+	if "://" in value or any(character in value for character in "/?#@\\%"):
+		raise ValueError(f"{option} 只接受 HOST[:PORT]，不能包含 userinfo、路径或转义字符")
+
+	port_text: str | None
+	if value.startswith("["):
+		close = value.find("]")
+		if close <= 1 or value.count("[") != 1 or value.count("]") != 1:
+			raise ValueError(f"{option} 的 IPv6 地址必须写成 [addr] 形式")
+		host = f"[{_parse_ipv6_literal(value[1:close], option=option)}]"
+		remainder = value[close + 1 :]
+		if not remainder:
+			port_text = None
+		elif remainder.startswith(":"):
+			port_text = remainder[1:]
+		else:
+			raise ValueError(f"{option} 的 IPv6 地址后只能跟随一个端口")
+	elif "[" in value or "]" in value:
+		raise ValueError(f"{option} 的 IPv6 地址必须写成 [addr] 形式")
+	elif value.count(":") > 1:
+		if not allow_unbracketed_ipv6:
+			raise ValueError(f"{option} 的 IPv6 地址必须写成 [addr] 形式")
+		host = f"[{_parse_ipv6_literal(value, option=option)}]"
+		port_text = None
+	elif ":" in value:
+		host_text, port_text = value.split(":", 1)
+		host = _normalize_host_name(host_text, option=option)
+	else:
+		host = _normalize_host_name(value, option=option)
+		port_text = None
+
+	if port_text is None:
+		return _HostSpec(host)
+	if port_text == "*":
+		if not allow_wildcard:
+			raise ValueError(f"{option} 不接受端口通配")
+		return _HostSpec(host, port_wildcard=True)
+	if not port_text or not port_text.isascii() or not port_text.isdigit():
+		raise ValueError(f"{option} 的端口必须是 1-65535 的数字，或末尾的 :*")
+	port = int(port_text)
+	if not 1 <= port <= 65535:
+		raise ValueError(f"{option} 的端口必须在 1-65535 之间")
+	return _HostSpec(host, port=port)
+
+
+def _format_host_spec(spec: _HostSpec) -> str:
+	if spec.port_wildcard:
+		return f"{spec.host}:*"
+	if spec.port is not None:
+		return f"{spec.host}:{spec.port}"
+	return spec.host
+
+
+def _parse_origin_spec(value: str, *, option: str, allow_wildcard: bool) -> _OriginSpec:
+	value = _require_plain_token(value, option)
+	separator = value.find("://")
+	if separator <= 0:
+		raise ValueError(f"{option} 必须是 http:// 或 https:// 开头的 Origin")
+	scheme = value[:separator].lower()
+	if scheme not in _DEFAULT_PORTS:
+		raise ValueError(f"{option} 必须是 http:// 或 https:// 开头的 Origin")
+	authority = value[separator + 3 :]
+	if not authority or any(character in authority for character in "/?#@\\%"):
+		raise ValueError(f"{option} 不能包含 userinfo、路径、查询或片段")
+	host_spec = _parse_host_spec(
+		authority,
+		option=option,
+		allow_wildcard=allow_wildcard,
+		allow_unbracketed_ipv6=False,
+	)
+	port = host_spec.port
+	if not host_spec.port_wildcard and port == _DEFAULT_PORTS[scheme]:
+		port = None
+	return _OriginSpec(scheme, host_spec.host, port, host_spec.port_wildcard)
+
+
+def _format_origin_spec(spec: _OriginSpec) -> str:
+	if spec.port_wildcard:
+		authority = f"{spec.host}:*"
+	elif spec.port is not None:
+		authority = f"{spec.host}:{spec.port}"
+	else:
+		authority = spec.host
+	return f"{spec.scheme}://{authority}"
+
+
+def _canonical_host_header(value: str) -> tuple[str, _HostSpec] | None:
+	try:
+		spec = _parse_host_spec(
+			value,
+			option="Host",
+			allow_wildcard=False,
+			allow_unbracketed_ipv6=False,
+		)
+	except ValueError:
+		return None
+	return _format_host_spec(spec), spec
+
+
+def _canonical_origin_header(value: str) -> tuple[str, _OriginSpec] | None:
+	try:
+		spec = _parse_origin_spec(value, option="Origin", allow_wildcard=False)
+	except ValueError:
+		return None
+	return _format_origin_spec(spec), spec
+
+
+def _allowed_host_rules(values: list[str]) -> tuple[_HostSpec, ...]:
+	rules: list[_HostSpec] = []
+	for value in values:
+		try:
+			rules.append(
+				_parse_host_spec(
+					value,
+					option="allowed_hosts",
+					allow_wildcard=True,
+					allow_unbracketed_ipv6=True,
+				)
+			)
+		except ValueError:
+			# 自定义 settings 里混入坏值时 fail closed，而不是静默扩大放行范围。
+			continue
+	return tuple(rules)
+
+
+def _allowed_origin_rules(values: list[str]) -> tuple[_OriginSpec, ...]:
+	rules: list[_OriginSpec] = []
+	for value in values:
+		try:
+			rules.append(_parse_origin_spec(value, option="allowed_origins", allow_wildcard=True))
+		except ValueError:
+			continue
+	return tuple(rules)
+
+
+def _host_allowed(spec: _HostSpec, rules: tuple[_HostSpec, ...]) -> bool:
+	for rule in rules:
+		if spec.host != rule.host:
+			continue
+		if rule.port_wildcard or spec.port == rule.port:
+			return True
+	return False
+
+
+def _origin_allowed(spec: _OriginSpec, rules: tuple[_OriginSpec, ...]) -> bool:
+	for rule in rules:
+		if spec.scheme != rule.scheme or spec.host != rule.host:
+			continue
+		if rule.port_wildcard or spec.port == rule.port:
+			return True
+	return False
+
+
+class _StrictTransportSecurityMiddleware:
+	"""在 SDK 的前缀式 ``:*`` 匹配之前做严格 host:port 校验并规范化请求头。
+
+	SDK 2.3 的 ``TransportSecurityMiddleware`` 把 ``host:*`` 实现为
+	``host.startswith(base + ":")``，因此 ``example.com:80@evil.com``、
+	``example.com:evil`` 或 ``example.com:8765.evil.com`` 都会被放行。这里先按
+	完整 host:port 解析，拒绝畸形值，再把规范化后的 Host / Origin 交给 SDK。
+	"""
+
+	def __init__(self, app: Any, settings: "TransportSecuritySettings") -> None:
+		self.app = app
+		self.enabled = bool(settings.enable_dns_rebinding_protection)
+		self.host_rules = _allowed_host_rules(settings.allowed_hosts)
+		self.origin_rules = _allowed_origin_rules(settings.allowed_origins)
+
+	async def _reject(
+		self,
+		scope: "Scope",
+		receive: "Receive",
+		send: "Send",
+		message: str,
+		status_code: int,
+	) -> None:
+		from starlette.responses import Response
+
+		await Response(message, status_code=status_code)(scope, receive, send)
+
+	async def __call__(self, scope: "Scope", receive: "Receive", send: "Send") -> None:
+		if scope["type"] != "http" or not self.enabled:
+			await self.app(scope, receive, send)
+			return
+		headers: list[tuple[bytes, bytes]] = list(scope.get("headers", []))
+		host_values = [value for key, value in headers if key.lower() == b"host"]
+		if len(host_values) != 1:
+			await self._reject(scope, receive, send, "Invalid Host header", 421)
+			return
+		host = _canonical_host_header(host_values[0].decode("latin-1"))
+		if host is None or not _host_allowed(host[1], self.host_rules):
+			await self._reject(scope, receive, send, "Invalid Host header", 421)
+			return
+		origin_values = [value for key, value in headers if key.lower() == b"origin"]
+		origin_text: str | None = None
+		if origin_values:
+			if len(origin_values) != 1:
+				await self._reject(scope, receive, send, "Invalid Origin header", 403)
+				return
+			origin = _canonical_origin_header(origin_values[0].decode("latin-1"))
+			if origin is None or not _origin_allowed(origin[1], self.origin_rules):
+				await self._reject(scope, receive, send, "Invalid Origin header", 403)
+				return
+			origin_text = origin[0]
+		rewritten: list[tuple[bytes, bytes]] = []
+		for key, value in headers:
+			lower = key.lower()
+			if lower == b"host":
+				rewritten.append((key, host[0].encode("ascii")))
+			elif lower == b"origin" and origin_text is not None:
+				rewritten.append((key, origin_text.encode("ascii")))
+			else:
+				rewritten.append((key, value))
+		if rewritten != headers:
+			scope = dict(scope)
+			scope["headers"] = rewritten
+		await self.app(scope, receive, send)
+
 
 def _validate_allow_host(value: str) -> str:
-	"""校验 ``--allow-host`` 的单条取值，拒绝空白、URL 与全开放通配。"""
-	if not isinstance(value, str) or not value or value != value.strip():
-		raise ValueError("--allow-host 不能为空或包含首尾空白")
-	if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in value):
-		raise ValueError("--allow-host 不能包含空白或控制字符")
-	if "://" in value or "/" in value:
-		raise ValueError("--allow-host 只接受 HOST[:PORT]，不要带协议或路径")
-	if value == "*" or value == "*:*":
-		raise ValueError("--allow-host 不允许全开放通配")
-	core = value[:-2] if value.endswith(":*") else value
-	if "*" in core:
-		raise ValueError("--allow-host 只支持末尾的 :* 端口通配")
-	return value
+	"""校验并规范化 ``--allow-host`` 的单条取值。"""
+	spec = _parse_host_spec(
+		value,
+		option="--allow-host",
+		allow_wildcard=True,
+		allow_unbracketed_ipv6=True,
+	)
+	return _format_host_spec(spec)
 
 
 def _validate_allow_origin(value: str) -> str:
-	"""校验 ``--allow-origin``：必须是 http(s) Origin，且只允许端口通配。"""
-	if not isinstance(value, str) or not value or value != value.strip():
-		raise ValueError("--allow-origin 不能为空或包含首尾空白")
-	if any(character.isspace() or ord(character) < 0x20 or ord(character) == 0x7F for character in value):
-		raise ValueError("--allow-origin 不能包含空白或控制字符")
-	if value == "*" or value == "*:*":
-		raise ValueError("--allow-origin 不允许全开放通配")
-	core = value[:-2] if value.endswith(":*") else value
-	if "*" in core:
-		raise ValueError("--allow-origin 只支持末尾的 :* 端口通配")
-	from urllib.parse import urlsplit
-
-	parsed = urlsplit(value)
-	if parsed.scheme not in ("http", "https") or not parsed.netloc:
-		raise ValueError("--allow-origin 必须是 http:// 或 https:// 开头的 Origin")
-	return value
+	"""校验并规范化 ``--allow-origin``：必须是 http(s) Origin，且只允许端口通配。"""
+	spec = _parse_origin_spec(value, option="--allow-origin", allow_wildcard=True)
+	return _format_origin_spec(spec)
 
 
 def _allow_host_argument(value: str) -> str:
@@ -1688,17 +1961,32 @@ def _configured_host_entries(host: str) -> tuple[list[str], list[str]]:
 	normalized = host.strip()
 	if normalized in _WILDCARD_BIND_HOSTS:
 		return [], []
-	if ":" in normalized and not normalized.startswith("["):
-		bracketed = f"[{normalized}]"
-	else:
-		bracketed = normalized
-	hosts: list[str] = []
+	spec = _parse_host_spec(
+		normalized,
+		option="--host",
+		allow_wildcard=False,
+		allow_unbracketed_ipv6=True,
+	)
+	if spec.port is not None:
+		raise ValueError("--host 只接受监听主机名，不接受端口")
+	if spec.host in {"0.0.0.0", "[::]"}:
+		return [], []
+	canonical = _format_host_spec(spec)
+	hosts = [canonical, f"{canonical}:*"]
 	origins: list[str] = []
-	for candidate in _dedupe([normalized, bracketed]):
-		hosts.extend([candidate, f"{candidate}:*"])
-		for scheme in ("http", "https"):
-			origins.extend([f"{scheme}://{candidate}", f"{scheme}://{candidate}:*"])
+	for scheme in ("http", "https"):
+		origins.extend([f"{scheme}://{canonical}", f"{scheme}://{canonical}:*"])
 	return hosts, origins
+
+
+def _expand_default_port_entries(entries: list[str]) -> list[str]:
+	"""为 ``host:*`` 补上不带端口的默认端口写法，保持与严格匹配一致。"""
+	expanded: list[str] = []
+	for entry in entries:
+		if entry.endswith(":*"):
+			expanded.append(entry[:-2])
+		expanded.append(entry)
+	return expanded
 
 
 def _transport_security_settings(
@@ -1725,16 +2013,18 @@ def _transport_security_settings(
 	host_entries, origin_entries = _configured_host_entries(host)
 	hosts.extend(host_entries)
 	origins.extend(origin_entries)
-	if host not in _WILDCARD_BIND_HOSTS:
+	if host_entries:
 		# 显式绑定端口时也接受带端口的精确 Origin；通配 :* 已覆盖该形态。
-		for candidate in _dedupe([host, f"[{host}]" if ":" in host and not host.startswith("[") else host]):
-			for scheme in ("http", "https"):
-				origins.append(f"{scheme}://{candidate}:{port}")
-			hosts.append(f"{candidate}:{port}")
+		candidate = host_entries[0]
+		for scheme in ("http", "https"):
+			origins.append(f"{scheme}://{candidate}:{port}")
+		hosts.append(f"{candidate}:{port}")
 	for value in allow_hosts:
 		hosts.append(_validate_allow_host(value))
 	for value in allow_origins:
 		origins.append(_validate_allow_origin(value))
+	hosts = _expand_default_port_entries(hosts)
+	origins = _expand_default_port_entries(origins)
 	return TransportSecuritySettings(
 		enable_dns_rebinding_protection=True,
 		allowed_hosts=_dedupe(hosts),
@@ -1760,6 +2050,7 @@ def _create_sse_app(
 	from mcp.server.sse import SseServerTransport
 	from mcp.server.transport_security import TransportSecurityMiddleware
 	from starlette.applications import Starlette
+	from starlette.middleware import Middleware
 	from starlette.requests import Request
 	from starlette.responses import Response
 	from starlette.routing import Mount, Route
@@ -1793,7 +2084,8 @@ def _create_sse_app(
 		routes=[
 			Route(sse_path, endpoint=sse_endpoint, methods=["GET"]),
 			Mount(message_path, app=sse.handle_post_message),
-		]
+		],
+		middleware=[Middleware(_StrictTransportSecurityMiddleware, settings=security_settings)],
 	)
 
 
@@ -1812,6 +2104,7 @@ def _create_streamable_http_app(
 ) -> "Starlette":
 	from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 	from starlette.applications import Starlette
+	from starlette.middleware import Middleware
 	from starlette.routing import Route
 
 	path = _normalize_path(path)
@@ -1830,6 +2123,7 @@ def _create_streamable_http_app(
 	return Starlette(
 		routes=[Route(path, endpoint=http_app)],
 		lifespan=lifespan,
+		middleware=[Middleware(_StrictTransportSecurityMiddleware, settings=security_settings)],
 	)
 
 

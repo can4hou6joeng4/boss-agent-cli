@@ -7,6 +7,7 @@
 ### Security
 
 - `login --curl-file` 现在只保留 BOSS 登录与接口所需的 `wt2` / `__zp_stoken__` / `bst` / `wbg` / `zp_at` Cookie，解析阶段丢弃其他 Cookie，避免把任意 Cookie 名重新种到 `.zhipin.com`；同名保留 Cookie 冲突仍按原错误拒绝。
+- MCP HTTP/SSE 的 `--allow-host` / `--allow-origin` 现在按严格的 `HOST[:PORT]` / `http(s)://HOST[:PORT]` 解析；请求在进入 SDK 的前缀式 `:*` 匹配前先校验并规范化 Host / Origin，拒绝 userinfo、畸形端口、路径、查询、片段与后缀混淆。合法 IPv4、IPv6、默认端口和回环行为保留。
 
 ### Fixed
 
