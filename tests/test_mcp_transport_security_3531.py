@@ -20,6 +20,7 @@ from boss_agent_cli.mcp_server import (
 	_create_streamable_http_app,
 	_parse_cli_args,
 	_run_http_server,
+	_run_sse_server,
 	_transport_security_settings,
 	run,
 )
@@ -207,6 +208,28 @@ def test_run_http_server_passes_security_for_concrete_bind(mock_create: Any, moc
 	assert "192.168.1.5:*" in settings.allowed_hosts
 
 
+@patch("boss_agent_cli.mcp_server._serve_asgi_app")
+@patch("boss_agent_cli.mcp_server._create_sse_app")
+def test_run_sse_server_passes_security_and_allowlists(mock_create: Any, mock_serve: Any) -> None:
+	mock_create.return_value = object()
+
+	_run_sse_server(
+		host="192.168.1.5",
+		port=9000,
+		sse_path="/sse",
+		message_path="/messages/",
+		allow_hosts=("mcp.example.com:9000",),
+		allow_origins=("https://mcp.example.com",),
+	)
+
+	settings = mock_create.call_args.kwargs["security_settings"]
+	assert settings.enable_dns_rebinding_protection is True
+	assert "192.168.1.5:*" in settings.allowed_hosts
+	assert "mcp.example.com:9000" in settings.allowed_hosts
+	assert "https://mcp.example.com" in settings.allowed_origins
+	mock_serve.assert_called_once()
+
+
 @patch("boss_agent_cli.mcp_server._configure_boss_invocation")
 @patch("boss_agent_cli.mcp_server._run_http_server")
 def test_run_forwards_remote_allowlists(mock_run_http: Any, mock_configure: Any) -> None:
@@ -223,6 +246,24 @@ def test_run_forwards_remote_allowlists(mock_run_http: Any, mock_configure: Any)
 
 	assert mock_run_http.call_args.kwargs["allow_hosts"] == ("192.168.1.5:8765",)
 	assert mock_run_http.call_args.kwargs["allow_origins"] == ("http://192.168.1.5:8765",)
+
+
+@patch("boss_agent_cli.mcp_server._configure_boss_invocation")
+@patch("boss_agent_cli.mcp_server._run_sse_server")
+def test_run_forwards_sse_allowlists(mock_run_sse: Any, mock_configure: Any) -> None:
+	run([
+		"--transport",
+		"sse",
+		"--host",
+		"0.0.0.0",
+		"--allow-host",
+		"192.168.1.5:8765",
+		"--allow-origin",
+		"http://192.168.1.5:8765",
+	])
+
+	assert mock_run_sse.call_args.kwargs["allow_hosts"] == ("192.168.1.5:8765",)
+	assert mock_run_sse.call_args.kwargs["allow_origins"] == ("http://192.168.1.5:8765",)
 
 
 def test_wrapper_reexports_transport_factories() -> None:
