@@ -400,6 +400,29 @@ def test_require_master_needs_fetched_origin_master(verifier, tmp_path):
 		)
 
 
+def test_require_master_rejects_shared_history_that_is_not_ancestor(verifier, tmp_path):
+	repo = _git_repository(tmp_path)
+	first = _git(repo, "rev-parse", "HEAD")
+	(repo / "tracked.txt").write_text("master\n", encoding="utf-8")
+	_git(repo, "commit", "-am", "master")
+	master = _git(repo, "rev-parse", "HEAD")
+	_git(repo, "update-ref", "refs/remotes/origin/master", master)
+
+	_git(repo, "checkout", "--detach", first)
+	(repo / "tracked.txt").write_text("feature\n", encoding="utf-8")
+	_git(repo, "commit", "-am", "feature")
+
+	with pytest.raises(verifier.VerificationError, match="不是 origin/master 的祖先"):
+		verifier.check_git(
+			repo,
+			VERSION,
+			timeout=10,
+			require_clean=True,
+			tag=None,
+			require_master=True,
+		)
+
+
 def test_verify_forwards_require_master(verifier, monkeypatch, tmp_path):
 	source_tree(tmp_path)
 	seen = {}

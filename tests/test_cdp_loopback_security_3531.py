@@ -255,9 +255,11 @@ def test_pick_chat_target_rejects_websocket_on_a_different_port():
 	]
 	with (
 		patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)),
+		patch("websockets.sync.client.connect") as mock_connect,
 		pytest.raises((ChatTabCdpUnreachable, RecruiterChatTabRequired)),
 	):
 		_pick_chat_target_ws("http://127.0.0.1:9222")
+	mock_connect.assert_not_called()
 
 
 def test_pick_chat_target_rejects_plaintext_chat_page():
@@ -270,9 +272,11 @@ def test_pick_chat_target_rejects_plaintext_chat_page():
 	]
 	with (
 		patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)),
+		patch("websockets.sync.client.connect") as mock_connect,
 		pytest.raises(RecruiterChatTabRequired),
 	):
 		_pick_chat_target_ws("http://127.0.0.1:9222")
+	mock_connect.assert_not_called()
 
 
 @pytest.mark.parametrize(
