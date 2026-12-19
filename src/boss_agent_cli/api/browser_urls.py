@@ -7,6 +7,7 @@ DEFAULT_CDP_URL = "http://localhost:9222"
 
 _ZHIPIN_HOST = "zhipin.com"
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+_DEFAULT_PORTS = {"http": 80, "https": 443, "ws": 80, "wss": 443}
 
 
 def _normalize_host(host: str) -> str:
@@ -63,7 +64,7 @@ def is_valid_cdp_http_url(url: str) -> bool:
 
 
 def is_valid_cdp_ws_url(url: str, expected_http_url: str | None = None) -> bool:
-	"""CDP WebSocket 必须是回环 ws(s)；给出 base 时还须与其同 host、同 port。"""
+	"""CDP WebSocket 必须是回环 ws(s)；给出 base 时还须同 host、同 port，且 http↔ws / https↔wss。"""
 	parsed_ws = _parse_cdp_url(url, frozenset({"ws", "wss"}))
 	if parsed_ws is None:
 		return False
@@ -74,7 +75,19 @@ def is_valid_cdp_ws_url(url: str, expected_http_url: str | None = None) -> bool:
 		return False
 	ws_host = _normalize_host(parsed_ws.hostname or "")
 	http_host = _normalize_host(parsed_http.hostname or "")
-	return ws_host == http_host and parsed_ws.port == parsed_http.port
+	expected_ws_scheme = "wss" if parsed_http.scheme == "https" else "ws"
+	return (
+		ws_host == http_host
+		and parsed_ws.scheme == expected_ws_scheme
+		and _effective_port(parsed_ws) == _effective_port(parsed_http)
+	)
+
+
+def _effective_port(parsed: SplitResult) -> int | None:
+	"""按 scheme 归一隐式默认端口，避免 443 与 80 都被当成 ``None`` 比较。"""
+	if parsed.port is not None:
+		return parsed.port
+	return _DEFAULT_PORTS.get(parsed.scheme)
 
 
 def _is_platform_url(url: str, expected_host: str) -> bool:

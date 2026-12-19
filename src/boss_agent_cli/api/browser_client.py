@@ -14,6 +14,7 @@ import json
 import sqlite3
 import sys
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
 from types import TracebackType
@@ -1211,15 +1212,50 @@ class BrowserSession:
 # ─── Raw CDP helper for evaluate_js ──────────────────────────────────────
 
 
+class _CdpNoRedirectHandler(urllib.request.HTTPRedirectHandler):
+	"""拒绝跟随 CDP JSON 端点的任何 3xx。"""
+
+	def redirect_request(
+		self,
+		req: Any,
+		fp: Any,
+		code: int,
+		msg: str,
+		headers: Any,
+		newurl: str,
+	) -> None:
+		"""返回 None 让 urllib 抛 HTTPError，而不是跟随 Location。"""
+		return None
+
+
+def _open_cdp_json(url: str, *, timeout: float = 3) -> Any:
+	"""读取回环 CDP JSON 端点，不跟随任何 3xx，并复核最终 URL。
+
+	``urllib.request.urlopen`` 默认跟随重定向：一个被接管的本地调试端点可以
+	302 到公网并把响应伪装成 CDP 数据。这里用自定义 opener 拒绝所有 3xx，
+	并在返回前再次确认最终 URL 仍是回环 HTTP(S)。
+	"""
+	opener = urllib.request.build_opener(_CdpNoRedirectHandler())
+	response = opener.open(url, timeout=timeout)
+	try:
+		final_url = str(response.geturl())
+	except Exception:
+		response.close()
+		raise ValueError("CDP response URL unavailable") from None
+	if not is_valid_cdp_http_url(final_url):
+		response.close()
+		raise ValueError("CDP response redirected outside loopback")
+	return response
+
+
 def _pick_chat_target_ws(cdp_http_url: str) -> str:
 	import json as _json
-	import urllib.request
 
 	if not is_valid_cdp_http_url(cdp_http_url):
 		raise ChatTabCdpUnreachable("CDP HTTP endpoint rejected: must be a loopback http(s) URL")
 	list_url = cdp_http_url.rstrip("/") + "/json"
 	try:
-		with urllib.request.urlopen(list_url, timeout=3) as resp:
+		with _open_cdp_json(list_url) as resp:
 			tabs = _json.load(resp)
 	except Exception as exc:
 		raise ChatTabCdpUnreachable(f"cannot reach CDP at {safe_cdp_endpoint(list_url)}: {exc}") from exc
@@ -1497,8 +1533,6 @@ def read_cdp_stoken_hash(cdp_http_url: str) -> str | None:
 	只连本机 CDP 端点、不访问平台、不附着 patchright（聊天页动作刻意不走 patchright）；
 	读不到时返回 ``None``，调用方按「无法确认」处理（风控锁 fail-closed）。
 	"""
-	import urllib.request
-
 	import websockets.sync.client as _ws_client
 
 	from boss_agent_cli.api.cdp_risk_lock import stoken_hash_from_cookies
@@ -1506,7 +1540,7 @@ def read_cdp_stoken_hash(cdp_http_url: str) -> str | None:
 	if not is_valid_cdp_http_url(cdp_http_url):
 		return None
 	try:
-		with urllib.request.urlopen(cdp_http_url.rstrip("/") + "/json/version", timeout=3) as resp:
+		with _open_cdp_json(cdp_http_url.rstrip("/") + "/json/version") as resp:
 			payload = json.load(resp)
 		if not isinstance(payload, dict):
 			return None

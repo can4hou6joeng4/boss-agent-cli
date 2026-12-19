@@ -10,6 +10,8 @@ from boss_agent_cli.api.browser_client import (
 	BrowserSession,
 	ChatTabCdpUnreachable,
 	RecruiterChatTabRequired,
+	_CdpNoRedirectHandler,
+	_open_cdp_json,
 	_pick_chat_target_ws,
 	read_cdp_stoken_hash,
 )
@@ -34,6 +36,24 @@ class _FakeJsonResponse:
 
 	def read(self, *args):
 		return self._payload
+
+
+class _FakeUrlResponse:
+	def __init__(self, final_url):
+		self._final_url = final_url
+		self.closed = False
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *args):
+		return False
+
+	def geturl(self):
+		return self._final_url
+
+	def close(self):
+		self.closed = True
 
 
 def _httpx_response(payload):
@@ -221,7 +241,7 @@ def test_fetch_ws_url_accepts_matching_loopback_websocket(mock_get, base, ws_url
 	assert BrowserSession._fetch_ws_url(base) == ws_url
 
 
-@patch("urllib.request.urlopen")
+@patch("boss_agent_cli.api.browser_client._open_cdp_json")
 def test_pick_chat_target_rejects_non_loopback_base_without_network(mock_urlopen):
 	with pytest.raises(ChatTabCdpUnreachable):
 		_pick_chat_target_ws("http://public.example.com:9222")
@@ -237,7 +257,7 @@ def test_pick_chat_target_rejects_evil_websocket_before_connect():
 		}
 	]
 	with (
-		patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)),
+		patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=_FakeJsonResponse(payload)),
 		patch("websockets.sync.client.connect") as mock_connect,
 		pytest.raises((ChatTabCdpUnreachable, RecruiterChatTabRequired)),
 	):
@@ -254,7 +274,7 @@ def test_pick_chat_target_rejects_websocket_on_a_different_port():
 		}
 	]
 	with (
-		patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)),
+		patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=_FakeJsonResponse(payload)),
 		patch("websockets.sync.client.connect") as mock_connect,
 		pytest.raises((ChatTabCdpUnreachable, RecruiterChatTabRequired)),
 	):
@@ -271,7 +291,7 @@ def test_pick_chat_target_rejects_plaintext_chat_page():
 		}
 	]
 	with (
-		patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)),
+		patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=_FakeJsonResponse(payload)),
 		patch("websockets.sync.client.connect") as mock_connect,
 		pytest.raises(RecruiterChatTabRequired),
 	):
@@ -295,17 +315,19 @@ def test_pick_chat_target_accepts_matching_loopback_websocket(base, ws_url):
 			"webSocketDebuggerUrl": ws_url,
 		}
 	]
-	with patch("urllib.request.urlopen", return_value=_FakeJsonResponse(payload)):
+	with patch(
+		"boss_agent_cli.api.browser_client._open_cdp_json", return_value=_FakeJsonResponse(payload)
+	):
 		assert _pick_chat_target_ws(base) == ws_url
 
 
-@patch("urllib.request.urlopen")
+@patch("boss_agent_cli.api.browser_client._open_cdp_json")
 def test_read_stoken_rejects_non_loopback_base_without_network(mock_urlopen):
 	assert read_cdp_stoken_hash("http://public.example.com:9222") is None
 	mock_urlopen.assert_not_called()
 
 
-@patch("urllib.request.urlopen")
+@patch("boss_agent_cli.api.browser_client._open_cdp_json")
 @patch("websockets.sync.client.connect")
 def test_read_stoken_rejects_evil_websocket_before_connect(mock_connect, mock_urlopen):
 	mock_urlopen.return_value = _FakeJsonResponse(
@@ -316,7 +338,7 @@ def test_read_stoken_rejects_evil_websocket_before_connect(mock_connect, mock_ur
 	mock_connect.assert_not_called()
 
 
-@patch("urllib.request.urlopen")
+@patch("boss_agent_cli.api.browser_client._open_cdp_json")
 @patch("websockets.sync.client.connect")
 def test_read_stoken_rejects_websocket_on_a_different_port(mock_connect, mock_urlopen):
 	mock_urlopen.return_value = _FakeJsonResponse(
@@ -352,7 +374,7 @@ def test_read_stoken_accepts_matching_loopback_websocket():
 
 	with (
 		patch(
-			"urllib.request.urlopen",
+			"boss_agent_cli.api.browser_client._open_cdp_json",
 			return_value=_FakeJsonResponse(
 				{"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser/x"}
 			),
@@ -360,6 +382,34 @@ def test_read_stoken_accepts_matching_loopback_websocket():
 		patch("websockets.sync.client.connect", return_value=_FakeWs()),
 	):
 		assert read_cdp_stoken_hash("http://127.0.0.1:9222") == cdp_risk_lock.hash_stoken("fresh-stoken")
+
+
+def test_cdp_no_redirect_handler_refuses_every_redirect():
+	handler = _CdpNoRedirectHandler()
+
+	assert handler.redirect_request(None, None, 302, "Found", {}, "http://public.example.com/") is None
+
+
+def test_open_cdp_json_rejects_final_url_outside_loopback(monkeypatch):
+	response = _FakeUrlResponse("http://public.example.com/json")
+	opener = MagicMock()
+	opener.open.return_value = response
+	monkeypatch.setattr("urllib.request.build_opener", lambda *args: opener)
+
+	with pytest.raises(ValueError, match="redirected outside loopback"):
+		_open_cdp_json("http://127.0.0.1:9222/json")
+
+	assert response.closed is True
+
+
+def test_open_cdp_json_accepts_loopback_final_url(monkeypatch):
+	response = _FakeUrlResponse("http://127.0.0.1:9222/json")
+	opener = MagicMock()
+	opener.open.return_value = response
+	monkeypatch.setattr("urllib.request.build_opener", lambda *args: opener)
+
+	with _open_cdp_json("http://127.0.0.1:9222/json") as result:
+		assert result is response
 
 
 def test_try_connect_rejects_non_loopback_before_playwright_connect():

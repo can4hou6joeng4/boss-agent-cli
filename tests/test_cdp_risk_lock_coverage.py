@@ -120,11 +120,11 @@ def test_read_cdp_stoken_hash_uses_storage_get_cookies_and_fails_closed():
 	response.__enter__ = lambda self: self
 	response.__exit__ = lambda self, *a: None
 	response.read.return_value = json.dumps({"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser/x"}).encode()
-	with patch("urllib.request.urlopen", return_value=response), \
+	with patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=response), \
 		patch("websockets.sync.client.connect", return_value=ws):
 		assert read_cdp_stoken_hash("http://127.0.0.1:9222") == NEW_HASH
 	assert ws.sent == [{"id": 1, "method": "Storage.getCookies"}]
-	with patch("urllib.request.urlopen", side_effect=OSError("down")):
+	with patch("boss_agent_cli.api.browser_client._open_cdp_json", side_effect=OSError("down")):
 		assert read_cdp_stoken_hash("http://127.0.0.1:9222") is None
 
 
