@@ -14,10 +14,11 @@ import json
 import sqlite3
 import sys
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse, urlsplit
 from types import TracebackType
-from typing import Any, Callable, Mapping, cast
+from typing import Any, Callable, Mapping
 from patchright.sync_api import sync_playwright
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
@@ -30,7 +31,13 @@ from boss_agent_cli.api.browser_source import (
 	resolve_policy,
 )
 from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, ProxyConfigurationError, resolve_proxy
-from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
+from boss_agent_cli.api.browser_urls import (
+	DEFAULT_CDP_URL,
+	is_secure_zhipin_url,
+	is_valid_cdp_http_url,
+	is_valid_cdp_ws_url,
+	is_zhipin_url,
+)
 from boss_agent_cli.api.endpoints_loader import EndpointSpec, endpoint_for_request
 from boss_agent_cli.api.httpx_helpers import new_trace_id
 from boss_agent_cli.api.throttle import RequestThrottle
@@ -667,6 +674,8 @@ class BrowserSession:
 		login state and avoid creating extra browser state. Only creates a
 		new context when none exists.
 		"""
+		if not (is_valid_cdp_http_url(url) or is_valid_cdp_ws_url(url)):
+			return False
 		# 每次连接尝试都重置就绪标志：复用页签分支不碰 _page_ready，若上一次尝试
 		# 在新建页签 goto 超时留下 False，会污染本次复用的健康页签（review Finding）。
 		self._page_ready = True
@@ -769,14 +778,19 @@ class BrowserSession:
 		"""Fetch WebSocket debugger URL from Chrome's /json/version endpoint."""
 		import httpx
 
+		if not is_valid_cdp_http_url(http_url):
+			return None
 		try:
 			resp = httpx.get(f"{http_url}/json/version", timeout=timeout)
 			payload = resp.json()
 			if not isinstance(payload, dict):
 				return None
-			return cast("str | None", payload.get("webSocketDebuggerUrl"))
+			ws_url = payload.get("webSocketDebuggerUrl")
+			if not isinstance(ws_url, str) or not is_valid_cdp_ws_url(ws_url, expected_http_url=http_url):
+				return None
+			return ws_url
 		# RecursionError：极深嵌套的探测响应与无效 JSON 一样按「拿不到 WS 地址」处理。
-		except (httpx.HTTPError, ValueError, KeyError, RecursionError):
+		except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, RecursionError):
 			return None
 
 	@staticmethod
@@ -1198,13 +1212,50 @@ class BrowserSession:
 # ─── Raw CDP helper for evaluate_js ──────────────────────────────────────
 
 
+class _CdpNoRedirectHandler(urllib.request.HTTPRedirectHandler):
+	"""拒绝跟随 CDP JSON 端点的任何 3xx。"""
+
+	def redirect_request(
+		self,
+		req: Any,
+		fp: Any,
+		code: int,
+		msg: str,
+		headers: Any,
+		newurl: str,
+	) -> None:
+		"""返回 None 让 urllib 抛 HTTPError，而不是跟随 Location。"""
+		return None
+
+
+def _open_cdp_json(url: str, *, timeout: float = 3) -> Any:
+	"""读取回环 CDP JSON 端点，不跟随任何 3xx，并复核最终 URL。
+
+	``urllib.request.urlopen`` 默认跟随重定向：一个被接管的本地调试端点可以
+	302 到公网并把响应伪装成 CDP 数据。这里用自定义 opener 拒绝所有 3xx，
+	并在返回前再次确认最终 URL 仍是回环 HTTP(S)。
+	"""
+	opener = urllib.request.build_opener(_CdpNoRedirectHandler())
+	response = opener.open(url, timeout=timeout)
+	try:
+		final_url = str(response.geturl())
+	except Exception:
+		response.close()
+		raise ValueError("CDP response URL unavailable") from None
+	if not is_valid_cdp_http_url(final_url):
+		response.close()
+		raise ValueError("CDP response redirected outside loopback")
+	return response
+
+
 def _pick_chat_target_ws(cdp_http_url: str) -> str:
 	import json as _json
-	import urllib.request
 
+	if not is_valid_cdp_http_url(cdp_http_url):
+		raise ChatTabCdpUnreachable("CDP HTTP endpoint rejected: must be a loopback http(s) URL")
 	list_url = cdp_http_url.rstrip("/") + "/json"
 	try:
-		with urllib.request.urlopen(list_url, timeout=3) as resp:
+		with _open_cdp_json(list_url) as resp:
 			tabs = _json.load(resp)
 	except Exception as exc:
 		raise ChatTabCdpUnreachable(f"cannot reach CDP at {safe_cdp_endpoint(list_url)}: {exc}") from exc
@@ -1212,16 +1263,23 @@ def _pick_chat_target_ws(cdp_http_url: str) -> str:
 	# /json 的容器漂移（对象而非数组、数组混入非对象元素）必须在打开
 	# WebSocket 之前收口：AttributeError 会被聊天动作执行器的宽泛捕获当成
 	# 「动作已发出、结果未知」，而实际上脚本还没开始执行（Issue #1424）。
+	invalid_target = False
 	for t in tabs if isinstance(tabs, list) else ():
 		if not isinstance(t, dict):
 			continue
 		url = t.get("url")
 		if t.get("type") != "page" or not isinstance(url, str):
 			continue
-		if is_zhipin_url(url) and "/web/chat/index" in url:
+		if is_secure_zhipin_url(url) and "/web/chat/index" in url:
 			target_ws = t.get("webSocketDebuggerUrl")
 			if isinstance(target_ws, str) and target_ws:
-				return target_ws
+				if is_valid_cdp_ws_url(target_ws, expected_http_url=cdp_http_url):
+					return target_ws
+				invalid_target = True
+	if invalid_target:
+		raise ChatTabCdpUnreachable(
+			"CDP chat tab websocket rejected: must be loopback and match the CDP HTTP host/port"
+		)
 	raise RecruiterChatTabRequired()
 
 
@@ -1475,16 +1533,19 @@ def read_cdp_stoken_hash(cdp_http_url: str) -> str | None:
 	只连本机 CDP 端点、不访问平台、不附着 patchright（聊天页动作刻意不走 patchright）；
 	读不到时返回 ``None``，调用方按「无法确认」处理（风控锁 fail-closed）。
 	"""
-	import urllib.request
-
 	import websockets.sync.client as _ws_client
 
 	from boss_agent_cli.api.cdp_risk_lock import stoken_hash_from_cookies
 
+	if not is_valid_cdp_http_url(cdp_http_url):
+		return None
 	try:
-		with urllib.request.urlopen(cdp_http_url.rstrip("/") + "/json/version", timeout=3) as resp:
-			ws_url = json.load(resp).get("webSocketDebuggerUrl")
-		if not ws_url:
+		with _open_cdp_json(cdp_http_url.rstrip("/") + "/json/version") as resp:
+			payload = json.load(resp)
+		if not isinstance(payload, dict):
+			return None
+		ws_url = payload.get("webSocketDebuggerUrl")
+		if not isinstance(ws_url, str) or not is_valid_cdp_ws_url(ws_url, expected_http_url=cdp_http_url):
 			return None
 		with _ws_client.connect(ws_url, max_size=16 * 1024 * 1024) as ws:
 			ws.send(json.dumps({"id": 1, "method": "Storage.getCookies"}))

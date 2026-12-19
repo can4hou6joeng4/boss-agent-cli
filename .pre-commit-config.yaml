@@ -9,7 +9,7 @@ repos:
         entry: uv run ruff check --fix
         language: system
         types: [python]
-        files: ^(src|tests|scripts)/
+        files: ^(src|tests|scripts|mcp-server)/
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

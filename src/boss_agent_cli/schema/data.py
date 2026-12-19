@@ -1700,7 +1700,7 @@ SCHEMA_DATA = {
 		"--cdp-url": {
 			"type": "string",
 			"default": None,
-			"description": "Chrome CDP 调试地址（兼容保留）。不得用于规避平台风控或重试被平台拦截的操作。",
+			"description": "本机回环 Chrome CDP 调试地址（如 http://127.0.0.1:9222）。非回环 HTTP(S) 及其返回的外部 WebSocket 地址会被拒绝；不得用于规避平台风控或重试被平台拦截的操作。",
 		},
 		"--browser-source": {
 			"type": "string",

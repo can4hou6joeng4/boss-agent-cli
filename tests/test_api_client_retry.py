@@ -26,6 +26,7 @@ class FakeResponse:
 	def __init__(
 		self, *, status_code: int = 200, payload: dict | None = None, text: str = "", cookies: dict | None = None
 	):
+		self.url = endpoints.USER_INFO_URL
 		self.status_code = status_code
 		self._payload = payload or {"code": 0}
 		self.text = text

@@ -5,10 +5,11 @@ tag=${1:?release tag required}
 out=${2:?new absolute output directory required}
 [[ "$out" == /* ]]
 epoch=$(python3 scripts/release_receipt.py "$tag" --epoch)
+python=${BOSS_RELEASE_PYTHON:-3.11.15}
 mkdir "$out"
 src=$(mktemp -d)
 trap 'rm -rf "$src"' EXIT
 git archive HEAD | tar -x -C "$src"
-SOURCE_DATE_EPOCH="$epoch" uv build --python 3.11 --build-constraints "$src/release-receipts/$tag.constraints" \
+SOURCE_DATE_EPOCH="$epoch" uv build --python "$python" --build-constraints "$src/release-receipts/$tag.constraints" \
   --no-create-gitignore --wheel --sdist --out-dir "$out" "$src"
 python3 scripts/release_receipt.py "$tag" --artifacts "$out"

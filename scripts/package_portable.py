@@ -173,7 +173,8 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
-uv tool install --force "$WHEEL"
+# 安装后即提供 boss-mcp，必须带上 mcp extra（同时带入 jsonschema）。
+uv tool install --force "${{WHEEL}}[mcp]"
 
 if command -v boss >/dev/null 2>&1; then
   boss --help >/dev/null
@@ -258,6 +259,16 @@ Project-local state:
 ```bash
 boss --data-dir ./.boss-agent ai local status
 boss --data-dir ./.boss-agent --role recruiter agent run --dry-run --limit 1
+```
+
+## MCP
+
+The installer includes the `[mcp]` extra, so the `boss-mcp` entry point and its
+MCP dependencies are available immediately after installation. MCP hosts can
+launch it directly:
+
+```bash
+boss-mcp --data-dir ./.boss-agent
 ```
 
 ## Windows notes

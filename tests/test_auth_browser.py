@@ -889,10 +889,10 @@ def test_probe_cdp_non_object_payload_reports_unavailable(mock_get, payload):
 def test_probe_cdp_dict_payload_returns_websocket_url(mock_get):
 	"""对象响应仍按 webSocketDebuggerUrl 正常返回，避免过度收紧。"""
 	mock_response = MagicMock()
-	mock_response.json.return_value = {"webSocketDebuggerUrl": "ws://127.0.0.1/devtools/browser"}
+	mock_response.json.return_value = {"webSocketDebuggerUrl": "ws://localhost:9222/devtools/browser"}
 	mock_get.return_value = mock_response
 
-	assert probe_cdp() == "ws://127.0.0.1/devtools/browser"
+	assert probe_cdp() == "ws://localhost:9222/devtools/browser"
 
 
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")

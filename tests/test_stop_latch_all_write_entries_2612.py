@@ -103,7 +103,7 @@ def test_persisted_breaker_blocks_recruiter_write_commands(tmp_path: Path, comma
 	assert any("agent run --resume" in item for item in payload["hints"]["operator_actions"])
 
 
-@pytest.mark.parametrize("command", ["greet", "accept-resume"])
+@pytest.mark.parametrize("command", ["greet", "accept-resume", "collect"])
 def test_stop_switch_blocks_write_preview_too(tmp_path: Path, command: str) -> None:
 	"""--dry-run 不发请求，但与 hr location 同口径：停止期间连预览也不放行。"""
 	AutomationStore(tmp_path).request_stop("manual-stop")

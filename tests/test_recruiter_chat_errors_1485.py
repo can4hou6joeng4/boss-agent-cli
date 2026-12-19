@@ -42,6 +42,7 @@ class FakeCookieJar:
 
 class FakeResponse:
 	def __init__(self, *, status_code: int = 200, payload: dict | None = None, text: str = ""):
+		self.url = "https://www.zhipin.com/wapi/fixture"
 		self.status_code = status_code
 		self._payload = payload if payload is not None else {"code": 0}
 		self.text = text

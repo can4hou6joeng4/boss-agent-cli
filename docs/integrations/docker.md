@@ -101,6 +101,13 @@ docker run --rm -p 8765:8765 \
   --transport http --host 0.0.0.0 --port 8765
 ```
 
+The container listens on `0.0.0.0`, but the MCP transport still validates the
+incoming `Host` / `Origin`. A host-side client connecting to
+`http://127.0.0.1:8765` works with the default loopback allowlist. If clients
+connect through another machine or hostname, add
+`--allow-host <host>:8765 --allow-origin http://<host>:8765` inside the
+container command.
+
 ## Always pass `--user`
 
 The image runs as non-root `boss` (UID 1000). If your host UID differs — macOS

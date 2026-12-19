@@ -25,10 +25,10 @@ uv build --out-dir dist/release-check
 uv run python scripts/verify_release.py --artifacts dist/release-check --json
 
 # 显式允许联网解析依赖：临时 venv 安装本次 wheel[mcp]，不使用 uv.lock
-uv run python scripts/verify_release.py --artifacts dist/release-check --fresh-install --python 3.11 --json
+uv run python scripts/verify_release.py --artifacts dist/release-check --fresh-install --python 3.11.15 --json
 
 # 发布后从 PyPI 精确安装并复验；与 --artifacts 互斥
-uv run python scripts/verify_release.py --pypi-version 3.0.0 --python 3.11 --json
+uv run python scripts/verify_release.py --pypi-version 3.0.0 --python 3.11.15 --json
 ```
 
 - 安装验证只执行 CLI schema/平台列表、MCP 握手和工具清单比对，以及不发送的预览和未确认操作拒绝；使用隔离 PATH、临时工作目录与数据目录，不使用真实账户。

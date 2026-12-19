@@ -46,7 +46,7 @@ TTY 下只把 `operator_actions` 渲染到 stderr；`next_actions` 是纯 Agent 
 
 **信封与退出码**：每条命令在 stdout 只输出一个七键 JSON 信封；默认 `exit 0` ⇔ `ok=true`、`exit 1` ⇔ `ok=false`。可选全局 `--exit-codes sysexits` 按错误类别返回语义化退出码（77 认证；75 限流/预算/超时/workflow 占用；78 参数/配置；69 风控/平台不支持；70 内部错误；其余 1），供脚本按失败类型分支；信封内容不变。全局选项（`--json`、`--data-dir`、`--platform`、`--cdp-url` 等）必须写在子命令之前，例如 `boss --json search 关键词`；写在子命令后面会返回 `INVALID_PARAM`，并说明该选项是全局的。
 
-后端 **4.0.0** 使用信封 `schema_version="2.0"`。`command` 从真实 CLI 注册路径生成：点号分层、段内连字符保留、招聘者根为 `hr`（如 `config.get`、`hr.jobs.list`、`ai.analyze-jd`）；`chat-summary` 等单段命令不拆分。wizard 四动作使用 `wizard.run/resume/status/stop`，`hr resume` 分为 `hr.resume.show/exchange`。无法确定动作的失败使用最深 namespace；入口诊断根为 `boss` / `mcp`，均不能用于成功。按完整字符串匹配，不由名字推断读写、权限或重放。旧 3.x 的一对多值不能反向还原操作，需结合请求 argv / tool / action 迁移；详见 [信封 command 迁移契约](maintainer/envelope-command-migration.md)。发行版仍须按自己的信封版本消费，本文不是发布公告。
+后端自 **4.0.0** 起使用信封 `schema_version="2.0"`。`command` 从真实 CLI 注册路径生成：点号分层、段内连字符保留、招聘者根为 `hr`（如 `config.get`、`hr.jobs.list`、`ai.analyze-jd`）；`chat-summary` 等单段命令不拆分。wizard 四动作使用 `wizard.run/resume/status/stop`，`hr resume` 分为 `hr.resume.show/exchange`。无法确定动作的失败使用最深 namespace；入口诊断根为 `boss` / `mcp`，均不能用于成功。按完整字符串匹配，不由名字推断读写、权限或重放。旧 3.x 的一对多值不能反向还原操作，需结合请求 argv / tool / action 迁移；详见 [信封 command 迁移契约](maintainer/envelope-command-migration.md)。发行版仍须按自己的信封版本消费，本文不是发布公告。
 
 ## 基础操作
 
@@ -74,6 +74,8 @@ BOSS 的 code `31`（IP/环境限制）/ `32`（账号限制）/ `35` / `36`、�
 访问受限页展示的恢复时间只作平台提示，不触发定时刷新或自动清锁；移动端可用也不能证明网页端限制已解除。已有受限页时，`login --force` 在清除 Cookie 前同样停止。
 
 浏览器来源耗尽（`BROWSER_SESSION_NOT_FOUND` / `CDP_UNAVAILABLE` / `BROWSER_DISABLED`）的信封同样保留本次数据目录与平台：`error.recovery_action`、`hints.next_actions` 与 `hints.operator_actions` 里出现的 `doctor`、`status --live`、`login --cdp`、`clean --risk-lock` 都改写成 `boss --data-dir <绝对路径> ...`。`doctor` 检查的是该目录的登录态、缓存与风险锁；静态 `boss schema` 与来源策略表本身仍展示通用示例。
+
+`--cdp-url` / `config set cdp_url` 只接受 `127.0.0.1`、`::1` 或字面量 `localhost` 上的本机 HTTP(S) 调试地址，且 `/json/version`、`/json` 返回的 WebSocket 必须与基址同主机、同端口。远程 CDP 地址会被拒绝；需要远程调试时应在目标机器本地运行 CLI。
 
 ### 浏览器 Cookie 提取与 macOS 钥匙串
 
@@ -260,7 +262,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 | `boss hr chat` | 查看候选人沟通列表 |
 | `boss hr chatmsg <friend_id>` | 查看候选人聊天记录 |
 | `boss hr last-messages [--friend-id <id>]` | 批量查看候选人最近消息摘要 |
-| `boss hr jobs list [--page N]` / `offline` / `online` | 职位管理列表与上下线。`list` 读取 `data/list`，默认第 1 页，并把平台的 `page` / `hasMore` / `totalSize` 映射到信封 `pagination`（`hasMore` 缺失时为 `null`） |
+| `boss hr jobs list [--page N]` / `offline` / `online` / `detail <enc_job_id>` | 职位管理列表、详情与上下线。`list` 读取 `data/list`，默认第 1 页，并把平台的 `page` / `hasMore` / `totalSize` 映射到信封 `pagination`（`hasMore` 缺失时为 `null`） |
 | `boss hr candidates <keyword>` | 搜索和筛选候选人 |
 | `boss hr reply <friend_id> <message>` | 回复候选人消息 |
 | `boss hr request-resume <friend_id>` | 请求候选人分享附件简历 |
@@ -273,7 +275,7 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 
 `boss --role recruiter agent history` 从本地 `automation/action-log.jsonl` 按追加顺序倒序返回有限的历史事件，不登录、不请求平台、不改写日志。`--limit` 默认为 50（允许 1–500），`--status` 可按 `AUTO_EXECUTED`、`DRY_RUN`、`STOPPED_BY_SAFETY` 等事件状态筛选。信封 `pagination` 返回 `returned`、`order=desc`、筛选状态和 `has_more`；`has_more` 仅表示读到了额外的匹配事件。`skipped_oversized_lines` 是本次扫描中因单行超过 1 MiB 而跳过的行数，不统计未扫描的行，也无法判断超限行是否匹配筛选条件。该值大于 0 时同时给出人工提示，即使 `has_more=false`，历史也可能不完整。MCP 工具 `boss_agent_history` 使用相同的参数和结果契约。
 
-招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr collect` 只实现已核实的加入收藏：单次 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（取推荐卡片 `encryptGeekId`）、`securityId`（同一张卡片）。不加参数时返回 `CONFIRMATION_REQUIRED`；`--dry-run` 只预览、不登录、不请求平台。停止开关打开时在任何请求之前拒绝。成功信封给出 `collected=true` 和 `mark_type=5`，不回显 `securityId`。取消收藏和收藏列表缺少脱敏协议，不在本命令里猜测。
+招聘者命令的后继与恢复提示显式携带原 `--data-dir`：`hr whoami` / `applications` / `resume` / `chat` / `chatmsg` / `last-messages` / `jobs` / `candidates` / `recommendations` / `greet` / `collect` / `reply` / `request-resume` / `accept-resume` / `download-resume` / `location` 的 `hints.next_actions`、终端 `next_steps`、失败与空结果的 `recovery_action`，以及嵌入 `operator_actions` 的核对命令都指回同一份登录态与本地缓存。`hr collect` 只实现已核实的加入收藏：单次 `POST /wapi/zprelation/userMark/add`，表单字段 `markType=5`、`encryptMarkId`（取推荐卡片 `encryptGeekId`）、`securityId`（同一张卡片）。不加参数时返回 `CONFIRMATION_REQUIRED`；`--dry-run` 只预览、不登录、不请求平台。停止开关打开时在任何请求之前拒绝。成功信封给出 `collected=true` 和 `mark_type=5`，不回显 `securityId`。取消收藏和收藏列表缺少脱敏协议，不在本命令里猜测。
 
 ```bash
 boss hr collect --geek-id <encryptGeekId> --security-id <securityId> --dry-run

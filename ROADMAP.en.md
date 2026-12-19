@@ -17,7 +17,7 @@ This document tracks the medium-term and long-term direction and completed miles
 - **Local-first and boundaries**: encrypted credentials, local SQLite state, explicit platform-risk stops, and timeout / retry / budget / checkpoint / stop limits for long-running workflows.
 - **Browser channels**: v3.0.0 removed the Browser Bridge daemon and Chrome extension while keeping the CDP → headless fallback chain.
 
-## 🔮 Mid term (v2.x–v3.x)
+## 🔮 Mid term (v4.x+)
 
 ### Governance and compliance
 

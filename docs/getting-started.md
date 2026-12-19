@@ -19,7 +19,7 @@ uv sync --all-extras
 uv run patchright install chromium
 ```
 
-## 2. 本地自检
+## 2. 环境自检（默认含一次站点探测）
 
 ```bash
 boss doctor

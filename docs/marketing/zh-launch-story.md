@@ -1,6 +1,6 @@
-# 博客草稿：给 Agent 一个低风险求职工具箱
+# 博客草稿：给 Agent 一个有边界的求职工具箱
 
-> **历史快照：** 本文中的命令数量和默认阻断描述已被当前开放能力与纯向导设计取代，请以 README 和 `boss schema` 为准。
+> 核验日期：2026-12-19。当前能力以 README 和 `boss schema` 为准。
 
 > 面向 V2EX / 掘金 / 思否的中文技术博客草稿，可按渠道再裁剪。
 
@@ -8,8 +8,8 @@
 
 ## 标题候选
 
-- **A**：给 Claude / Cursor 接一个低风险求职 CLI
-- **B**：boss-agent-cli：38 个顶层命令 + 50 个默认低风险 MCP 工具
+- **A**：给 Claude / Cursor 接一个有边界的求职 CLI
+- **B**：boss-agent-cli：39 个顶层命令 + 92 个 MCP 工具
 - **C**：Agent First 的求职 CLI：搜索、筛选、整理候选岗位
 
 推荐 A，能直接说明这是 Agent 接入工具，不暗示自动投递或自动沟通。
@@ -26,7 +26,7 @@
 - Playwright 录制适合演示，不适合长期维护
 - 命中平台风控时，继续换自动化通道重试是不该做的事
 
-所以我把适合 Agent 的部分收敛成 CLI：**每个命令只向 stdout 输出 JSON 信封，Agent 解析结构化结果；敏感动作回到官方平台由用户手动完成**。
+所以我把适合 Agent 的部分收敛成 CLI：**每个命令只向 stdout 输出 JSON 信封，Agent 解析结构化结果；写操作必须由用户显式确认，结果未知时禁止自动重放**。
 
 ### 2. 项目速览
 
@@ -44,7 +44,7 @@ boss shortlist add <security_id> <job_id>
 ```json
 {
   "ok": true,
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "command": "search",
   "data": { "items": [], "total": 0 },
   "pagination": { "page": 1, "page_size": 15 },
@@ -53,13 +53,13 @@ boss shortlist add <security_id> <job_id>
 }
 ```
 
-当前能力面以 `boss schema` 为准：38 个顶层命令，`hr` 下 9 个一级招聘者子命令，MCP 默认暴露 50 个低风险工具。
+当前能力面以 `boss schema` 为准：39 个顶层命令，`hr` 下 16 个一级招聘者子命令，MCP 暴露 92 个工具。
 
 ### 3. 三个设计决策
 
-#### 3.1 低风险辅助模式默认开启
+#### 3.1 真正的边界是平台风控与有界流程
 
-项目默认聚焦本地辅助、只读优先、用户主动触发。不自动打招呼、不自动投递、不批量触达、不读取候选人个人数据链路；相关命令默认返回 `COMPLIANCE_BLOCKED`，并提示回到官方页面手动完成。
+`assisted` 与 `research` 对所有已实现能力权限一致，历史 `COMPLIANCE_BLOCKED` 仅作协议兼容保留。真正会中止流程的是账号 / 环境风控、安全页、共享请求预算，以及 timeout / retry / checkpoint / stop 约束。不绕过平台风控，不做无界重试；写操作要求显式确认，并保留“结果未知、禁止盲目重放”语义。
 
 #### 3.2 福利筛选尽量用本地和低请求量补充
 
@@ -80,7 +80,7 @@ MCP 配置示例：
 }
 ```
 
-接入后可以让 Agent 做低风险链路，例如：搜索岗位、查看详情、加入本地候选池、生成面试准备材料。投递、打招呼、联系方式交换和招聘者候选人处理仍然回到官方平台。
+接入后可以让 Agent 执行搜索岗位、查看详情、加入本地候选池、生成面试准备材料等链路。投递、打招呼、联系方式交换和招聘者候选人处理同样有 CLI / MCP 入口，但必须由用户显式确认；结果未知时不会自动重放。
 
 ### 4. 工程侧边界
 
@@ -95,7 +95,7 @@ MCP 配置示例：
 - PyPI: https://pypi.org/project/boss-agent-cli/
 - Roadmap: https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/ROADMAP.md
 
-如果你也在找 Agent 开发的真实场景，欢迎 Star/Fork/提 Issue。MIT 开源，数据默认留在本机。
+如果你也在找 Agent 开发的真实场景，欢迎 Star/Fork/提 Issue。MIT 开源；登录态、缓存、简历与配置默认留在本机，只有显式 AI API 调用或模型下载才会外发相关内容。
 
 ---
 

@@ -1,6 +1,6 @@
-# Blog Draft: A Low-Risk Job-Search Toolkit for AI Agents
+# Blog Draft: A Risk-Aware Job-Search Toolkit for AI Agents
 
-> **Historical snapshot:** command counts and default-blocking language below are superseded by the current open-capability wizard design. Use README and `boss schema` as the source of truth.
+> Verified on 2026-12-19. Use README and `boss schema` as the capability source of truth.
 
 > English blog draft for Hacker News (Show HN) / Reddit r/ClaudeAI / Dev.to / LinkedIn. Trim per channel before posting.
 
@@ -8,11 +8,11 @@
 
 ## Title Candidates
 
-- **A**: Show HN: I built a low-risk job-search CLI for Claude and Cursor
-- **B**: boss-agent-cli — 38 top-level commands + 50 default low-risk MCP tools
+- **A**: Show HN: I built a risk-aware job-search CLI for Claude and Cursor
+- **B**: boss-agent-cli — 39 top-level commands + 92 MCP tools
 - **C**: An agent-first CLI for searching, filtering, and organizing job leads
 
-Recommended: **A**. It frames the project as an agent integration without implying automated applications or outreach.
+Recommended: **A**. It frames the project as an agent integration without implying unconfirmed or automated applications and outreach.
 
 ---
 
@@ -20,7 +20,7 @@ Recommended: **A**. It frames the project as an agent integration without implyi
 
 ### TL;DR
 
-`boss-agent-cli` is an open-source CLI for AI agents to handle the low-risk parts of job discovery and local organization on [BOSS Zhipin](https://www.zhipin.com/). Every command outputs a structured JSON envelope, `boss schema` is the capability source of truth, and MCP exposes 50 default low-risk tools for Claude Desktop, Cursor, and other MCP-compatible hosts.
+`boss-agent-cli` is an open-source CLI for AI agents to handle job discovery, local organization, and explicitly confirmed recruiter workflows on [BOSS Zhipin](https://www.zhipin.com/). Every command outputs a structured JSON envelope, `boss schema` is the capability source of truth, and MCP exposes 92 tools for Claude Desktop, Cursor, and other MCP-compatible hosts.
 
 ```bash
 uv tool install boss-agent-cli
@@ -39,13 +39,13 @@ I've been letting agents handle repetitive engineering workflows for a while, bu
 - Playwright recordings are fine for demos, not long-term maintenance
 - When platform risk controls trigger, switching automation channels is the wrong response
 
-So I built a CLI around the part agents can safely do: **parse JSON from stdout, search and inspect jobs, organize local shortlists, and stop at official-platform handoff points for sensitive actions**.
+So I built a CLI around a bounded contract: **parse JSON from stdout, search and inspect jobs, organize local shortlists, and stop when platform risk controls appear**. Write actions require explicit operator confirmation and never auto-replay an unknown result.
 
 ### Three design decisions
 
-#### 1. Low-Risk Assistance Mode by default
+#### 1. Platform risk is the real boundary
 
-The default posture is local assistance, read-only first, user-triggered, no risk-control bypass, no bulk outreach, and no platform-data scraping. Greetings, applications, contact exchange, recruiter candidate workflows, resumes, chats, and replies are blocked by default with `COMPLIANCE_BLOCKED` and should be completed manually on the official website.
+`assisted` and `research` modes have the same permissions for every implemented capability. The historical `COMPLIANCE_BLOCKED` code is kept only for protocol compatibility. What actually stops a workflow is platform account or environment risk, a security page, the shared request budget, and the timeout / retry / checkpoint / stop limits. There is no risk-control bypass and no unbounded retry. Write actions require explicit confirmation and carry outcome-unknown / replay-safe semantics.
 
 #### 2. Welfare filtering without turning it into a request storm
 
@@ -64,11 +64,11 @@ The default posture is local assistance, read-only first, user-triggered, no ris
 }
 ```
 
-After connecting MCP, an agent can run a low-risk chain such as search -> detail -> local shortlist -> interview prep. Applications, greetings, contact exchange, and recruiter candidate handling remain official-platform handoffs.
+After connecting MCP, an agent can run a chain such as search -> detail -> local shortlist -> interview prep. Greetings, applications, contact exchange, and recruiter candidate handling are also exposed, but require explicit operator confirmation (`--yes` / `yes=true`) and are never retried automatically when the outcome is unknown.
 
 ### Current boundaries
 
-- `boss schema` currently exposes 38 top-level commands; `hr` has 9 first-level recruiter subcommands; MCP exposes 50 default low-risk tools
+- `boss schema` currently exposes 39 top-level commands; `hr` has 16 first-level recruiter subcommands; MCP exposes 92 tools
 - `zhipin` (BOSS Zhipin) is the only registered platform and covers the main candidate workflow
 - CI covers Python 3.11 / 3.12 / 3.13 / 3.14, ruff, mypy, docs consistency, and CodeQL
 - No telemetry, analytics, or cloud sync; adoption is measured through PyPI downloads and GitHub Insights only
@@ -80,7 +80,7 @@ After connecting MCP, an agent can run a low-risk chain such as search -> detail
 - Roadmap: https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/ROADMAP.md
 - Open issues labeled `good first issue`: https://github.com/can4hou6joeng4/boss-agent-cli/labels/good%20first%20issue
 
-MIT licensed. Data stays local by default. Questions, PRs, and bug reports are welcome.
+MIT licensed. Data stays local by default; only explicit AI API calls or model downloads leave the machine. Questions, PRs, and bug reports are welcome.
 
 ---
 

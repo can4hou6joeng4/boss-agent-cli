@@ -120,11 +120,11 @@ def test_read_cdp_stoken_hash_uses_storage_get_cookies_and_fails_closed():
 	response.__enter__ = lambda self: self
 	response.__exit__ = lambda self, *a: None
 	response.read.return_value = json.dumps({"webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/browser/x"}).encode()
-	with patch("urllib.request.urlopen", return_value=response), \
+	with patch("boss_agent_cli.api.browser_client._open_cdp_json", return_value=response), \
 		patch("websockets.sync.client.connect", return_value=ws):
 		assert read_cdp_stoken_hash("http://127.0.0.1:9222") == NEW_HASH
 	assert ws.sent == [{"id": 1, "method": "Storage.getCookies"}]
-	with patch("urllib.request.urlopen", side_effect=OSError("down")):
+	with patch("boss_agent_cli.api.browser_client._open_cdp_json", side_effect=OSError("down")):
 		assert read_cdp_stoken_hash("http://127.0.0.1:9222") is None
 
 
@@ -202,6 +202,19 @@ def test_page_code36_latches_original_account_risk(tmp_path):
 	with pytest.raises(AccountRiskError) as error:
 		client.send_message_by_friend(1, "x")
 	assert error.value.details["risk_lock"]["reason"] == "ACCOUNT_RISK"
+
+
+def test_page_code38_during_send_latches_account_risk(tmp_path):
+	"""页面事件 38 与响应体解析同口径：立即停动作并落账号风险锁。"""
+	events = [{"kind": "http_risk", "path": "/wapi/zpchat/x", "code": 38, "message": "请完成身份验证"}]
+	client, _ = _client(tmp_path, events=events)
+	result = client.send_message_by_friend(1, "你好")
+	assert result["code"] == 38
+	assert BossRecruiterPlatform(client).parse_error(result)[0] == "ACCOUNT_RISK"
+	lock = cdp_risk_lock.read_lock(tmp_path)
+	assert lock is not None and lock.reason == "ACCOUNT_RISK" and lock.platform_code == 38
+	with pytest.raises(AccountRiskError):
+		client.send_message_by_friend(1, "x")
 
 
 @pytest.mark.parametrize("code", [35, "35"])

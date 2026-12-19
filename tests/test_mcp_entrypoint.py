@@ -48,6 +48,48 @@ def test_installed_entrypoint_explains_missing_mcp_without_writing_stdout(argume
 	assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize("blocked", [("jsonschema",), ("mcp", "jsonschema")])
+@pytest.mark.parametrize("arguments", [[], ["--help"]])
+def test_installed_entrypoint_explains_missing_jsonschema_without_writing_stdout(arguments, blocked):
+	"""基础安装连 jsonschema 也没有时，入口不能泄露导入 traceback。"""
+	probe = dedent("""\
+		import importlib
+		import importlib.abc
+		import json
+		import sys
+		import tomllib
+		from pathlib import Path
+
+		blocked = set(json.loads(sys.argv[3]))
+
+		class WithoutModules(importlib.abc.MetaPathFinder):
+			def find_spec(self, fullname, path=None, target=None):
+				if fullname.split(".")[0] in blocked:
+					raise ModuleNotFoundError(f"No module named {fullname!r}", name=fullname.split(".")[0])
+
+		sys.meta_path.insert(0, WithoutModules())
+		project = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+		module_name, function_name = project["project"]["scripts"]["boss-mcp"].split(":")
+		getattr(importlib.import_module(module_name), function_name)(json.loads(sys.argv[2]))
+	""")
+	result = subprocess.run(
+		[
+			sys.executable, "-c", probe,
+			str(Path(__file__).resolve().parents[1] / "pyproject.toml"),
+			json.dumps(arguments),
+			json.dumps(blocked),
+		],
+		capture_output=True, text=True, encoding="utf-8", timeout=30,
+	)
+	assert result.returncode == 1
+	assert result.stdout == "", "启动诊断不能污染 MCP stdio 的 stdout"
+	requirement = extras_requirement("mcp")
+	assert f'pip install "{requirement}"' in result.stderr
+	assert f'uv tool install "{requirement}"' in result.stderr
+	assert "uv sync --extra mcp" in result.stderr
+	assert "Traceback" not in result.stderr
+
+
 def test_importing_entrypoint_does_not_load_the_optional_sdk():
 	probe = dedent("""\
 		import importlib.abc

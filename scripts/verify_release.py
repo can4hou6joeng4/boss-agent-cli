@@ -154,7 +154,15 @@ def source_version(root: Path) -> str:
 	return version
 
 
-def check_git(root: Path, version: str, *, timeout: float, require_clean: bool, tag: str | None) -> dict[str, Any]:
+def check_git(
+	root: Path,
+	version: str,
+	*,
+	timeout: float,
+	require_clean: bool,
+	tag: str | None,
+	require_master: bool = False,
+) -> dict[str, Any]:
 	def git(*args: str) -> str:
 		return run_command(["git", *args], cwd=root, timeout=timeout).strip()
 
@@ -164,7 +172,20 @@ def check_git(root: Path, version: str, *, timeout: float, require_clean: bool, 
 		raise VerificationError("工作树不干净，不能作为发布门禁证据")
 	if tag and (tag != f"v{version}" or git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}") != head):
 		raise VerificationError("标签版本或目标提交与当前源码不一致")
-	return {"commit": head, "clean": clean, "tag": tag}
+	result: dict[str, Any] = {"commit": head, "clean": clean, "tag": tag}
+	if require_master:
+		try:
+			master = git("rev-parse", "--verify", "refs/remotes/origin/master^{commit}")
+		except VerificationError as exc:
+			raise VerificationError("无法解析 origin/master，请先执行 git fetch origin master") from exc
+		try:
+			base = git("merge-base", head, master)
+		except VerificationError as exc:
+			raise VerificationError("当前提交与 origin/master 没有共同历史，不能作为发布提交") from exc
+		if base != head:
+			raise VerificationError("当前提交不是 origin/master 的祖先，不能作为发布提交")
+		result.update(master=master, master_ancestor=True)
+	return result
 
 
 def check_member(name: str, version: str, *, sdist: bool, link: bool = False) -> None:
@@ -207,6 +228,8 @@ def tracked_files(root: Path, *, timeout: float) -> set[str]:
 
 #: 构建后端自己生成、不对应任何跟踪文件的成员（源码包元数据）。
 _GENERATED_MEMBERS = {"PKG-INFO"}
+#: 源码包完整性失败时最多展示的缺失路径数。
+_SDIST_MISSING_LIMIT = 20
 
 
 def check_tracked_members(names: list[str], tracked: set[str], *, version: str) -> None:
@@ -229,6 +252,53 @@ def check_tracked_members(names: list[str], tracked: set[str], *, version: str) 
 		if relative in _GENERATED_MEMBERS or relative in tracked:
 			continue
 		raise VerificationError(f"产物含未被 git 跟踪的文件：{name}")
+
+
+def _sdist_tracked_exclusion_reason(path: str) -> str | None:
+	"""返回源码包完整性检查允许排除的 tracked 路径及原因。"""
+	# 发布签收清单是仓库内的审计材料，构建配置 /release-receipts 已显式排除。
+	if path.startswith("release-receipts/"):
+		return "发布签收清单只保存在仓库中"
+	# 演示媒体体积大，构建配置 /demo/**/*.mp4 与 /demo/**/*.gif 已显式排除。
+	if path.startswith("demo/") and PurePosixPath(path).suffix in {".mp4", ".gif"}:
+		return "演示媒体不随源码包分发"
+	return None
+
+
+def _sdist_member_paths(names: list[str], *, version: str) -> set[str]:
+	"""把源码包成员名转换为仓库根相对路径；目录不参与反向比较。"""
+	root = f"boss_agent_cli-{version}"
+	paths = set()
+	for name in names:
+		path = PurePosixPath(name)
+		if name.endswith("/") or len(path.parts) < 2 or path.parts[0] != root:
+			continue
+		paths.add("/".join(path.parts[1:]))
+	return paths
+
+
+def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, version: str) -> dict[str, Any]:
+	"""要求所有 tracked 文件都进入 sdist；生成文件不受反向比较约束。"""
+	archived = _sdist_member_paths(sdist_names, version=version)
+	excluded = {path: reason for path in tracked if (reason := _sdist_tracked_exclusion_reason(path)) is not None}
+	required = tracked - set(excluded)
+	missing = sorted(required - archived)
+	if missing:
+		shown = ", ".join(missing[:_SDIST_MISSING_LIMIT])
+		if len(missing) > _SDIST_MISSING_LIMIT:
+			shown += f"；其余 {len(missing) - _SDIST_MISSING_LIMIT} 个已截断"
+		raise VerificationError(f"源码包缺少 {len(missing)} 个被 git 跟踪的文件：{shown}")
+	return {
+		"ok": True,
+		"tracked_count": len(tracked),
+		"sdist_file_count": len(archived),
+		"required_count": len(required),
+		"included_count": len(required & archived),
+		"excluded_count": len(excluded),
+		"excluded": sorted(excluded),
+		"missing_count": 0,
+		"missing": [],
+	}
 
 
 def check_artifacts(directory: Path, version: str, *, root: Path | None = None, timeout: float = 180) -> dict[str, Any]:
@@ -263,8 +333,12 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			raise VerificationError("源码包元数据不是普通文件")
 		with stream:
 			check_metadata(stream.read(), version)
+	sdist_member_names = [item.name for item in members]
+	sdist_completeness = None
 	if root is not None:
-		check_tracked_members(member_names, tracked_files(root, timeout=timeout), version=version)
+		tracked = tracked_files(root, timeout=timeout)
+		check_tracked_members(member_names, tracked, version=version)
+		sdist_completeness = check_sdist_completeness(sdist_member_names, tracked, version=version)
 	files = []
 	for path in (wheel, sdist):
 		digest = hashlib.sha256()
@@ -272,7 +346,10 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			for chunk in iter(lambda: stream.read(1024 * 1024), b""):
 				digest.update(chunk)
 		files.append({"name": path.name, "sha256": digest.hexdigest(), "size": path.stat().st_size})
-	return {"wheel": str(wheel.resolve()), "files": files}
+	result: dict[str, Any] = {"wheel": str(wheel.resolve()), "files": files}
+	if sdist_completeness is not None:
+		result["sdist_completeness"] = sdist_completeness
+	return result
 
 
 def environment(venv: Path, *, windows: bool | None = None) -> tuple[Path, dict[str, str]]:
@@ -307,7 +384,14 @@ def verify(args: argparse.Namespace, root: Path = ROOT) -> dict[str, Any]:
 		report["version"] = version
 		step(
 			"git",
-			lambda: check_git(root, version, timeout=args.timeout, require_clean=args.require_clean, tag=args.tag),
+			lambda: check_git(
+				root,
+				version,
+				timeout=args.timeout,
+				require_clean=args.require_clean,
+				tag=args.tag,
+				require_master=getattr(args, "require_master", False),
+			),
 		)
 		artifacts = (
 			step("artifacts", lambda: check_artifacts(args.artifacts, version, root=root, timeout=args.timeout))
@@ -414,6 +498,11 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--python", default="3.11")
 	parser.add_argument("--timeout", type=float, default=180)
 	parser.add_argument("--require-clean", action="store_true")
+	parser.add_argument(
+		"--require-master",
+		action="store_true",
+		help="require the checked-out commit to be an ancestor of origin/master",
+	)
 	parser.add_argument("--tag")
 	parser.add_argument("--json", action="store_true", help="兼容显式 JSON 标志；报告始终输出 JSON")
 	args = parser.parse_args(argv)

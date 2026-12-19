@@ -824,6 +824,7 @@ def handle_platform_error_output(
 	*,
 	fallback_message: str,
 	extra_hints: dict[str, Any] | None = None,
+	extra_details: dict[str, Any] | None = None,
 	read_only_operation: bool | None = None,
 	write_response: bool = False,
 ) -> None:
@@ -831,6 +832,8 @@ def handle_platform_error_output(
 
 	``extra_hints`` 承载命令自身的诊断字段（如 status 的 ``auth_health``）；
 	风控码的 ``next_actions`` 由 ``RISK_ERROR_CONTRACTS`` 覆盖，调用方不能改写。
+	``extra_details`` 承载调用方已知的本地结果状态（如写操作失败时
+	``collected=None``），不能由平台响应伪造或覆盖。
 	``UNKNOWN`` 沿用登记表的「先核对、勿自动重试」契约：写命令曾把它改写成
 	可重试的 ``NETWORK_ERROR``，批量与 wizard 因此重放可能已生效的写操作
 	（Issue #990）。
@@ -932,6 +935,10 @@ def handle_platform_error_output(
 			hints = {**(extra_hints or {}), **(risk_hints or {})} or None
 			details["outcome_unknown"] = True
 			details["replay_safe"] = False
+	if extra_details:
+		# 本地命令层对本次操作的结果状态是可信的；平台 details 只能补充诊断，
+		# 不能把“结果未知”覆盖成明确的失败或回滚。
+		details = {**(details or {}), **extra_details}
 	handle_error_output(
 		ctx,
 		command,

@@ -58,6 +58,7 @@ class _HttpClient:
 
 class _Response:
 	def __init__(self) -> None:
+		self.url = "https://www.zhipin.com/wapi/x"
 		self.cookies = _CookieJar({"keep": "value", "skip": ""})
 
 

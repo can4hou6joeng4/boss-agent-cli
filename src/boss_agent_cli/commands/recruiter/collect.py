@@ -6,19 +6,26 @@ from typing import Any
 
 import click
 
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.api.client import PlatformRiskError
+from boss_agent_cli.api.recruiter_client import RecruiterAuthError
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.commands._text_guard import reject_unencodable_params
 from boss_agent_cli.commands.recruiter._hints import blank_option_names, hint_command
 from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.display import (
+	error_contract_for_code,
 	handle_auth_errors,
 	handle_error_output,
 	handle_output,
 	handle_platform_error_output,
+	platform_error_contract,
 	render_action_result,
+	risk_error_message,
 )
+from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent
 
 _COLLECT_MARK_TYPE = 5
 
@@ -87,6 +94,49 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 	with get_recruiter_platform_instance(ctx, auth) as platform:
 		try:
 			result = platform.collect_geek(geek_id.strip(), security_id.strip())
+		except (AuthRequired, RecruiterAuthError):
+			recoverable, _ = error_contract_for_code("AUTH_REQUIRED")
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code="AUTH_REQUIRED",
+				message="登录态不可用，请重新登录后再收藏",
+				recoverable=recoverable,
+				details={**data, "collected": None},
+			)
+			return
+		except (TokenRefreshFailed, RequestBudgetExceeded):
+			# 登录刷新 / 预算只在调度前失败，交给装饰器输出停止契约。
+			raise
+		except PlatformRiskError as exc:
+			# 本地风险锁在发送前拒绝（request_sent=False）时保留原证据，交给
+			# 装饰器输出；其余风控异常说明请求已发出，收藏结果未知，必须带着
+			# outcome_unknown / replay_safe=false 收口，不能诱导重试。
+			if isinstance(exc.details, dict) and exc.details.get("request_sent") is False:
+				raise
+			_, recovery_action, risk_hints = platform_error_contract(exc.code, ctx=ctx)
+			hints: dict[str, Any] = dict(risk_hints or {})
+			hints["operator_actions"] = [
+				*(hints.get("operator_actions") or []),
+				"收藏结果未知；先到官方推荐页核对收藏星标，不要自动重试",
+			]
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code=exc.code,
+				message=risk_error_message(exc.code),
+				recoverable=False,
+				recovery_action=recovery_action,
+				details={
+					**data,
+					"collected": None,
+					**(exc.details or {}),
+					"outcome_unknown": True,
+					"replay_safe": False,
+				},
+				hints=hints,
+			)
+			return
 		except NotImplementedError:
 			handle_error_output(
 				ctx,
@@ -96,7 +146,38 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				details=data,
 			)
 			return
+		except Exception as exc:
+			# 单请求写操作的派发前失败（浏览器来源不可用、代理配置、首页导航、
+			# 内核缺失、编码 / 连接错误）都有明确「请求未发出」证据，仍交给
+			# 装饰器按真实错误码处理；其余异常可能发生在写请求之后，不能诱导重放。
+			if candidate_action_provably_unsent(exc):
+				raise
+			recoverable, _ = error_contract_for_code("ACTION_UNCONFIRMED")
+			handle_error_output(
+				ctx,
+				"recruiter-collect",
+				code="ACTION_UNCONFIRMED",
+				message="收藏结果未确认；请求可能已生效，请到官方页面核对收藏星标，不要直接重试",
+				recoverable=recoverable,
+				details={
+					**data,
+					"collected": None,
+					"outcome_unknown": True,
+					"replay_safe": False,
+				},
+			)
+			return
 		if not platform.is_success(result):
+			error_details = {**data, "collected": None}
+			try:
+				error_code, _ = platform.parse_error(result)
+			except Exception:
+				# 仅用于补充结果未知标记；解析异常仍由下面的统一错误出口处理。
+				error_code = None
+			if error_code in {"ACCOUNT_RISK", "ENVIRONMENT_RISK", "UNKNOWN"}:
+				# 风控和未识别响应没有证明收藏动作未生效。即使错误码本身不可重试，
+				# 也要在 details 中明确结果未知，避免调用方按 collected=false 解释。
+				error_details.update(outcome_unknown=True, replay_safe=False)
 			handle_platform_error_output(
 				ctx,
 				"recruiter-collect",
@@ -105,6 +186,7 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 				fallback_message="收藏候选人失败",
 				# 这是已发出的写响应：内嵌 5xx 不能按 NETWORK_ERROR 提示重试。
 				write_response=True,
+				extra_details=error_details,
 			)
 			return
 		handle_output(

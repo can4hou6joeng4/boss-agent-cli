@@ -361,6 +361,7 @@ def test_httpx_ambiguous_code_37_raises_risk_without_refresh():
 	client._throttle.mark = lambda: None
 	mock_httpx = MagicMock()
 	mock_httpx.request.return_value = MagicMock(
+		url=USER_INFO_URL,
 		status_code=200,
 		text="",
 		cookies=MagicMock(),

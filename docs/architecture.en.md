@@ -14,7 +14,7 @@ This document is for contributors reading the source for the first time, and for
 | Entry point | Shape | Typical use |
 | --- | --- | --- |
 | `boss` (TTY) | Terminal wizard that asks step by step and renders results | First-time human use, multi-step tasks |
-| `boss <command> --json` / pipes | One seven-key JSON envelope per command | Shell, scripts, non-interactive agents |
+| `boss --json <command>` / pipes | One seven-key JSON envelope per command | Shell, scripts, non-interactive agents |
 | `boss-mcp` | MCP tools over stdio / SSE / HTTP | Claude Desktop, Cursor, Windsurf, Codex and similar hosts |
 | `from boss_agent_cli import AuthManager, BossClient` | Python embedding API | Custom scripts and services |
 

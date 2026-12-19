@@ -121,6 +121,46 @@ def test_try_extract_supports_custom_domain_without_stoken_cookie():
 	assert result["stoken"] == ""
 
 
+@pytest.mark.parametrize("domain", ["zhipin.com", "www.zhipin.com", ".zhipin.com", "ZHIPIN.COM", "WWW.ZHIPIN.COM."])
+def test_try_extract_accepts_exact_zhipin_domain_boundaries(domain):
+	def loader(domain_name=None):
+		return [
+			_fake_cookie("wt2", "wt2-value", domain=domain),
+			_fake_cookie("__zp_stoken__", "stoken-value", domain=domain),
+		]
+
+	result = _try_extract(loader)
+	assert result is not None
+	assert result["cookies"]["wt2"] == "wt2-value"
+	assert result["stoken"] == "stoken-value"
+
+
+@pytest.mark.parametrize(
+	"domain",
+	[".evilzhipin.com", ".evil.zhipin.com.attacker.net", ".zhipin.com.evil", "not-zhipin.com"],
+)
+def test_try_extract_rejects_lookalike_domains(domain):
+	def loader(domain_name=None):
+		return [
+			_fake_cookie("wt2", "attacker-wt2", domain=domain),
+			_fake_cookie("__zp_stoken__", "attacker-stoken", domain=domain),
+		]
+
+	assert _try_extract(loader) is None
+
+
+def test_try_extract_does_not_take_stoken_from_lookalike_domain():
+	def loader(domain_name=None):
+		return [
+			_fake_cookie("wt2", "wt2-value", domain=".zhipin.com"),
+			_fake_cookie("__zp_stoken__", "attacker-stoken", domain=".evil.zhipin.com.attacker.net"),
+		]
+
+	result = _try_extract(loader)
+	assert result is not None
+	assert result["stoken"] == ""
+
+
 # ── extract_cookies 自动检测降级链 ───────────────────────────────
 
 
@@ -338,6 +378,25 @@ def _write_cookie_db(path: Path, rows: list[tuple[str, str]]) -> Path:
 	con.commit()
 	con.close()
 	return path
+
+
+@pytest.mark.parametrize(
+	"host_key", ["zhipin.com", "www.zhipin.com", ".zhipin.com", "ZHIPIN.COM", "WWW.ZHIPIN.COM."]
+)
+def test_cookie_row_present_accepts_exact_domain_boundaries(tmp_path, host_key):
+	db_file = _write_cookie_db(tmp_path / "Cookies", [(host_key, "wt2")])
+
+	assert cookie_extract._cookie_row_present(db_file, domain_name=".zhipin.com", cookie_name="wt2") is True
+
+
+@pytest.mark.parametrize(
+	"host_key",
+	[".evilzhipin.com", ".evil.zhipin.com.attacker.net", ".zhipin.com.evil", "not-zhipin.com"],
+)
+def test_cookie_row_present_rejects_lookalike_domains(tmp_path, host_key):
+	db_file = _write_cookie_db(tmp_path / "Cookies", [(host_key, "wt2")])
+
+	assert cookie_extract._cookie_row_present(db_file, domain_name=".zhipin.com", cookie_name="wt2") is False
 
 
 @pytest.fixture

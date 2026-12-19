@@ -80,7 +80,7 @@ git diff --check
 3. **先写测试**：写失败的测试，再写实现，再跑全套。
 4. **本地 lint + 测试**：
    ```bash
-   uv run ruff check src/ tests/ mcp-server/
+   uv run ruff check src/ tests/ scripts/ mcp-server/
    uv run pytest tests/ -q
    ```
 5. **原子提交**：每个 commit 只做一件事。
@@ -96,7 +96,7 @@ git diff --check
 ```json
 {
   "ok": true,
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "command": "search",
   "data": [...],
   "pagination": {...},

@@ -56,6 +56,15 @@ _MACOS_CHROMIUM_DATA_ROOTS: dict[str, tuple[str, ...]] = {
 _CHROMIUM_COOKIE_DB_GLOBS: tuple[str, ...] = ("Cookies", "*/Cookies", "*/Network/Cookies")
 
 
+def _cookie_domain_matches(host: str, domain_name: str) -> bool:
+	"""host 是否等于目标域或其子域；忽略前导/末尾点与大小写。"""
+	normalized_host = (host or "").lstrip(".").rstrip(".").lower()
+	normalized_domain = (domain_name or "").lstrip(".").rstrip(".").lower()
+	return bool(normalized_host and normalized_domain) and (
+		normalized_host == normalized_domain or normalized_host.endswith(f".{normalized_domain}")
+	)
+
+
 def extract_cookies(source: str | None = None, *, platform: str = "zhipin") -> dict[str, Any] | None:
 	"""
 	从本地浏览器提取指定平台的 Cookie。
@@ -262,9 +271,11 @@ def _cookie_row_present(db_file: str, *, domain_name: str, cookie_name: str) -> 
 
 	浏览器运行时库可能被锁，按 browser_cookie3 的顺序降级打开；但 nolock / immutable
 	会忽略尚未合并的 WAL，刚登录写入的行可能看不到，所以只有普通只读查询得出的
-	「没有」算数，降级查询只用来确认「有」。LIKE 模式与 browser_cookie3 加载时一致。
+	「没有」算数，降级查询只用来确认「有」。SQL 只做严格域边界预筛，取到候选后仍由
+	Python 复核，异常 host_key 不会被当成目标域。
 	"""
 	uri = Path(db_file).absolute().as_uri()
+	normalized_domain = domain_name.lstrip(".").rstrip(".").lower()
 	for options, absence_is_conclusive in (
 		("?mode=ro", True),
 		("?mode=ro&nolock=1", False),
@@ -273,15 +284,17 @@ def _cookie_row_present(db_file: str, *, domain_name: str, cookie_name: str) -> 
 		try:
 			con = sqlite3.connect(uri + options, uri=True, timeout=0)
 			try:
-				row = con.execute(
-					"SELECT 1 FROM cookies WHERE host_key LIKE ? AND name = ? LIMIT 1",
-					(f"%{domain_name}%", cookie_name),
-				).fetchone()
+				rows = con.execute(
+					"SELECT host_key FROM cookies WHERE "
+					"(RTRIM(host_key, '.') = ? COLLATE NOCASE "
+					"OR RTRIM(host_key, '.') LIKE ?) AND name = ?",
+					(normalized_domain, f"%.{normalized_domain}", cookie_name),
+				).fetchall()
 			finally:
 				con.close()
 		except sqlite3.Error:
 			continue
-		if row is not None:
+		if any(_cookie_domain_matches(str(row[0] or ""), domain_name) for row in rows):
 			return True
 		if absence_is_conclusive:
 			return False
@@ -304,8 +317,7 @@ def _try_extract(
 	"""
 	try:
 		cj = loader(domain_name=domain_name, cookie_file=cookie_file) if cookie_file else loader(domain_name=domain_name)
-		domain_fragment = domain_name.lstrip(".")
-		cookies = {c.name: c.value for c in cj if domain_fragment in (c.domain or "")}
+		cookies = {c.name: c.value for c in cj if _cookie_domain_matches(c.domain or "", domain_name)}
 		has_required_cookie = required_cookie in cookies
 		if not cookies or not has_required_cookie:
 			return None

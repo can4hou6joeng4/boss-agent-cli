@@ -5,7 +5,7 @@
 
 # boss-agent-cli
 
-*🤖 A recruiting-platform CLI for people and AI agents — terminal wizard · welfare filtering · dual-role workflows · JSON envelopes.*
+*🤖 A schema-driven CLI and MCP harness for BOSS Zhipin — human terminal wizard · agent capability discovery · dual-role workflows · resumable execution.*
 
 [![Python](https://img.shields.io/badge/Python-≥3.11-3776AB?logo=python&logoColor=white&style=flat-square)](https://python.org)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=flat-square)](LICENSE)
@@ -22,6 +22,8 @@
 </a>
 
 **[Watch the 48-second keynote](demo/showcase/boss-agent-cli-showcase.mp4)** · [interactive edition](https://can4hou6joeng4.github.io/boss-agent-cli/keynote-animation/) · [terminal demo](demo/demo-en.gif) · welfare filtering · dual-role workflows · agent integration
+
+<sub>Visuals are a historical v3 demo; version and capability figures shown there are not current. Use <code>boss schema</code> as the capability source of truth.</sub>
 
 </div>
 
@@ -45,7 +47,7 @@ Historical `operating_mode=assisted|research` configuration remains compatible, 
 - **Local shortlist & stats**: inspect details, read web favorited jobs with validity status and sync only active entries, organize candidates with local tags and notes, compare jobs offline, and see funnel stats — `shortlist` `stats` `watch` `preset` `favorites`
 - **AI job-hunting assist + local models**: JD analysis, resume polish, role-targeted optimization, keyword suggestions, resume optimization, shortlist fit reports, interview prep, chat coaching; local weights stay outside the Python package via Ollama/vLLM OpenAI-compatible endpoints — `ai analyze-jd` `ai suggest-keywords` `ai resume-optimize` `ai interview-prep` `ai chat-coach` `ai local configure` `ai local smoke`
 - **Schema-first + JSON envelope**: stdout is a JSON-only `{ok, schema_version, command, data, pagination, error, hints}` seven-key envelope, `boss schema` is the capability source of truth, and an **MCP server with 92 tools** exposes the implemented tool capabilities
-- **Recruiter workflow**: confirm recruiter identity, then candidate search, recommendations, first contact (without changing read status), resumes, chats, replies, and job management — `hr whoami/candidates/recommendations/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
+- **Recruiter workflow**: confirm recruiter identity, then candidate search, recommendations, collecting a recommended candidate, first contact (without changing read status), resumes, chats, replies, and job management — `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **Platform layer**: live `Platform` / `RecruiterPlatform` registries behind the global `--platform` option; `zhipin` (BOSS Zhipin) is the only registered platform
 
 ## 🚀 Quickstart
@@ -66,6 +68,10 @@ boss --json platforms
 - **Job seekers and recruiters:** Run `boss` for the terminal wizard. Sign in using [Getting Started](docs/getting-started.en.md) when you need to use the platform.
 - **Agent integration:** Start with the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the MCP configuration below.
 - **Verification and contributions:** Run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules (not a live performance benchmark), or read the [contribution guide](CONTRIBUTING.en.md).
+
+### ⬆️ Upgrading from 3.x to 4.x
+
+4.x uses the seven-key 2.0 envelope. If you also use the compatible host (boss-harness), upgrade the host before the backend; older hosts may only accept 1.x, so keep using `boss-agent-cli==3.9.98` until the host can be upgraded. Starting with 4.1, `--cdp-url` accepts only local loopback endpoints and rejects remote debugging endpoints. See the [4.0.0 release notes](docs/releases/4.0.0.md) and [4.1.0 release notes](docs/releases/4.1.0.md); this README does not duplicate the per-version changelog.
 
 ## 🔗 Affiliate partnership: OpenDesign Go
 
@@ -156,7 +162,8 @@ with BossClient(AuthManager(...)) as client:
 - **Resume / AI**: `resume` · `me` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai fit` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
 - **Utility / workflow**: `wizard` · `schema` · `platforms` · `export` · `config` · `clean`
 - **Candidate actions**: `greet` · `batch-greet` · `apply` · `exchange` · `chat` · `chatmsg` · `chat-summary` · `mark` · `interviews` · `pipeline` · `digest` · `follow-up`
-- **Recruiter**: `hr whoami/applications/candidates/recommendations/greet/location/resume/chat/chatmsg/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
+- **Recruiter automation**: `agent run` · `agent train` · `agent review list/approve/reject` · `agent pending list` · `agent stats` · `agent history` · `agent control` · `agent stop` · `agent crawl`
+- **Recruiter**: `hr whoami/applications/candidates/recommendations/collect/greet/location/resume/chat/chatmsg/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 
 Full command tables, parameters, and welfare-matching internals: **[Command Reference](docs/commands.en.md)**. The capability source of truth is `boss schema` (with `--format openai-tools` / `anthropic-tools` / `mcp-tools` exports).
 
@@ -195,17 +202,17 @@ boss config set log_level debug       # set the log level
 boss config reset log_level           # restore one setting to its default
 ```
 
-Settings live in `~/.boss-agent/config.json`: request delays, batch-greet delay, log level, CDP URL, export dir, platform / role.
+Settings live in `~/.boss-agent/config.json`: `operating_mode=assisted|research` (historical compatibility; both modes have identical access), request delays, batch-greet delay, log level, CDP URL, export dir, platform / role.
 
 ## 🏗️ Architecture
 
 ```
 CLI (Click)
   └─ Wizard / WorkflowRunner (TTY + headless JSON + persisted run state)
-       └─ Capability metadata (assisted / research compatibility; no mode gate)
-       └─ AuthManager ── user-triggered login state (Fernet + PBKDF2 machine-bound encryption)
-       └─ Platform registries ── zhipin / zhipin-recruiter
-       └─ BossClient ── httpx + throttle; CDP / patchright compatible for login & export
+       ├─ Compatibility metadata (assisted / research compatibility; no mode gate)
+       ├─ AuthManager ── user-triggered login state (Fernet + PBKDF2 machine-bound encryption)
+       ├─ Platform registries ── zhipin / zhipin-recruiter
+       ├─ BossClient ── httpx + throttle; CDP / patchright compatible for login & export
        └─ CacheStore (SQLite WAL) · AIService (OpenAI-compatible / Ollama / vLLM)
             └─ output.py → JSON envelope → stdout
 ```

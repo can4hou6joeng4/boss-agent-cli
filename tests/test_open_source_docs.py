@@ -246,7 +246,33 @@ def test_release_workflow_verifies_artifacts_before_publishing():
 	assert "scripts/verify_release.py" in content
 	assert '--tag "$GITHUB_REF_NAME"' in content
 	assert "--require-clean" in content
+	assert "--require-master" in content
+	assert "fetch-depth: 0" in content
+	assert "git fetch origin master" in content
+	assert content.index("git fetch origin master") < content.index("scripts/verify_release.py")
 	assert content.index("scripts/verify_release.py") < content.index("uv publish")
+
+
+def test_release_preflight_runs_blocking_gates_before_build():
+	"""tag 发布必须在构建前复跑 CI 的阻断门禁，不能只依赖已合并的 PR。"""
+	content = read(".github/workflows/release.yml")
+	build = content.index("bash scripts/build_accepted_dist.sh")
+	gates = [
+		"uv run ruff check src/ tests/ scripts/ mcp-server/",
+		"uv run mypy src/boss_agent_cli",
+		"uv run pre-commit run --all-files",
+		"uv run boss --help",
+		"uv run boss schema --format native",
+	]
+	positions = [content.index(gate) for gate in gates]
+	assert positions == sorted(positions)
+	assert content.index("uv sync --all-extras --locked") < positions[0]
+	assert content.index("uv run pytest tests/ -v --tb=short") < build
+	assert max(positions) < build
+	assert 'RELEASE_PYTHON: "3.11.15"' in content
+	assert 'uv python install "$RELEASE_PYTHON"' in content
+	# tag 与 receipt 必须来自工作流上下文，不能在发布脚本里写死某个版本。
+	assert 'bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"' in content
 
 
 def test_architecture_docs_exist_and_are_linked():
@@ -340,10 +366,19 @@ def test_security_policy_supported_versions_match_current_minor():
 	它曾停在 1.17.x，而项目已到 3.2.0：用户会以为当前版本不再接收安全修复，
 	报告漏洞前也可能先降级到旧版本。
 	"""
-	# 发行支持按 CHANGELOG 最近的已发布段，而非未发布源码的候选版本。
-	released = re.search(r"^## \[([0-9]+\.[0-9]+)\.[0-9]+\] - ", read("CHANGELOG.md"), re.MULTILINE)
+	# 最近一个版本段必须有日期，且必须与当前包版本一致；否则 4.0.0 缺日期时
+	# 会静默回退到 3.9.x，测试看似通过但文档已经漂移。
+	from boss_agent_cli import __version__
+
+	released = re.search(
+		r"^## \[([0-9]+\.[0-9]+\.[0-9]+)\](.*)$",
+		read("CHANGELOG.md"),
+		re.MULTILINE,
+	)
 	assert released is not None
-	minor = re.escape(released.group(1))
+	assert re.fullmatch(r" - \d{4}-\d{2}-\d{2}", released.group(2)), "最新版本段必须带发布日期"
+	assert released.group(1) == __version__
+	minor = re.escape(".".join(released.group(1).split(".")[:2]))
 	content = read("SECURITY.md")
 	assert re.search(rf"^\| {minor}\.x +\| :white_check_mark: +\|$", content, re.MULTILINE)
 	assert re.search(rf"^\| < {minor} +\| :x: +\|$", content, re.MULTILINE)
@@ -428,7 +463,7 @@ def test_maintainer_docs_cover_open_source_governance():
 	assert "enable-cache: false" in branch
 
 	assert "uv run pytest tests/ -q" in release
-	assert "uv run ruff check src/ tests/" in release
+	assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in release
 	assert "uv run mypy src/boss_agent_cli" in release
 	assert "uv build" in release
 	assert "uv publish" in release
@@ -471,7 +506,7 @@ def test_pull_request_template_requires_quality_and_risk_checks():
 	template = read(".github/PULL_REQUEST_TEMPLATE.md")
 
 	assert "uv run pytest tests/ -q" in template
-	assert "uv run ruff check src/ tests/" in template
+	assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in template
 	assert "uv run mypy src/boss_agent_cli" in template
 	assert "docs/platform-risk.md" in template
 	assert "docs/maintainer/release-checklist.md" in template
@@ -729,9 +764,11 @@ def test_dependabot_stays_low_noise():
 def test_quality_baseline_script_matches_blocking_p0_commands():
 	content = read("scripts/quality_baseline.py")
 
-	assert '("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "--output-format=concise"))' in content
+	assert '("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "mcp-server", "--output-format=concise"))' in content
 	assert '("pytest", ("pytest", "-q"))' in content
 	assert '("mypy", ("mypy", "src/boss_agent_cli"))' in content
+	assert 'uv = shutil.which("uv")' in content
+	assert 'return (uv, "run", "--locked", *command)' in content
 	assert "--skip-mypy" in content
 
 
@@ -744,7 +781,7 @@ def test_contributing_clarifies_verification_and_tab_indentation():
 		assert "tab" in content.lower()
 		assert "indent-width" in content
 		assert "uv run pytest tests/ -q" in content
-		assert "uv run ruff check src/ tests/" in content
+		assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in content
 		assert "uv run mypy src/boss_agent_cli" in content
 		assert "uv run boss schema --format native" in content
 

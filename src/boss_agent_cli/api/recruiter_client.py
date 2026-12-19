@@ -808,6 +808,8 @@ class BossRecruiterClient(_BaseHttpClient):
 				"36",
 				ep.CODE_STOKEN_EXPIRED,
 				"37",
+				38,
+				"38",
 			):
 				risk = {"code": int(event["code"]), "message": event.get("message") or "", "path": event.get("path")}
 				if event.get("message") == "官方安全验证页":

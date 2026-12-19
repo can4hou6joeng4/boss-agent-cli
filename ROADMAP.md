@@ -17,7 +17,7 @@
 - **本地优先与边界**：加密登录态、SQLite 本地状态、显式平台风控停止，以及 timeout / retry / 预算 / checkpoint / stop 对长流程的约束。
 - **浏览器通道收敛**：v3.0.0 移除 Browser Bridge daemon 与 Chrome 扩展，保留 CDP → headless 默认降级链。
 
-## 🔮 中期（v2.x–v3.x）
+## 🔮 中期（v4.x+）
 
 ### 治理与合规
 

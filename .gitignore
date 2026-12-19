@@ -24,6 +24,7 @@ skills/*.disabled-*/
 *.html
 !src/**/*.html
 !demo/**/*.html
+!docs/assets/social-preview.html
 *.pdf
 crawl-data/
 
@@ -34,11 +35,7 @@ coverage.xml
 coverage.json
 htmlcov/
 
-# recruiter local test files
-/tests/test_recruiter_client.py
-/tests/test_recruiter_commands.py
-/tests/test_recruiter_endpoints.py
-/tests/test_recruiter_platform.py
+# local test fixture that is not part of the tracked suite
 /tests/test_resume_parser.py
 
 # 本地专属的社区发帖草稿（未公开前保留在本地）

@@ -27,13 +27,13 @@ def _json_response(payload: Any) -> MagicMock:
 ])
 def test_probe_cdp_rejects_invalid_ws_url(payload: dict[str, Any]) -> None:
 	with patch("httpx.get", return_value=_json_response(payload)):
-		assert probe_cdp("http://example.invalid:9222") is None
+		assert probe_cdp("http://127.0.0.1:9222") is None
 
 
 def test_probe_cdp_accepts_ws_endpoint() -> None:
-	url = "wss://example.invalid/devtools/browser/x"
+	url = "wss://127.0.0.1:9222/devtools/browser/x"
 	with patch("httpx.get", return_value=_json_response({"webSocketDebuggerUrl": url})):
-		assert probe_cdp("http://example.invalid:9222") == url
+		assert probe_cdp("https://127.0.0.1:9222") == url
 
 
 def test_doctor_fails_closed_on_non_string_cdp_result(tmp_path: Path, monkeypatch) -> None:

@@ -1178,7 +1178,7 @@ class BossCliGroup(click.Group):
 @click.option("--data-dir", default="~/.boss-agent", help="数据存储目录")
 @click.option("--delay", default=None, help="请求间隔范围（秒），如 30-60")
 @click.option(
-	"--cdp-url", default=None, help="Chrome CDP 调试地址（如 http://localhost:9222），启用则优先用用户 Chrome"
+	"--cdp-url", default=None, help="本机回环 Chrome CDP 调试地址（如 http://localhost:9222），启用则优先用用户 Chrome"
 )
 @click.option(
 	"--browser-source",

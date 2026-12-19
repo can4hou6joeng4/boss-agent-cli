@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import re
 import weakref
-from typing import Any, Callable, Mapping, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from boss_agent_cli.api.browser_urls import is_secure_zhipin_url
 
 # Client-hint platform values keyed by a User-Agent substring, checked in order.
 # Order matters: an Android UA also contains "Linux", and a ChromeOS UA too.
@@ -26,6 +32,29 @@ _BRAND_ENTRY = re.compile(r'^(?P<brand>"[^"]*");\s*v="(?P<version>\d+)"$')
 # are stable for the life of a session, so they are captured from a real request
 # and replayed; see auth/page_identity.py.
 PAGE_IDENTITY_HEADERS: tuple[str, ...] = ("token", "zp_token")
+
+
+class OutboundRequestBlocked(ValueError):
+	"""出站请求目标不是 HTTPS BOSS 域，在真正发送前阻断。
+
+	httpx 的 request event hook 在每一跳（含重定向）发送前调用；抛异常即中止
+	本次请求，凭据头（``token`` / ``zp_token`` / ``Referer``）不会落到第二跳
+	主机。子类化 ``ValueError`` 让既有的「确定性参数 / 响应错误」兜底仍能识别。
+	"""
+
+
+def guard_outbound_request(request: Any) -> None:
+	"""要求每一跳都发往 HTTPS 的 BOSS 域，否则发送前立即失败。
+
+	客户端级默认头里带着页面身份信息，最终 URL 校验只能拒绝已收到的响应，
+	无法阻止请求头先被发到跨域 / 明文地址（Issue #3531）。
+	"""
+	try:
+		url = str(request.url)
+	except Exception:
+		raise OutboundRequestBlocked("请求 URL 无法确认，已阻止发送") from None
+	if not is_secure_zhipin_url(url):
+		raise OutboundRequestBlocked("请求目标不是 HTTPS 的 BOSS 域名，已阻止发送")
 
 
 def browser_headers(
@@ -113,6 +142,39 @@ def referer_header(url: str, referer_map: Mapping[str, str], fallback: str) -> d
 	return {"Referer": referer_map.get(url, fallback)}
 
 
+def domain_bound_cookies(cookies: Mapping[str, Any] | None, domain: str = ".zhipin.com") -> httpx.Cookies:
+	"""把平台 Cookie 绑定到 BOSS 域并强制 Secure，重定向到其它主机 / 明文时不会被携带。"""
+	bound = httpx.Cookies()
+	if not isinstance(cookies, Mapping):
+		return bound
+	for name, value in cookies.items():
+		if not isinstance(name, str) or not name or not isinstance(value, str) or not value:
+			continue
+		bound.set(name, value, domain=domain, path="/")
+	# ``Cookies.set`` 不接受 secure 参数，默认写入的是非 Secure Cookie；即便出站
+	# guard 已拒绝明文，也不应把登录态留在可被降级发送的状态（纵深防御）。
+	_force_jar_secure(bound)
+	return bound
+
+
+def _force_jar_secure(cookies: Any) -> None:
+	"""把 jar 中所有 Cookie 标记为 Secure；测试替身没有 jar 时静默跳过。"""
+	jar = getattr(cookies, "jar", None)
+	for cookie in list(jar or ()):
+		try:
+			cookie.secure = True
+		except Exception:
+			continue
+
+
+def _response_url_host(response: Any) -> str:
+	"""取响应最终 URL 的 hostname；读取失败时返回空串。"""
+	try:
+		return urlparse(str(response.url)).hostname or ""
+	except Exception:
+		return ""
+
+
 def _response_cookie_entries(response: Any) -> list[tuple[str, str, str, str]]:
 	"""响应 Cookie 的 (name, value, domain, path)，同名条目一并保留。
 
@@ -150,8 +212,16 @@ def merge_response_cookies(http_client: Any, response: Any) -> None:
 			if value:
 				cookies.set(name, value)
 		return
+	response_host: str | None = None
 	for name, value, domain, path in _response_cookie_entries(response):
 		if not value:
+			continue
+		# 没有 Domain 的响应 Cookie 是 host-only：绑定到响应的最终主机，不能写成
+		# 无作用域条目后被发送到任意地址。
+		if not domain and response_host is None:
+			response_host = _response_url_host(response)
+		effective_domain = domain or response_host or ""
+		if not effective_domain:
 			continue
 		# 响应是更新的权威来源：同名旧条目（含其它域 / 路径）先删掉。
 		# CookieJar.clear 只支持按 (domain, path, name) 三元组删除。
@@ -161,7 +231,8 @@ def merge_response_cookies(http_client: Any, response: Any) -> None:
 					jar.clear(existing.domain, existing.path, name)
 				except KeyError:  # 同一轮里已被删除
 					pass
-		cookies.set(name, value, domain=domain or "", path=path or "/")
+		cookies.set(name, value, domain=effective_domain, path=path or "/")
+	_force_jar_secure(cookies)
 
 
 def cookie_value(cookies: Any, name: str) -> str:

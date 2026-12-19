@@ -14,7 +14,7 @@
 | 入口 | 形态 | 适用场景 |
 | --- | --- | --- |
 | `boss`（TTY） | 纯终端向导，逐步骤询问并渲染结果 | 真人首次使用、跨步骤任务 |
-| `boss <命令> --json` / 管道 | 每条命令一个七键 JSON 信封 | Shell、脚本、非交互 Agent |
+| `boss --json <命令>` / 管道 | 每条命令一个七键 JSON 信封 | Shell、脚本、非交互 Agent |
 | `boss-mcp` | 通过 stdio / SSE / HTTP 暴露 MCP 工具 | Claude Desktop、Cursor、Windsurf、Codex 等宿主 |
 | `from boss_agent_cli import AuthManager, BossClient` | Python 嵌入 API | 自定义脚本与服务 |
 

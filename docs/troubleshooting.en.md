@@ -23,6 +23,7 @@ boss doctor --live-probe
 | Check | What it means |
 |-------|---------------|
 | `python` | Python ≥ 3.11 installed |
+| `patchright` | Installed with the CLI |
 | `patchright_chromium` | The Chromium and headless shell revisions required by patchright are installed (the directory must contain the `INSTALLATION_COMPLETE` marker); only the current platform's cache root is probed, following the driver's priority (Windows `%LOCALAPPDATA%\ms-playwright`, macOS `~/Library/Caches/ms-playwright`, Linux `$XDG_CACHE_HOME` or `~/.cache`) |
 | `windows_uv_tool_path` | Whether the global `uv tool` command directory is on PATH on Windows |
 | `quality_baseline` | Source checkout only: whether the local P0 quality script exists |
@@ -214,6 +215,8 @@ curl http://localhost:9222/json/version
 ```
 
 With CDP configured, `boss --cdp-url http://localhost:9222 doctor` checks the channel against that endpoint.
+
+`--cdp-url` accepts only a local loopback endpoint (`127.0.0.1`, `::1`, or the literal host `localhost`), and the returned WebSocket must use the same host and port as the HTTP base URL. Run the CLI and local Chrome on the same machine; remote CDP endpoints are rejected.
 
 ### CDP launch examples
 
@@ -407,7 +410,7 @@ Every error response contains `code`, `recoverable`, and `recovery_action`, so a
 | `RESUME_FILE_INVALID` | A local resume file is corrupt or has wrong field types, so `boss resume show` / `edit` / `export` / `clone` / `diff` cannot read it (`boss resume list` reports these files in `hints.corrupt`) | Fix the matching `.json` under `resumes/` and retry, or run `boss resume delete <name>` and recreate it; the file exists only on this machine |
 | `JOB_NOT_FOUND` | Job removed or invalid | Re-search with `boss search <keywords>`, or check `boss recommend` |
 | `ALREADY_GREETED` | Already messaged recruiter | Skip |
-| `CONFIRMATION_REQUIRED` | Operation target and content not approved | Preview with `hr greet --dry-run`, `hr accept-resume <friend_id> --message-id <mid> --dry-run`, or `hr location <friend_id> --dry-run`; set `--yes` only after explicit operator approval. Agents must not infer approval. |
+| `CONFIRMATION_REQUIRED` | Operation target and content not approved | Preview with `hr greet --dry-run`, `hr accept-resume <friend_id> --message-id <mid> --dry-run`, `hr collect --geek-id <id> --security-id <id> --dry-run`, or `hr location <friend_id> --dry-run`; set `--yes` only after explicit operator approval. Agents must not infer approval. |
 | `RESUME_ACCEPT_RESULT_UNKNOWN` | Resume acceptance result is unconfirmed | Keep `accepted=null` and check the request on the official page; never automatically retry acceptance. |
 | `ACTION_UNCONFIRMED` | A write was dispatched, but its response was interrupted, was not JSON, or the page action could not be confirmed; it may already have taken effect (also raised by `--resume` when the executor was terminated before confirming the result) | Never resend automatically: candidates check greetings with `boss chat` and applications with `boss me --section deliver`; recruiters check `boss hr chatmsg <friend_id>`. The envelope carries `replay_safe: false` and `outcome_unknown: true`, and follow-up commands retain the current data directory. Recruiter page actions may also include page logs, WebSocket counts (`ws_evidence`, including `ws_send_without_text`: frames with no readable text) and history read-back evidence (`history_checked` / `history_matched_count` / `history_attempts` / `history_new_count` / `history_self_count` / `history_recipient_count`). |
 | `EXCHANGE_NOT_AVAILABLE` | The phone/WeChat exchange button is still locked (you have not sent a message in this conversation yet); nothing was sent | Reply to the candidate first (`boss hr reply <friend_id> <message>` or `boss hr request-resume <friend_id>`), then retry the exchange. `error.details` lists the disabled signals that were hit. |
