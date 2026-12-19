@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- `login --curl-file` 现在只保留 BOSS 登录与接口所需的 `wt2` / `__zp_stoken__` / `bst` / `wbg` / `zp_at` Cookie，解析阶段丢弃其他 Cookie，避免把任意 Cookie 名重新种到 `.zhipin.com`；同名保留 Cookie 冲突仍按原错误拒绝。
+
 ## [4.1.0] - 2026-12-19
 
 [4.1.0 发行说明 / Release notes](docs/releases/4.1.0.md)

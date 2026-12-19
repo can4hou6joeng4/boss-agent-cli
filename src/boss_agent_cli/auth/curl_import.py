@@ -14,6 +14,11 @@ _VALUE_OPTIONS = {
 }
 _FLAG_OPTIONS = {"--compressed", "--globoff", "-g", "--insecure", "-k"}
 
+# BOSS 登录态与接口实际使用的 Cookie：wt2 / __zp_stoken__ 是核心登录态，
+# bst 用于派生招聘者 zp_token，wbg / zp_at 是 wapi 辅助 Cookie。
+# 其他名称在导入时丢弃，避免随后以 .zhipin.com 域统一种下无关 Cookie。
+_BOSS_COOKIE_NAMES = frozenset({"wt2", "__zp_stoken__", "bst", "wbg", "zp_at"})
+
 
 def parse_curl_auth(command: str) -> dict[str, Any]:
 	"""只返回原生 TokenStore 字段；不保存请求头、URL 或业务请求体。"""
@@ -72,6 +77,8 @@ def parse_curl_auth(command: str) -> dict[str, Any]:
 			name, separator, value = item.strip().partition("=")
 			if not separator or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name) or any(char in value for char in "\r\n\0"):
 				raise ValueError("仅支持内联 Cookie，不读取 Cookie 文件")
+			if name not in _BOSS_COOKIE_NAMES:
+				continue
 			if name in cookies and cookies[name] != value:
 				raise ValueError("cURL 包含冲突的同名 Cookie")
 			cookies[name] = value

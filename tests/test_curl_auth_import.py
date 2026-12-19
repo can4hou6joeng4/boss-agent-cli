@@ -24,6 +24,30 @@ def test_parse_curl_keeps_native_token_shape_only():
 	}
 
 
+def test_parse_curl_keeps_boss_auth_cookie_allowlist():
+	result = parse_curl_auth(
+		"curl 'https://www.zhipin.com/wapi/test' "
+		"-b 'wt2=test-session; __zp_stoken__=test-stoken; bst=test-bst; wbg=test-wbg; zp_at=test-zp-at'"
+	)
+	assert result["cookies"] == {
+		"wt2": "test-session",
+		"__zp_stoken__": "test-stoken",
+		"bst": "test-bst",
+		"wbg": "test-wbg",
+		"zp_at": "test-zp-at",
+	}
+	assert result["stoken"] == "test-stoken"
+
+
+@pytest.mark.parametrize("name", ["_ga", "Hm_lvt_test", "sessionid", "irrelevant"])
+def test_parse_curl_filters_unrelated_cookies(name):
+	result = parse_curl_auth(
+		f"curl 'https://www.zhipin.com/wapi/test' -b 'wt2=test-session; {name}=tracking; __zp_stoken__=test-stoken'"
+	)
+	assert result["cookies"] == {"wt2": "test-session", "__zp_stoken__": "test-stoken"}
+	assert result["stoken"] == "test-stoken"
+
+
 @pytest.mark.parametrize("options", [
 	"-b 'wt2=x=a==' -A TestAgent",
 	"--cookie='wt2=x=a==' --user-agent=TestAgent",
@@ -179,9 +203,14 @@ def test_import_verifies_user_info_instead_of_replaying_curl(tmp_path):
 	assert "must-not-send" not in str(client.get.call_args)
 
 
-def test_parse_curl_rejects_conflicting_cookies():
+@pytest.mark.parametrize(("name", "value"), [
+	("wt2", "another-account"),
+	("__zp_stoken__", "another-stoken"),
+	("bst", "another-bst"),
+])
+def test_parse_curl_rejects_conflicting_cookies(name, value):
 	with pytest.raises(ValueError):
-		parse_curl_auth(_CURL + " -H 'cookie: wt2=another-account'")
+		parse_curl_auth(_CURL + f" -H 'cookie: {name}={value}'")
 
 
 def test_parse_curl_preserves_literal_shell_text_without_execution():
