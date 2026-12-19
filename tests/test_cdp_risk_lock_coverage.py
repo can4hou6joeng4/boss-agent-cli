@@ -15,6 +15,7 @@ from boss_agent_cli.api import browser_client, cdp_risk_lock
 from boss_agent_cli.api.browser_client import _PageRiskResponseTracker, read_cdp_stoken_hash
 from boss_agent_cli.api.client import AccountRiskError, EnvironmentRiskError, EnvironmentRiskLockedError
 from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+from boss_agent_cli.api.request_budget import RequestBudgetExceeded
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.main import cli
 from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
@@ -60,8 +61,30 @@ def _no_sleep(monkeypatch):
 # ── 页面响应风控跟踪 ─────────────────────────────────────────────
 
 
-def _feed(tracker: _PageRiskResponseTracker, url: str, body: str, *, mime="application/json", b64=False):
-	assert tracker.on_message({"method": "Network.responseReceived", "params": {"requestId": "r1", "response": {"url": url, "mimeType": mime}}}) is None
+def _feed(
+	tracker: _PageRiskResponseTracker,
+	url: str,
+	body: str,
+	*,
+	mime="application/json",
+	b64=False,
+	status=200,
+	headers: dict[str, str] | None = None,
+):
+	assert tracker.on_message(
+		{
+			"method": "Network.responseReceived",
+			"params": {
+				"requestId": "r1",
+				"response": {
+					"url": url,
+					"mimeType": mime,
+					"status": status,
+					"headers": headers or {},
+				},
+			},
+		}
+	) is None
 	command = tracker.on_message({"method": "Network.loadingFinished", "params": {"requestId": "r1"}})
 	if command is None:
 		return None
@@ -96,6 +119,45 @@ def test_tracker_keeps_code35_as_minimal_integer_risk_event(code):
 	tracker = _PageRiskResponseTracker()
 	_feed(tracker, "https://www.zhipin.com/wapi/zpchat/x?fixture=sensitive", json.dumps({"code": code}))
 	assert tracker.events == [{"kind": "http_risk", "path": "/wapi/zpchat/x", "code": 35, "message": ""}]
+
+
+def test_tracker_records_http_429_as_rate_limit_not_risk():
+	tracker = _PageRiskResponseTracker()
+	_feed(
+		tracker,
+		"https://www.zhipin.com/wapi/zpchat/exchange/test?fixture=sensitive",
+		"",
+		status=429,
+		headers={"Retry-After": "17"},
+	)
+	assert tracker.events == [
+		{
+			"kind": "http_rate_limit",
+			"path": "/wapi/zpchat/exchange/test",
+			"code": 9,
+			"message": "HTTP 429 rate limited",
+			"retry_after": "17",
+		}
+	]
+
+
+def test_tracker_records_business_code9_as_rate_limit_not_risk():
+	tracker = _PageRiskResponseTracker()
+	_feed(
+		tracker,
+		"https://www.zhipin.com/wapi/zpchat/message/send?fixture=sensitive",
+		json.dumps({"code": "9", "message": "请求过于频繁"}),
+		headers={"retry-after": "12"},
+	)
+	assert tracker.events == [
+		{
+			"kind": "http_rate_limit",
+			"path": "/wapi/zpchat/message/send",
+			"code": 9,
+			"message": "请求过于频繁",
+			"retry_after": "12",
+		}
+	]
 
 
 def test_read_cdp_stoken_hash_uses_storage_get_cookies_and_fails_closed():
@@ -215,6 +277,71 @@ def test_page_code38_during_send_latches_account_risk(tmp_path):
 	assert lock is not None and lock.reason == "ACCOUNT_RISK" and lock.platform_code == 38
 	with pytest.raises(AccountRiskError):
 		client.send_message_by_friend(1, "x")
+
+
+@pytest.mark.parametrize("action", ["exchange", "reply"])
+def test_chat_page_rate_limit_arms_cooldown_and_skips_history_polling(tmp_path, action):
+	events = [
+		{
+			"kind": "http_rate_limit",
+			"path": "/wapi/zpchat/exchange/test",
+			"code": 9,
+			"message": "请求过于频繁",
+			"retry_after": "17",
+		}
+	]
+	client, _ = _client(tmp_path, events=events)
+	client._request_budget.cooldown = MagicMock()  # type: ignore[method-assign]
+
+	if action == "exchange":
+		result = client.exchange_request_by_friend(1, exchange_type=2)
+	else:
+		result = client.send_message_by_friend(1, "你好")
+
+	assert result["code"] == 9
+	assert BossRecruiterPlatform(client).parse_error(result)[0] == "RATE_LIMITED"
+	assert result["__cli_error_details__"]["action"] == action
+	assert result["__cli_error_details__"]["confirmation_stop"] == "RATE_LIMITED"
+	assert result["__cli_error_details__"]["rate_limit"] == {
+		"path": "/wapi/zpchat/exchange/test",
+		"code": 9,
+		"retry_after": "17",
+	}
+	client._request_budget.cooldown.assert_called_once_with(17.0)
+	# 只有动作前基线条；命中限流后不得再发动作后历史回读或重试。
+	assert client.chat_history.call_count == 1
+	assert cdp_risk_lock.read_lock(tmp_path) is None
+
+
+def test_history_rate_limit_arms_cooldown_and_stops_retry_loop(tmp_path):
+	client, _ = _client(tmp_path, events=[{"kind": "ws_send", "bytes": 194, "utf8_bits": ["你好"]}])
+	client.chat_history.side_effect = [
+		HISTORY,
+		{"code": 9, "message": "请求过于频繁"},
+	]
+	client._request_budget.cooldown = MagicMock()  # type: ignore[method-assign]
+
+	result = client.send_message_by_friend(1, "你好")
+
+	assert result["__cli_error_code__"] == "ACTION_UNCONFIRMED"
+	assert result["__cli_error_details__"]["history_attempts"] == 1
+	assert result["__cli_error_details__"]["confirmation_stop"] == "RATE_LIMITED"
+	assert result["__cli_error_details__"]["history_error"] == "chat_history code=9"
+	client._request_budget.cooldown.assert_called_once_with(10.0)
+	assert client.chat_history.call_count == 2
+	assert cdp_risk_lock.read_lock(tmp_path) is None
+
+
+def test_chat_page_rate_limit_blocks_next_action_during_cooldown(tmp_path):
+	events = [{"kind": "http_rate_limit", "path": "/wapi/zpchat/message/send", "code": 9, "retry_after": "17"}]
+	client, browser = _client(tmp_path, events=events)
+
+	assert client.send_message_by_friend(1, "你好")["code"] == 9
+	client._request_budget.wait_timeout = 0.01
+	with pytest.raises(RequestBudgetExceeded):
+		client.send_message_by_friend(1, "你好")
+
+	assert browser.evaluate_js_with_chat_events.call_count == 1
 
 
 @pytest.mark.parametrize("code", [35, "35"])

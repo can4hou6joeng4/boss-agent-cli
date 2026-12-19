@@ -687,7 +687,7 @@ class BossRecruiterClient(_BaseHttpClient):
 	) -> tuple[Any, list[dict[str, Any]]]:
 		with self._request_window("browser-action"):
 			try:
-				return self._run_chat_frontend_action_unpaced(
+				result, events = self._run_chat_frontend_action_unpaced(
 					friend_data=friend_data,
 					action_js=action_js,
 					require_security_id=require_security_id,
@@ -695,6 +695,10 @@ class BossRecruiterClient(_BaseHttpClient):
 					extra_args=extra_args,
 					listen_ms=listen_ms,
 				)
+				rate_limit = self._page_rate_limit_response(events)
+				if rate_limit is not None:
+					self._store_rate_limit_cooldown(rate_limit.get("retry_after"))
+				return result, events
 			finally:
 				self._throttle.mark()
 
@@ -820,6 +824,30 @@ class BossRecruiterClient(_BaseHttpClient):
 				return risk
 		return None
 
+	@staticmethod
+	def _page_rate_limit_response(events: list[dict[str, Any]]) -> dict[str, Any] | None:
+		"""页面动作期间第一条限流响应；与风控事件严格分开。"""
+		for event in events:
+			if event.get("kind") != "http_rate_limit":
+				continue
+			code = event.get("code")
+			if code not in (ep.CODE_RATE_LIMITED, str(ep.CODE_RATE_LIMITED)):
+				continue
+			return {
+				"path": event.get("path"),
+				"code": ep.CODE_RATE_LIMITED,
+				"message": event.get("message") or "页面请求频率受限",
+				"retry_after": event.get("retry_after", ""),
+			}
+		return None
+
+	def _store_rate_limit_cooldown(self, retry_after: object = None) -> None:
+		"""把页面 / 回读得到的限流反馈写入与 CLI、MCP 共享的请求预算。"""
+		budget = getattr(self, "_request_budget", None)
+		if budget is None:
+			return
+		budget.cooldown(max(10.0, retry_after_seconds(retry_after) or 0.0))
+
 	def _page_risk_failure(
 		self,
 		*,
@@ -883,6 +911,47 @@ class BossRecruiterClient(_BaseHttpClient):
 		}
 		if "__cli_platform_code__" in risk:
 			response["__cli_platform_code__"] = risk["__cli_platform_code__"]
+		return response
+
+	def _page_rate_limit_failure(
+		self,
+		*,
+		action: str,
+		friend_id: int,
+		rate_limit: dict[str, Any],
+		result: Any,
+		events: list[dict[str, Any]],
+		expected_bits: list[str],
+		extra: dict[str, Any] | None = None,
+	) -> dict[str, Any]:
+		"""页面请求被限流：统一冷却已写入，动作结果保守返回未确认。"""
+		path = rate_limit.get("path")
+		payload = self._chat_action_failure_data(
+			action=action,
+			friend_id=friend_id,
+			error=f"页面请求 {path or '/wapi/'} 返回 HTTP 429 / code 9，动作结果未确认",
+			expected_bits=expected_bits,
+			result=result,
+			events=events,
+			extra={
+				**(extra or {}),
+				"confirmation_stop": "RATE_LIMITED",
+				"rate_limit": {
+					"path": path,
+					"code": rate_limit.get("code", ep.CODE_RATE_LIMITED),
+					"retry_after": rate_limit.get("retry_after", ""),
+				},
+			},
+		)
+		response = self._chat_action_failure_response(
+			message=(
+				f"BOSS 直聘限流（页面请求 {path or '/wapi/'} 返回 HTTP 429 / code 9）；"
+				"统一请求冷却已记录，动作结果未确认，请冷却后先核对聊天记录"
+			),
+			payload=payload,
+		)
+		response["code"] = ep.CODE_RATE_LIMITED
+		response["__cli_rate_limit__"] = {"retry_after": rate_limit.get("retry_after", "")}
 		return response
 
 	def _matching_chat_send_events(
@@ -1004,6 +1073,7 @@ class BossRecruiterClient(_BaseHttpClient):
 				"availability_signals",
 				"history_self_message",
 				"confirmation_stop",
+				"rate_limit",
 			)
 			if key in payload
 		}
@@ -1401,6 +1471,15 @@ class BossRecruiterClient(_BaseHttpClient):
 				events=events,
 				expected_bits=[content],
 			)
+		if (rate_limit := self._page_rate_limit_response(events)) is not None:
+			return self._page_rate_limit_failure(
+				action="reply",
+				friend_id=friend_id,
+				rate_limit=rate_limit,
+				result=result,
+				events=events,
+				expected_bits=[content],
+			)
 		history: dict[str, Any] | None = None
 		history_attempts = 0
 		if isinstance(result, dict) and result.get("ok"):
@@ -1599,6 +1678,16 @@ class BossRecruiterClient(_BaseHttpClient):
 				expected_bits=expected_bits,
 				extra={"exchange_type": exchange_type, "componentName": component_name},
 			)
+		if (rate_limit := self._page_rate_limit_response(events)) is not None:
+			return self._page_rate_limit_failure(
+				action="exchange",
+				friend_id=friend_id,
+				rate_limit=rate_limit,
+				result=result,
+				events=events,
+				expected_bits=expected_bits,
+				extra={"exchange_type": exchange_type, "componentName": component_name},
+			)
 		if isinstance(result, dict) and result.get("unavailable") and check_availability:
 			# 按钮未解锁：handleExChange 没有被调用，什么都没发出去，可以放心先回复再重试。
 			return self._chat_action_failure_response(
@@ -1774,7 +1863,7 @@ class BossRecruiterClient(_BaseHttpClient):
 				"new_count": 0, "self_count": 0, "recipient_count": 0, "error": type(exc).__name__}
 		if not isinstance(response, dict) or not is_platform_success_code(response.get("code")):
 			code = response.get("code") if isinstance(response, dict) else None
-			return {
+			evidence = {
 				"checked": False,
 				"matched_count": 0,
 				"resume_matched_count": 0,
@@ -1783,6 +1872,10 @@ class BossRecruiterClient(_BaseHttpClient):
 				"recipient_count": 0,
 				"error": f"chat_history code={code}",
 			}
+			if code in (ep.CODE_RATE_LIMITED, str(ep.CODE_RATE_LIMITED)):
+				self._store_rate_limit_cooldown()
+				evidence["control_stop"] = "RATE_LIMITED"
+			return evidence
 		data = response.get("zpData")
 		aids, exclude = self._exchange_aid_filter(exchange_type)
 		# 漏斗计数：新消息 → 自己发出 → 收件人匹配。文案 / 卡片命中之外，
