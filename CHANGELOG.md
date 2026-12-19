@@ -9,10 +9,16 @@
 - `login --curl-file` 现在只保留 BOSS 登录与接口所需的 `wt2` / `__zp_stoken__` / `bst` / `wbg` / `zp_at` Cookie，解析阶段丢弃其他 Cookie，避免把任意 Cookie 名重新种到 `.zhipin.com`；同名保留 Cookie 冲突仍按原错误拒绝。
 - MCP HTTP/SSE 的 `--allow-host` / `--allow-origin` 现在按严格的 `HOST[:PORT]` / `http(s)://HOST[:PORT]` 解析；请求在进入 SDK 的前缀式 `:*` 匹配前先校验并规范化 Host / Origin，拒绝 userinfo、畸形端口、路径、查询、片段与后缀混淆。合法 IPv4、IPv6、默认端口和回环行为保留。
 
+### Changed
+
+- 发版工作流改为在 PyPI（稳定版）与 GHCR 完成后才创建 GitHub Release；prerelease 不上 PyPI、不覆盖 GHCR `latest`，Release 正文改用 `docs/releases/<version>.md` 并保留自动生成的 PR 列表。
+- PyPI 项目页新增 `Changelog` 与 `Releases` 链接；发布说明中的仓库内链接改为按 tag pin 的绝对链接。
+
 ### Fixed
 
 - `hr collect` 在写请求返回后，响应分类或错误解析抛出未知异常时不再落成可重试的 `NETWORK_ERROR`，统一返回 `ACTION_UNCONFIRMED` 并保留核对官方收藏星标的恢复指引。
 - 招聘者聊天页动作期间命中 HTTP 429 或 `/wapi/` 响应业务码 9 时，统一写入共享请求冷却并停止动作后历史回读；限流不再进入账号/环境风控锁存，动作结果保守保留 `confirmation_stop=RATE_LIMITED`。
+- PyPI 部分文件上传后重跑不再因重复文件失败：发布改用 `uv publish --check-url https://pypi.org/simple`，上传前按 simple 索引的哈希跳过内容相同的文件，并在上传报错后复查。
 
 ## [4.1.0] - 2026-12-19
 

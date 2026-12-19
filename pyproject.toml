@@ -56,6 +56,8 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/can4hou6joeng4/boss-agent-cli"
 Repository = "https://github.com/can4hou6joeng4/boss-agent-cli"
+Changelog = "https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/CHANGELOG.md"
+Releases = "https://github.com/can4hou6joeng4/boss-agent-cli/releases"
 Issues = "https://github.com/can4hou6joeng4/boss-agent-cli/issues"
 
 [project.optional-dependencies]
