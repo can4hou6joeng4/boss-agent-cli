@@ -32,6 +32,8 @@
 
 - `hr collect` 在写请求派发后遇到普通异常时不再误报为可重试的 `NETWORK_ERROR`，统一返回 `ACTION_UNCONFIRMED`（`replay_safe=false`）；招聘者认证异常改为 `AUTH_REQUIRED`，保留当前数据目录的登录恢复动作。
 - `hr collect` 对浏览器来源不可用、代理配置错误、首页导航失败、浏览器内核缺失、参数编码失败与连接类异常等「请求确定未发出」的派发前错误，改回真实错误码，不再误报 `ACTION_UNCONFIRMED` 并阻止用户修正后重试。
+- `hr collect` 遇到风控或未识别平台响应时保持 `collected=null`，并显式返回 `outcome_unknown=true` / `replay_safe=false`；平台报错不再被调用方误读成「明确未收藏」，也不诱导自动重放。
+- CDP 聊天页目标现在必须是 HTTPS 的 BOSS 页面；明文聊天页即使来自回环调试端点也会被拒绝。
 - 向导的普通结果、摘要、文件路径、digest 摘要、AI 输出与采集错误统一走脱敏出口；JSON 信封和终端文本现在也能识别空格分隔的 `--token SECRET` / `--api-key SECRET`，同时保留 `--api-key <key>` 占位符。
 - 基础安装未包含可选 MCP SDK 依赖时，`boss-mcp --help` 输出安装提示而非 traceback；portable 安装包改为安装 `wheel[mcp]`，并补上 `boss-mcp` 可用性说明。
 - `mcp` extra 显式声明代码直接使用的 `anyio` 与 `jsonschema`，不再依赖 `mcp` 包的传递依赖。
