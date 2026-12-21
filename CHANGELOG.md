@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [4.2.5] - 2026-12-21
+
+[4.2.5 发行说明 / Release notes](docs/releases/4.2.5.md)
+
+### Security
+
+- 交互向导的职位详情卡、采集职位简介与兜底「参数」行现在先脱敏再渲染：平台返回的 title / company / address / description 与搜索词里嵌入的 `token=` / `password=` / `wt2=` 等凭据形态不再明文出现在终端、截图与日志里，与既有的结果 / 摘要 / 文件字段及错误面板同口径（Issue #3531 / #2765 同族）。
+- `ai config --provider` 误填裸密钥（无前缀，如 OpenRouter 旧格式、JWT、Azure key）时，未知 provider 一律整体遮蔽为 `***`，不再原文回显进错误消息；合法 provider 是固定短小写枚举，错误消息仍列出全部可选项（Issue #3391 同族）。
+- `ai config --base-url` 对无 `http(s)://` 前缀的非法地址整体遮蔽回显：该分支的值可能是误粘的裸密钥，无法可靠区分拼写错误与凭据；带 scheme 的路径统一过密钥片段遮蔽兜底（Issue #2360 同族）。
+- `chat-summary` 的后继命令提示现在对平台返回的字符串 uid 做 shell 引用：照抄 `next_actions` 重放时，含 `$(...)` / 反引号 / `;` 的 uid 不再在 shell 里执行注入命令，与 `chatmsg` 同口径（Issue #1783）。
+
+### Fixed
+
+- watch 落库对平台字段漂移成超过 4300 位整数的情况先归一成 `null` 再序列化：此前 `json.dumps` 会抛 `ValueError` 整批丢弃 watch 结果；payload 列只写不读（审计留痕），归一口径与输出层一致（Issue #2550 同族）。
+- 求职者侧 `parse_error` 现在把数字字符串码（如 `"9"` / `"500"` / `"429"` / `"401"`）归一成整数后再分类，不再整体退化成 `UNKNOWN`，与招聘者侧同口径（Issue #1430 同族）。
+
+### Changed
+
+- `me --deliver-page` 补可信页码上限（`MAX_TRUSTED_PAGE`）与回调钳制，与 history / recommend / chatmsg / search 等全部分页参数同口径，避免超长页码进入请求序列化（Issue #2550）。
+
 ## [4.2.4] - 2026-12-21
 
 [4.2.4 发行说明 / Release notes](docs/releases/4.2.4.md)
