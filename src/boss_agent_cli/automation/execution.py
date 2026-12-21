@@ -824,6 +824,11 @@ def _process_inflight(
 
 def _common_gate(config: AutomationConfig, decision: Decision) -> EventStatus | None:
 	"""Apply decision-level risk and confidence controls without a human approval gate."""
+	# requires_human 是决策层给出的「必须人工」硬信号：队列路径与扫描路径共享
+	# 这里，任何置位该标记的决策都不能被自动派发，即使 risk_flags 为空、置信度
+	# 又高。纵深防御：不依赖 risk_flags / confidence 巧合兜底。
+	if decision.requires_human:
+		return EventStatus.SKIPPED
 	if decision.risk_flags:
 		return EventStatus.SKIPPED
 	if decision.confidence < config.human_review_threshold:
