@@ -293,6 +293,21 @@ def load_or_create_private_salt(auth_dir: Path) -> bytes:
 	return _validated_salt(raw, salt_path)
 
 
+def ensure_private_directory(path: Path) -> None:
+	"""创建本程序自管的数据目录（含缺失父链），并把本次新建的每一级收紧到 0700。
+
+	与裸 ``Path.mkdir(parents=True)`` 的区别：``pathlib`` 递归创建父目录时不给
+	中间层传 mode，宽松 umask 下会落成 0777 / 0757，让同机其他用户可枚举
+	（简历这类目录的文件名本身就含候选人信息）。本函数复用 ``_mkdir_private_tree``
+	的口径，只收紧本次新建的目录，不动调用方已存在的祖先或目标目录。
+
+	刻意**不**对已存在的目标目录再 ``tighten_private_directory``：调用方可能有意
+	把目录锁成不可读 / 只写（如运维收紧、或测试用 0o300 模拟不可读目录），重新
+	放宽读权限会破坏这种显式选择，也与本函数「只管新建」的最小语义一致。
+	"""
+	_mkdir_private_tree(path)
+
+
 def write_private_bytes(path: Path, data: bytes) -> None:
 	"""原子写入仅当前用户可读的字节文件。
 
