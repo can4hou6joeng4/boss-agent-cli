@@ -1,0 +1,83 @@
+name: MCP fresh-install guard
+
+# 守「门禁看到的和用户拿到的不是一个东西」这道缝：CI 走 uv.lock 钉死的旧版本，
+# 而全新安装会按 pyproject 的区间解析到当前最新依赖。`mcp` extra 有硬上界
+# `<3.0.0`，一旦上游发 3.x 或 mcp 2.x 的传递依赖漂移，只有「刻意不走 uv.lock
+# 的全新解析」才看得到（pyproject 注释与 scripts/verify_release.py --fresh-install
+# 的存在理由）。这条工作流不上传任何产物、不碰发布流水线，只在校验环境里
+# 全新解析并安装 `boss-agent-cli[mcp]` 后跑 CLI/MCP 探针。
+on:
+  schedule:
+    # 每周一 06:17 UTC 巡检一次，错开整点减少排队。
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      # 只在可能改变 mcp extra 解析结果的改动上跑：依赖声明、约束、探针本身。
+      - "pyproject.toml"
+      - "uv.lock"
+      - "release-receipts/*.constraints"
+      - "scripts/verify_release.py"
+      - "scripts/_release_probe.py"
+      - ".github/workflows/mcp-fresh-install.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-fresh-install-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  BOSS_RELEASE_PYTHON: "3.11.15"
+
+jobs:
+  fresh-install:
+    name: Fresh-resolve and install mcp extra
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          enable-cache: false
+
+      - name: Set up Python
+        run: uv python install "$BOSS_RELEASE_PYTHON"
+
+      - name: Build tracked release inputs (no upload, no receipt gate)
+        # 不走 build_accepted_dist.sh：那一步末尾会用 release_receipt.py 校验
+        # sha256 是否等于回执里的登记值，而回执绑定的是某个发布提交的精确
+        # tracked 文件集。本工作流在任意分支上跑（新增文件会改变 tracked 集合），
+        # 只关心「全新解析能否装上并跑通探针」，不关心字节级可复现，因此直接
+        # uv build 出 wheel/sdist 交给 verify_release.py，不做回执门禁。
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          mkdir -p "$RUNNER_TEMP/dist"
+          src="$(mktemp -d)"
+          trap 'rm -rf "$src"' EXIT
+          git archive HEAD | tar -x -C "$src"
+          # SOURCE_DATE_EPOCH 取回执登记值以保持可复现；缺失则退回 0。
+          epoch="$(python3 scripts/release_receipt.py "v$version" --epoch 2>/dev/null || echo 0)"
+          SOURCE_DATE_EPOCH="$epoch" uv build \
+            --python "$BOSS_RELEASE_PYTHON" \
+            --no-create-gitignore --wheel --sdist \
+            --out-dir "$RUNNER_TEMP/dist" "$src"
+
+      - name: Fresh-install resolve + probe (bypasses uv.lock)
+        # 不加 UV_LOCKED：刻意让 uv 按 pyproject 区间做全新解析，复现用户拿到的依赖。
+        run: |
+          set -euo pipefail
+          uv run python scripts/verify_release.py \
+            --artifacts "$RUNNER_TEMP/dist" \
+            --fresh-install \
+            --python "$BOSS_RELEASE_PYTHON" \
+            --timeout 300 \
+            --json
