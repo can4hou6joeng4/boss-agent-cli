@@ -103,3 +103,35 @@ def test_recruiter_parse_error_handles_greet_flags_drifted_to_double_minus() -> 
 	# 无法确认是 0 标志时按普通成功返回，不把候选人记成权益拦截。
 	assert platform.is_success(response) is True
 	assert platform.parse_error({**response, "code": 9})[0] == "RATE_LIMITED"
+
+
+# ── 求职者侧 parse_error 数字字符串码归一（与招聘者侧同口径，Issue #1430）──
+
+
+def _candidate():
+	from boss_agent_cli.platforms.zhipin import BossPlatform
+
+	return BossPlatform(MagicMock())
+
+
+@pytest.mark.parametrize(
+	("code", "expected"),
+	[
+		("9", "RATE_LIMITED"),
+		("429", "RATE_LIMITED"),
+		("500", "NETWORK_ERROR"),
+		("401", "AUTH_EXPIRED"),
+		(9, "RATE_LIMITED"),
+		(500, "NETWORK_ERROR"),
+	],
+)
+def test_candidate_parse_error_normalizes_numeric_string_codes(code, expected) -> None:
+	# 此前 isinstance(code, int) 门禁让字符串码整体绕过码表与 401/429/5xx 兜底，
+	# 退化成 UNKNOWN；归一成整数后与 int 码同口径（Issue #1430 同族）。
+	assert _candidate().parse_error({"code": code, "message": "boom"})[0] == expected
+
+
+@pytest.mark.parametrize("code", ["1" * 5000, "²", "abc"])
+def test_candidate_parse_error_tolerates_unconvertible_codes(code) -> None:
+	# 超长数字串 / 非十进制 isdigit 字符 / 非数字：按未映射码兜底，不抛 ValueError。
+	assert _candidate().parse_error({"code": code, "message": "boom"})[0] == "UNKNOWN"

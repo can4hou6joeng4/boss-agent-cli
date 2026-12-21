@@ -401,3 +401,28 @@ def test_me_browser_kernel_missing_is_not_retryable_network_error(mock_auth_cls,
 	assert install in parsed["hints"]["next_actions"]
 	assert str(tmp_path.resolve()) in parsed["hints"]["next_actions"][1]
 	assert "chrome-headless-shell-mac-arm64" not in parsed["error"]["message"]
+
+
+@patch("boss_agent_cli.commands.me.get_platform_instance")
+@patch("boss_agent_cli.commands.me.AuthManager")
+def test_me_deliver_page_rejects_out_of_range(mock_auth_cls, mock_client_cls):
+	"""--deliver-page 超出可信上限时在 Click 边界拒绝（与 history/recommend 同口径）。
+
+	超长页码会进入请求序列化并撞上 Python 3.11+ 的整数转字符串上限（Issue #2550）；
+	全部分页参数都设了 MAX_TRUSTED_PAGE 上限，me 是最后一个补齐的。
+	"""
+	from boss_agent_cli.services.pagination import MAX_TRUSTED_PAGE
+
+	mock_client = _ctx_mock(mock_client_cls)
+	mock_client.is_success.side_effect = lambda response: response.get("code", 0) in (0, 200)
+	mock_client.user_info.return_value = {"code": 0, "zpData": {"name": "x"}}
+	mock_client.resume_basic.return_value = {"code": 0, "zpData": {}}
+	mock_client.expect_list.return_value = {"code": 0, "zpData": {}}
+	mock_client.deliver_list.return_value = {"code": 0, "zpData": {"list": [], "hasMore": False}}
+	runner = CliRunner()
+	result = runner.invoke(cli, ["--json", "me", "--section", "deliver", "--deliver-page", str(MAX_TRUSTED_PAGE + 1)])
+	assert result.exit_code != 0
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	# 越界值不会抵达平台请求。
+	assert not mock_client.deliver_list.called

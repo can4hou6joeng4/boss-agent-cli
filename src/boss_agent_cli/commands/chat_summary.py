@@ -5,7 +5,7 @@ from boss_agent_cli.chat_summary import summarize_messages
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.commands._contact_lookup import current_friend_security_id_or_emit, current_friend_uid_or_emit, resolve_friend_or_emit
-from boss_agent_cli.display import boss_command_for_ctx, handle_auth_errors, handle_not_supported, handle_output, handle_platform_error_output, render_message_panel
+from boss_agent_cli.display import boss_command_for_ctx, handle_auth_errors, handle_not_supported, handle_output, handle_platform_error_output, positional_hint, render_message_panel
 from boss_agent_cli.services.chat_utils import message_list
 from boss_agent_cli.services.contact_lookup import friend_display_name
 from boss_agent_cli.services.pagination import (
@@ -67,12 +67,15 @@ def chat_summary_cmd(ctx: click.Context, security_id: str, page: int, count: int
 		hints: dict[str, list[str]] = {
 			"next_actions": [
 				boss_command_for_ctx(ctx, "chat", include_data_dir=True),
-				boss_command_for_ctx(ctx, f"chatmsg {gid}", include_data_dir=True),
+				# gid 来自平台 friend_list 的 uid 字符串，可能含 shell 元字符：
+				# 必须经 positional_hint 加引号，否则照抄 next_actions 会执行注入命令
+				# （与 chatmsg.py 同口径，Issue #1783）。
+				boss_command_for_ctx(ctx, f"chatmsg {positional_hint(gid)}", include_data_dir=True),
 			]
 		}
 		if pagination["has_more"] is True and page_can_advance(pagination):
 			hints["next_actions"].append(boss_command_for_ctx(
-				ctx, f"chat-summary {gid} --page {pagination['page'] + 1} --count {count}",
+				ctx, f"chat-summary {positional_hint(gid)} --page {pagination['page'] + 1} --count {count}",
 				include_data_dir=True,
 			))
 		elif pagination["has_more"] is None:

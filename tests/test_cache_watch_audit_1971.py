@@ -136,3 +136,28 @@ def test_stats_window_excludes_timestamp_drift(tmp_path: Path) -> None:
 		cache.close()
 	data = _collect_stats(path, 1)
 	assert data["window"]["watch_hits"] == 1
+
+
+def test_record_watch_results_normalizes_huge_integer_payload(tmp_path: Path) -> None:
+	"""平台字段漂移成超过 4300 位的整数时，payload 归一成 null 而非整批崩溃。
+
+	json.dumps 对超过 4300 位的整数抛 ValueError（Python 3.11+ 整数转字符串上限）；
+	payload 列只写不读（审计留痕），先过 json_safe_value 把这类整数归一成 null，
+	与输出层同口径，避免 watch 落库整批丢弃（Issue #2550 同族）。
+	"""
+	path = tmp_path / "cache.db"
+	cache = _store(path)
+	try:
+		huge = 10**4301
+		items = [{"job_id": "job-1", "title": "x", "raw_job_type": huge}]
+		result = cache.record_watch_results("search-1", items)
+		assert result["new_count"] == 1
+	finally:
+		cache.close()
+	row = sqlite3.connect(str(path)).execute(
+		"SELECT payload FROM watch_hits WHERE search_name = ?", ("search-1",)
+	).fetchone()
+	payload = json.loads(row[0])
+	# 超大整数被归一成 null，其余字段保留。
+	assert payload["raw_job_type"] is None
+	assert payload["title"] == "x"

@@ -327,7 +327,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 						"enum": ["user", "resume", "expect", "deliver"],
 						"description": "指定查看的部分",
 					},
-					"deliver_page": {"type": "integer", "minimum": 1, "description": "投递记录页码", "default": 1},
+					"deliver_page": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "投递记录页码", "default": 1},
 				},
 				"required": [],
 			},

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 from boss_agent_cli.api.endpoints import BASE_URL, CODE_ACCOUNT_RESTRICTED, CODE_IP_RESTRICTED, CODE_STOKEN_EXPIRED
@@ -22,6 +23,12 @@ _ERROR_CODE_MAP: dict[int, str] = {
 	9: "RATE_LIMITED",
 	36: "ACCOUNT_RISK",
 }
+
+# 数字字符串码（如 "9" / "500"）归一成整数前的守卫：与招聘者侧
+# zhipin_recruiter._FLAG_NUMBER_RE 同口径，避免超长数字串触发 CPython 的
+# 4300 位限制，``²`` 这类 isdigit() 为真但非十进制的字符也过不了 int()
+# （Issue #2431、#1430）。
+_FLAG_NUMBER_RE = re.compile(r"-?[0-9]+")
 
 
 class BossPlatform(Platform):
@@ -67,7 +74,16 @@ class BossPlatform(Platform):
 		# 的结果状态码，读路径不打该标记，行为不变。
 		if isinstance(cli_code, str) and cli_code in {"ACTION_UNCONFIRMED", "NETWORK_ERROR"}:
 			return str(cli_code), response_message(response)
-		return self._classify_platform_error(response, _ERROR_CODE_MAP)
+		# 数字字符串码（如 "9" / "500"）先归一成整数再分类：isinstance(code, int)
+		# 门禁会让字符串码整体绕过码表与 401/429/5xx 兜底，退化成 UNKNOWN（与招聘者
+		# 侧 zhipin_recruiter.parse_error 同口径，Issue #1430）。上面的风险码分支已
+		# 显式列出 str 形式，不受影响；转换前加 ASCII / 长度守卫（Issue #2431）。
+		raw = response.get("code")
+		if isinstance(raw, str) and len(raw) <= 9 and _FLAG_NUMBER_RE.fullmatch(raw):
+			normalized: Any = int(raw)
+		else:
+			normalized = raw
+		return self._classify_platform_error({**response, "code": normalized}, _ERROR_CODE_MAP)
 
 	# ── P0 只读委托 ─────────────────────────────────────
 

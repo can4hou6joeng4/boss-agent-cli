@@ -25,7 +25,7 @@ from boss_agent_cli.display import (
 	risk_error_message,
 )
 from boss_agent_cli.services.browser_runtime import is_browser_kernel_missing
-from boss_agent_cli.services.pagination import UNKNOWN_HAS_MORE_OPERATOR_ACTION, list_pagination, rows_from, page_can_advance
+from boss_agent_cli.services.pagination import MAX_TRUSTED_PAGE, UNKNOWN_HAS_MORE_OPERATOR_ACTION, clamp_trusted, list_pagination, rows_from, page_can_advance
 
 
 def _hint_command(ctx: click.Context, command: str) -> str:
@@ -36,10 +36,12 @@ def _hint_command(ctx: click.Context, command: str) -> str:
 @click.command("me")
 @click.option("--section", default=None, type=click.Choice(["user", "resume", "expect", "deliver"]),
 	help="只获取指定部分（不指定则获取全部）")
-@click.option("--deliver-page", default=1, type=click.IntRange(min=1), help="投递记录页码")
+@click.option("--deliver-page", default=1, type=click.IntRange(min=1, max=MAX_TRUSTED_PAGE), help="投递记录页码")
 @click.pass_context
 def me_cmd(ctx: click.Context, section: str | None, deliver_page: int) -> None:
 	"""获取当前登录用户的个人信息、简历、求职期望、投递记录"""
+	# 直接调用回调也要限制页码，避免超长整数进入请求序列化（与 history/recommend 同口径，Issue #2550）。
+	deliver_page = clamp_trusted(deliver_page)
 	data_dir = ctx.obj["data_dir"]
 	logger = ctx.obj.get("logger")
 

@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from boss_agent_cli.services.json_files import read_bytes_if_regular, write_json_atomic
+from boss_agent_cli.ai.service import mask_secret_like
 from boss_agent_cli.services.private_files import (
 	DIRECTORY_MODE,
 	load_or_create_private_salt,
@@ -139,12 +140,22 @@ def _base_url_preview(text: str) -> str:
 		# 同口径只保留主机（Issue #3377）。
 		authority = prefix.split("/", 1)[0]
 		if "@" in authority:
-			return authority.rpartition("@")[2]
-		return prefix
+			preview = authority.rpartition("@")[2]
+		else:
+			# 无 scheme 也无 userinfo：合法 base_url 必有 http(s):// 前缀，走到
+			# 这里必是非法值，可能是用户误粘的裸密钥（OpenRouter 旧格式 / JWT /
+			# Azure key 等，未必带 sk- / ak- / rk- 前缀）。mask_secret_like 遮不住
+			# 无前缀裸 token，整体遮蔽最安全——恢复提示已给出合法格式示例，用户
+			# 不需要看到自己输错的原值（Issue #2360 同族）。
+			preview = "***"
+		return preview
 	if "@" in tail:
 		_, _, host = tail.rpartition("@")
-		return f"{head}{sep}{host}"
-	return prefix
+		preview = f"{head}{sep}{host}"
+	else:
+		preview = prefix
+	# 带 scheme 的路径段也可能夹带密钥形态片段：统一过一遍 mask_secret_like。
+	return mask_secret_like(preview)
 
 
 def normalize_base_url(value: str) -> str:

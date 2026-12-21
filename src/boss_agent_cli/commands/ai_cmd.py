@@ -94,6 +94,25 @@ def _hint_command(ctx: click.Context, command: str) -> str:
 	return boss_command_for_ctx(ctx, command, include_data_dir=True)
 
 
+def _mask_provider_echo(provider: str) -> str:
+	"""未知 provider 回显用的遮蔽：不像合法 provider 名的值整体按疑似凭据处理。
+
+	合法 provider 名是 ``PROVIDER_BASE_URLS`` 里的短小写枚举；用户常把 API key
+	误填进 ``--provider``。``mask_secret_like`` 只遮 sk- / ak- / rk- 前缀，裸密钥
+	（OpenRouter 旧格式、JWT、Azure key 等）遮不住，信封层也只认 key=value /
+	Bearer / URL userinfo，会原文回显（Issue #3391 同族）。因此凡不像合法名的值
+	一律整体遮蔽：宁可少回显一个错误提示，也不把疑似密钥写进终端 / 日志 / 截图。
+	"""
+	stripped = provider.strip()
+	if stripped in PROVIDER_BASE_URLS:
+		# 已登记 provider 不会走到这里；防御性保留可读回显。
+		return mask_secret_like(stripped)
+	# 走到这里说明 provider 不在登记表：无法可靠区分「拼错的 provider 名」与
+	# 「误填的裸密钥」（裸密钥也可能全是小写字母）。整体遮蔽最安全——错误消息
+	# 已列出全部合法 provider，用户不需要看到自己输错的原值。
+	return "***"
+
+
 def _ai_config_invalid(ctx: click.Context, exc: AIConfigValueError) -> None:
 	"""配置项类型漂移统一按 CONFIG_INVALID 上报并给修复命令。"""
 	recovery_hint = exc.recovery_hint or "ai config"
@@ -651,9 +670,14 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 				message = "provider 'custom' 需要同时传 --base-url（自建 OpenAI 兼容端点）"
 			else:
 				# 用户常把 API key 误填进 --provider：回显前按与服务端错误体同一份
-				# 规则遮蔽 sk- / ak- / rk- 片段（Issue #3391）。
+				# 规则遮蔽 sk- / ak- / rk- 片段（Issue #3391）。但无前缀的裸密钥
+				# （OpenRouter 旧格式、JWT、Azure key 等）不含这些前缀，mask_secret_like
+				# 遮不住，信封层也只认 key=value / Bearer / URL userinfo，会原文回显。
+				# 合法 provider 名是固定的短小写枚举：凡不像合法名的值整体按疑似凭据
+				# 遮蔽，宁可少回显也不泄漏（Issue #3391 同族）。
+				echo = _mask_provider_echo(provider)
 				message = (
-					f"未知 AI provider: {mask_secret_like(provider)!r}，"
+					f"未知 AI provider: {echo!r}，"
 					f"可选: {', '.join(sorted(PROVIDER_BASE_URLS))}"
 				)
 			handle_error_output(
