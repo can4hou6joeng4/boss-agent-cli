@@ -173,11 +173,16 @@ def test_cli_rejects_malformed_allow_origin(value: str) -> None:
 
 def test_wildcard_allowlist_adds_default_port_forms() -> None:
 	settings = _wildcard_settings()
-
-	assert "mcp.example.com" in settings.allowed_hosts
-	assert "mcp.example.com:*" in settings.allowed_hosts
-	assert "http://mcp.example.com" in settings.allowed_origins
-	assert "http://mcp.example.com:*" in settings.allowed_origins
+	# 用集合成员判断而非子串 ``in``：断言的是规范化后的精确取值，
+	# 也避免 CodeQL 把对 URL 字面量的 ``in`` 误判为子串匹配。
+	assert frozenset(settings.allowed_hosts) >= {
+		"mcp.example.com",
+		"mcp.example.com:*",
+	}
+	assert frozenset(settings.allowed_origins) >= {
+		"http://mcp.example.com",
+		"http://mcp.example.com:*",
+	}
 
 
 @pytest.mark.parametrize(
