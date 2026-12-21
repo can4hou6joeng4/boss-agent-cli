@@ -8,6 +8,7 @@ from typing import Any
 
 from boss_agent_cli.resume.models import ResumeData, ResumeFile, dict_to_resume, resume_to_dict
 from boss_agent_cli.services.json_files import path_mode, write_json_atomic
+from boss_agent_cli.services.private_files import ensure_private_directory
 
 
 class ResumeImportError(ValueError):
@@ -164,7 +165,10 @@ class ResumeStore:
 
 	def __init__(self, resumes_dir: Path):
 		self._dir = resumes_dir
-		self._dir.mkdir(parents=True, exist_ok=True)
+		# 简历目录的文件名含候选人 / 简历名（PII），目录权限要与 ai/、auth/ 同口径
+		# 收紧到 0700：裸 mkdir 在宽松 umask 下会落成 0755，让同机其他用户能枚举
+		# 目录里的简历（文件内容仍是 0600，但文件名本身就是泄漏面）。
+		ensure_private_directory(self._dir)
 
 	def _path_for(self, name: str) -> Path:
 		portable = self._dir / f"{_portable_filename(name)}.json"
