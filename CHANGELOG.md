@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [4.2.4] - 2026-12-21
+
+[4.2.4 发行说明 / Release notes](docs/releases/4.2.4.md)
+
+### Fixed
+
+- `crawl shortlist` 批量导入收进单个 SQLite 事务：导入中途遭遇本地 IO 故障时整体回滚，不再留下「一半已入库」的部分提交；失败后重试会如实报告完整导入，而不是把上次部分成功误报成「早已存在」。与收藏批量导入（`add_shortlist_batch`）的原子契约对齐。
+- `crawl configure` 写入前校验 `config.json`：JSON 损坏、顶层或 `crawl` 段不是对象时拒绝写入并给出 `INVALID_PARAM` 修复指引，不再静默丢弃原配置段后用默认值整文件覆盖。与 AI 配置写入前校验（Issue #1706）同口径。
+
+### Added
+
+- 快速上手文档（中英）补充 Windows / pipx 安装路径与中文控制台 `PYTHONUTF8` 提示；发布清单新增 release notes 写作契约（发版日一次成稿、开发期只进 `[Unreleased]`）。
+
 ## [4.2.3] - 2026-12-21
 
 [4.2.3 发行说明 / Release notes](docs/releases/4.2.3.md)
