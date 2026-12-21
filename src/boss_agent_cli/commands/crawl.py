@@ -145,22 +145,36 @@ def _crawl_config(ctx: click.Context) -> dict[str, Any]:
 	return defaults
 
 
+class CrawlConfigInvalidError(ValueError):
+	"""config.json 已损坏到无法安全合并 crawl 配置段。"""
+
+	def __init__(self, config_path: Path, reason: str) -> None:
+		super().__init__(f"{config_path}：{reason}")
+		self.config_path = config_path
+		self.reason = reason
+
+
 def _save_crawl_config(data_dir: Path, updates: dict[str, Any]) -> dict[str, Any]:
 	config_path = data_dir / "config.json"
 	user_cfg: dict[str, Any] = {}
 	# 路径状态读不出来时上抛，不能带着空配置整文件覆盖（Issue #1695）。
 	raw = read_bytes_if_regular(config_path)
 	if raw is not None:
+		# 写入前严格读取：JSON 损坏、顶层或 crawl 段非对象时拒绝写入，
+		# 不能静默丢弃原段后用「默认值 + 本次参数」整文件覆盖
+		# （与 ai/config.py 的写入前校验同口径，Issue #1706）。
 		try:
 			loaded = json.loads(raw)
-			if isinstance(loaded, dict):
-				user_cfg = loaded
-		# 超长整数（3.11+）与深嵌套同样按配置损坏降级，不能挡住 crawl 配置写入。
-		except (ValueError, RecursionError):
-			pass
-	crawl_cfg = user_cfg.get("crawl", {})
-	if not isinstance(crawl_cfg, dict):
-		crawl_cfg = {}
+		except (ValueError, RecursionError) as exc:
+			raise CrawlConfigInvalidError(config_path, f"JSON 无法解析：{exc}") from exc
+		if not isinstance(loaded, dict):
+			raise CrawlConfigInvalidError(config_path, "顶层必须是 JSON 对象")
+		if "crawl" in loaded and not isinstance(loaded["crawl"], dict):
+			raise CrawlConfigInvalidError(
+				config_path, "crawl 配置段必须是 JSON 对象；请先修复或删除该段后重试"
+			)
+		user_cfg = loaded
+	crawl_cfg = dict(user_cfg.get("crawl") or {})
 	crawl_cfg.update({key: value for key, value in updates.items() if value is not None})
 	user_cfg["crawl"] = crawl_cfg
 	# 原子写：写一半被中断的 config.json 会让所有命令卡在启动阶段。
@@ -1086,7 +1100,23 @@ def configure_cmd(
 		"max_seconds": max_seconds,
 		"max_retries": max_retries,
 	}
-	configured = _save_crawl_config(Path(ctx.obj["data_dir"]), updates)
+	data_dir = Path(ctx.obj["data_dir"])
+	try:
+		configured = _save_crawl_config(data_dir, updates)
+	except CrawlConfigInvalidError as exc:
+		configure_help = boss_command_for_ctx(ctx, "crawl configure --help", include_data_dir=True)
+		handle_error_output(
+			ctx,
+			"crawl.configure",
+			code="INVALID_PARAM",
+			message=f"crawl 配置无法安全更新：{exc.reason}（{exc.config_path}）",
+			recovery_action=(
+				"不要自动重试：先手工修复或删除该文件中的损坏配置段，"
+				f"再重新执行；可用 {configure_help} 查看可配置项"
+			),
+			hints={"next_actions": [configure_help]},
+		)
+		return
 	# 配置写在当前数据目录；后继的 crawl run 必须用同一目录，否则新预算与
 	# Chrome 设置不会生效，断点与产物也落进默认目录。
 	run_command = boss_command_for_ctx(ctx, "crawl run <关键词> --city <城市>", include_data_dir=True)
