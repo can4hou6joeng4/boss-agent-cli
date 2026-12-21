@@ -126,7 +126,10 @@ The tag workflow runs the preflight gates and builds the accepted artifacts firs
 Stable tags then publish to PyPI and push the versioned GHCR image in parallel;
 only after both channels succeed does the workflow create the public GitHub Release.
 A failed PyPI or GHCR run leaves no Release page advertising an unavailable install
-path, and rerunning the workflow is safe.
+path. The Release is first created as a draft, both accepted distribution assets are
+uploaded, and a final explicit step publishes the draft; a rerun never exposes a
+prerelease with only one asset. The preflight handoff artifact uses
+`overwrite: true`, so retrying a run cannot fail on the fixed artifact name.
 
 PyPI publishing is idempotent across reruns:
 
@@ -138,11 +141,23 @@ uv publish --trusted-publishing automatic --check-url https://pypi.org/simple di
 byte-identical uploads before publishing; after an upload error uv checks the index
 again. That makes a rerun after a partial upload continue with the missing files.
 A same-name file with different bytes is not silently replaced.
+While the `PYPI_API_TOKEN` secret is configured, `UV_PUBLISH_TOKEN` makes `uv` use
+token authentication and no OIDC attestations are produced. After the PyPI trusted
+publisher is configured, remove that secret to switch to OIDC; until then keep it,
+because deleting the only publication credential would break stable releases.
 
 Prerelease tags (`vX.Y.ZrcN` / `vX.Y.ZbN`) still run the full preflight and artifact
 checks, but do not publish to PyPI, do not push GHCR `latest`, and do not publish to
 the MCP Registry. Their GitHub Release is marked `prerelease` with
-`make_latest: false`. They still upload the accepted wheel/sdist for testing.
+`make_latest: false`. They still upload the accepted wheel/sdist for testing through
+the same draft-then-publish flow.
+
+The workflow verifies the `mcp-publisher` Linux amd64 archive against the pinned
+SHA-256 for v1.8.21 before installation and derives the OCI image address from
+`${GITHUB_REPOSITORY,,}` rather than a hard-coded owner. Registry publication remains
+non-blocking because it is a discovery channel; if it fails, the job writes a
+recovery notice to the workflow summary. Confirm the GHCR package is public, then
+rerun the failed `registry` job without republishing the other channels.
 
 The GitHub Release body comes from `docs/releases/<version>.md` via `body_path`
 while `generate_release_notes: true` keeps GitHub's generated PR list. The action

@@ -2,36 +2,35 @@
 
 这份文档只保留最短可验证路径。完整能力说明见 [README.md](../README.md)，Agent 接入见 [agent-quickstart.md](agent-quickstart.md)。
 
-## 1. 安装
+## 1. 安装与离线验证
+
+使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 安装 CLI。
 
 ```bash
 uv tool install boss-agent-cli
-# 浏览器内核按需安装：缺少时 boss doctor 会给出可直接执行的安装命令
-boss doctor
 ```
 
-源码开发环境：
+安装后可离线执行以下检查，无需登录或浏览器。
 
 ```bash
-git clone https://github.com/can4hou6joeng4/boss-agent-cli.git
-cd boss-agent-cli
-uv sync --all-extras
-uv run patchright install chromium
-```
-
-## 2. 环境自检（默认含一次站点探测）
-
-```bash
-boss doctor
-boss status
 boss schema --format native
+boss --json platforms
 ```
 
-期望结果：
+两条命令返回的 JSON 信封都应包含 `"ok": true`。第一条的 `data.commands` 列出命令，第二条的 `data.default` 应为 `zhipin`。
 
-- `boss doctor` 返回 `ok:true` 或带有明确 `recovery_action` 的 `ok:false`。
-- `boss status` 能说明当前登录态是否可用。
-- `boss schema --format native` 返回 JSON 信封，并列出当前 CLI 能力。
+## 2. 需要访问平台时再登录
+
+只做本地操作可跳过本节。如需诊断，可运行一次 `boss doctor`。它默认检查站点连通性，缺少浏览器内核时会给出安装命令。请查看 `data.summary` 和 `data.checks` 了解诊断结果。
+
+在自己的终端登录，再检查本地保存的会话。
+
+```bash
+boss login
+boss status
+```
+
+`boss status` 默认只检查本地状态。如需在线只读验证，再执行 `boss status --live`。遇到验证码或安全页时请停止操作，按恢复指引处理。
 
 真人直接运行 `boss` 或 `boss wizard` 进入角色、平台和目标向导。非 TTY / Agent 调用使用结构化输入，不会等待交互：
 
@@ -99,7 +98,15 @@ boss detail <security_id>
 
 ## 5. 开发者验证
 
-修改代码前后使用同一组命令验证：
+从源码运行时，先安装依赖，再把示例中的 `boss` 换成 `uv run boss`。需要浏览器的流程可按需运行 `uv run patchright install chromium`。
+
+```bash
+git clone https://github.com/can4hou6joeng4/boss-agent-cli.git
+cd boss-agent-cli
+uv sync --all-extras
+```
+
+修改代码前后使用同一组命令验证。
 
 ```bash
 uv run pytest tests/ -q

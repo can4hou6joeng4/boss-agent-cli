@@ -1,6 +1,6 @@
 # Codex Integration Example
 
-Applies to the current `boss-agent-cli` open-capability CLI contract as of August 10, 2026.
+Use the CLI for structured workflows and the host browser for independent page checks.
 
 ## Good fit when
 
@@ -33,6 +33,39 @@ boss search "Golang" --city 广州 --welfare "双休,五险一金"
 boss detail <security_id>
 boss shortlist add <security_id> <job_id>
 ```
+
+## Independent browser checks
+
+Prefer ego lite by default when Codex needs a separate browser and `ego-browser` is installed. Read `ego-browser skill` before a browser task. Signing in to ego lite does not automatically sync CLI credentials. The CLI still uses CDP → headless for `--browser-source auto`.
+
+For example, check whether this public repository links to its README. Use one TaskSpace per goal, set a deadline for each shell call, and keep raw browser output out of logs.
+
+```bash
+ego-browser nodejs <<'EOF'
+const task = await createTaskSpace("check boss-agent-cli README");
+const page = task.page("p1");
+await page.goto("https://github.com/can4hou6joeng4/boss-agent-cli");
+const hasReadme = await page.evaluate(() =>
+  Array.from(document.links).some(link =>
+    link.href === "https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/README.md"
+  )
+);
+console.log({ hasReadme });
+EOF
+```
+
+After observing `hasReadme: true`, finish in a **new round**. Leave the user's pages open.
+
+```bash
+ego-browser nodejs <<'EOF'
+const task = await useTaskSpace("check boss-agent-cli README");
+await task.finish({ keep: [] });
+EOF
+```
+
+If the check fails or the user takes control, stop without finishing the space. When a login or verification needs a person, call `await task.handOff()` and end the round. Wait for the user to explicitly return control before continuing in the same space with `takeOverTaskSpace`.
+
+On platform risk, a security page, or `RATE_LIMITED`, stop and preserve the checkpoint. Never switch browsers to retry or clear a lock yourself. Only the user can explicitly resume after the restriction clears. A page loading in ego lite cannot establish recovery in the original CLI session. For `ACTION_UNCONFIRMED`, verify the original result and never replay automatically.
 
 ## Authorization boundary
 

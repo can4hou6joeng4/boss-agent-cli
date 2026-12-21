@@ -107,6 +107,7 @@ jobs:
           name: verified-dist
           path: dist/
           if-no-files-found: error
+          overwrite: true
 
   publish-pypi:
     needs: preflight
@@ -137,8 +138,9 @@ jobs:
           enable-cache: false
 
       - name: Publish to PyPI
-        # automatic：GitHub Actions 内优先走 OIDC 可信发布并上传 attestations；
-        # PyPI 项目未配置 trusted publisher 时自动回退到 token，发布不会因此中断。
+        # UV_PUBLISH_TOKEN 目前是唯一发布凭据；只要该变量存在，uv 就会走
+        # token 发布而不会上传 OIDC attestations。待 PyPI 项目完成 trusted
+        # publisher 配置后再移除这个 secret 与 env，才能切到 OIDC。
         # --check-url：部分文件已上传后的重跑先按 simple 索引的哈希跳过完全相同的
         # 文件，并在上传出错后复查；同名但内容不同的文件仍会被 PyPI 拒绝，不会覆盖。
         run: uv publish --trusted-publishing automatic --check-url https://pypi.org/simple dist/*.whl dist/*.tar.gz
@@ -191,9 +193,10 @@ jobs:
 
   release:
     needs: [preflight, publish-pypi, container]
-    # prerelease 会跳过 PyPI job；稳定版必须等 PyPI 成功。任一发布通道失败时
-    # 不创建公开 Release，修好后重跑会由 --check-url 与镜像重推安全续跑。
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.container.result == 'success' && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped') }}
+    # prerelease 会跳过 PyPI job；稳定版必须等 PyPI 成功。只有 prerelease 才允许
+    # 接受 skipped，避免稳定版意外跳过 PyPI 后仍创建公开 Release。任一发布通道
+    # 失败时不创建公开 Release，修好后重跑会安全续跑。
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.container.result == 'success' && (needs.publish-pypi.result == 'success' || (needs.preflight.outputs.prerelease == 'true' && needs.publish-pypi.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -224,6 +227,9 @@ jobs:
           # 手动正文会前置到 GitHub 自动生成的 PR 列表之前。
           body_path: docs/releases/${{ needs.preflight.outputs.version }}.md
           generate_release_notes: true
+          # 先保持草稿，等两个分发资产都上传后再显式公开。该 action 对
+          # prerelease 默认会先公开再上传，上传失败会留下残缺的公开 Release。
+          draft: true
           prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.preflight.outputs.prerelease == 'false' }}
           # 只上传真正的分发产物。此前用 dist/* 会把构建后端生成的 dist/.gitignore
@@ -232,6 +238,26 @@ jobs:
           files: |
             dist/*.whl
             dist/*.tar.gz
+
+      - name: Publish verified GitHub Release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          state="$(gh release view "$GITHUB_REF_NAME" --json assets,isDraft,isPrerelease)"
+          jq -e '
+            (.assets | length) == 2 and
+            (.assets | map(.name) | any(endswith(".whl"))) and
+            (.assets | map(.name) | any(endswith(".tar.gz")))
+          ' > /dev/null <<< "$state"
+          test "$(jq -r .isPrerelease <<< "$state")" = "$PRERELEASE"
+          if [[ "$(jq -r .isDraft <<< "$state")" == "true" ]]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          fi
+          published="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease)"
+          test "$(jq -r .isDraft <<< "$published")" = "false"
+          test "$(jq -r .isPrerelease <<< "$published")" = "$PRERELEASE"
 
   registry:
     needs: [preflight, release, container]
@@ -260,18 +286,22 @@ jobs:
       - name: Install mcp-publisher
         env:
           MCP_PUBLISHER_VERSION: v1.8.21
+          MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/mcp-publisher.tar.gz \
+          archive=/tmp/mcp-publisher_linux_amd64.tar.gz
+          curl -fsSL -o "$archive" \
             "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
-          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp mcp-publisher
+          echo "${MCP_PUBLISHER_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C /tmp mcp-publisher
           sudo install -m 0755 /tmp/mcp-publisher /usr/local/bin/mcp-publisher
 
       - name: Validate versioned manifest
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          jq --arg v "$version" --arg image "ghcr.io/can4hou6joeng4/boss-agent-cli:" \
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:"
+          jq --arg v "$version" --arg image "$image" \
             '.version = $v | .packages[0].identifier = ($image + $v)' server.json > /tmp/server.json
           mv /tmp/server.json server.json
           mcp-publisher validate server.json
@@ -281,3 +311,13 @@ jobs:
           set -euo pipefail
           mcp-publisher login github-oidc
           mcp-publisher publish
+
+      - name: Report MCP Registry recovery
+        if: failure()
+        run: |
+          {
+            echo '### MCP Registry publication did not complete'
+            echo
+            echo 'PyPI, GHCR, and the GitHub Release are already published.'
+            echo 'Check GHCR package visibility, then rerun the failed `registry` job.'
+          } >> "$GITHUB_STEP_SUMMARY"

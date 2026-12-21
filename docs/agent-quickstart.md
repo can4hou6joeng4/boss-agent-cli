@@ -6,25 +6,29 @@
 
 ## 1) 安装与环境准备
 
+推荐使用 `uv` 安装，也可按需选用 `pipx install boss-agent-cli` 或 `pip install boss-agent-cli`。
+
 ```bash
-# 推荐方式（三选一）
-uv tool install boss-agent-cli   # uv（秒级，自动隔离）
-pipx install boss-agent-cli      # pipx（隔离环境）
-pip install boss-agent-cli       # pip
+uv tool install boss-agent-cli
+```
 
-# 安装浏览器内核（用于登录）：uv tool / pipx 环境里 patchright 不在 PATH，
-# 缺内核时 boss doctor 会给出可直接执行的安装命令
-boss doctor
+先离线读取能力，无需登录或浏览器。
 
-# 环境自检 + 登录
-boss doctor
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+确认两个信封都包含 `"ok": true`，第一条的 `data.commands` 包含命令目录，第二条的 `data.default` 为 `zhipin`。MCP 客户端可调用 `boss_schema` 并传入 `{"format":"native"}` 获取相同的能力目录。
+
+如需诊断，运行一次 `boss doctor`。它默认检查站点连通性，内核缺失时会给出安装命令。信封成功仅代表诊断已执行，请查看 `data.summary` 和 `data.checks` 判断状态。
+
+需要认证时，由操作者在自己的终端登录。用 `boss status` 检查本地会话，仅在需要在线只读验证时使用 `boss status --live`。
+
+```bash
 boss login
 boss status
 ```
-
-完成标准：
-- `boss doctor` 返回 `ok=true` 只代表诊断命令执行成功；完成标准还要求 `data.summary == "healthy"`（`degraded` / `broken` 需按 `recovery_action` 处理后重跑）
-- `boss status` 返回本地登录态的分层健康状态；如需真实只读验证，显式运行 `boss status --live`
 
 如果你不是直接在终端里手动跑命令，而是准备把它接进 Agent 宿主，先看 [Agent Host Examples](agent-hosts.md) 选择对应接入模板。
 

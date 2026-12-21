@@ -37,6 +37,14 @@ Current example baseline:
 4. When the user mentions benefits or welfare requirements, map them to `--welfare` first.
 5. Keep an explicit `run_id` for long workflows and use status/resume/stop instead of scanning for the latest task.
 
+## Independent browser checks
+
+When a host needs to inspect a page separately and has `ego-browser` installed, prefer ego lite by default. Read `ego-browser skill` first, then try the [read-only Codex example](integrations/codex.md#independent-browser-checks) on a public repository. The CLI still uses CDP → headless for `--browser-source auto`. Signing in to ego lite does not automatically sync CLI credentials.
+
+- Use one TaskSpace per goal. For manual login or verification, call `task.handOff()` and stop. Stop immediately if the user takes control. Resume in the same space only after the user explicitly returns control.
+- On platform risk, a security page, or `RATE_LIMITED`, stop and preserve the checkpoint. Never switch browsers to retry or clear a risk lock yourself. Only the user can explicitly resume after the restriction clears. On `ACTION_UNCONFIRMED`, verify the original result and never replay automatically.
+- Only after success, call `task.finish({ keep: [] })` in a new round and leave the user's pages open. Keep page contents and credentials out of logs.
+
 ## Related docs
 
 - [Recommended models and entry points](integrations/ai-models.en.md) - current setup examples for Claude 4.7, GPT-5, DeepSeek-V3, Qwen3, and more

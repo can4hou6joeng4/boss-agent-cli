@@ -5,12 +5,12 @@
 只有最新的 minor 版本会收到安全修复。项目发布频繁（见 [CHANGELOG.md](CHANGELOG.md)），
 不维护历史分支——修复以新版本形式发出，请升级到最新版而不是期待补丁回移。
 
-当前唯一接收安全修复的系列是 4.1.x；4.0.x 及更早版本不再接收回移修复。使用桌面宿主时先确认其兼容信封 2.0，再升级后端（见[升级顺序](docs/releases/4.1.0.md)）。
+当前只有 4.2.x 接收安全修复。4.1.x 及更早版本不再接收回移修复。使用桌面宿主时先确认其兼容信封 2.0，再升级后端（见[升级说明](docs/releases/4.2.0.md)）。
 
 | Version | Supported          |
 |---------|--------------------|
-| 4.1.x   | :white_check_mark: |
-| < 4.1   | :x:                |
+| 4.2.x   | :white_check_mark: |
+| < 4.2   | :x:                |
 
 升级：`uv tool install --upgrade boss-agent-cli`（或 `pip install -U boss-agent-cli`）。
 

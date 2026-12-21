@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-19
+
+[4.2.0 发行说明 / Release notes](docs/releases/4.2.0.md)
+
 ### Security
 
 - `login --curl-file` 现在只保留 BOSS 登录与接口所需的 `wt2` / `__zp_stoken__` / `bst` / `wbg` / `zp_at` Cookie，解析阶段丢弃其他 Cookie，避免把任意 Cookie 名重新种到 `.zhipin.com`；同名保留 Cookie 冲突仍按原错误拒绝。
@@ -11,14 +15,16 @@
 
 ### Changed
 
-- 发版工作流改为在 PyPI（稳定版）与 GHCR 完成后才创建 GitHub Release；prerelease 不上 PyPI、不覆盖 GHCR `latest`，Release 正文改用 `docs/releases/<version>.md` 并保留自动生成的 PR 列表。
+- CLI 将 `hints.next_actions` 中含参数占位符的 `boss` 命令替换为对应的 `--help` 命令，保留数据目录等全局选项并去重。根帮助补充 `boss --json` 与 `boss-mcp` 入口。
+- 稳定版在 PyPI 与 GHCR 发布成功后才创建 GitHub Release。稳定版与预发布版均先上传 wheel 和 sdist，再公开草稿。预发布版跳过 PyPI 与 MCP Registry，不更新 GHCR `latest`。Release 正文来自 `docs/releases/<version>.md`，后附自动生成的 PR 列表。
+- MCP Registry 发布前按固定 SHA-256 校验 `mcp-publisher` 下载包，并从当前仓库名生成镜像地址。
 - PyPI 项目页新增 `Changelog` 与 `Releases` 链接；发布说明中的仓库内链接改为按 tag pin 的绝对链接。
 
 ### Fixed
 
 - `hr collect` 在写请求返回后，响应分类或错误解析抛出未知异常时不再落成可重试的 `NETWORK_ERROR`，统一返回 `ACTION_UNCONFIRMED` 并保留核对官方收藏星标的恢复指引。
 - 招聘者聊天页动作期间命中 HTTP 429 或 `/wapi/` 响应业务码 9 时，统一写入共享请求冷却并停止动作后历史回读；限流不再进入账号/环境风控锁存，动作结果保守保留 `confirmation_stop=RATE_LIMITED`。
-- PyPI 部分文件上传后重跑不再因重复文件失败：发布改用 `uv publish --check-url https://pypi.org/simple`，上传前按 simple 索引的哈希跳过内容相同的文件，并在上传报错后复查。
+- 发版重跑会替换同名的工作流中间产物。PyPI 发布改用 `uv publish --check-url https://pypi.org/simple`，上传前按 simple 索引的哈希跳过内容相同的文件，并在上传报错后复查。
 
 ## [4.1.0] - 2026-12-19
 

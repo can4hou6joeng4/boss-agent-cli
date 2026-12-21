@@ -2,37 +2,35 @@
 
 This page keeps only the shortest verifiable path. See [README.en.md](../README.en.md) for the full feature overview and [agent-quickstart.en.md](agent-quickstart.en.md) for agent integration.
 
-## 1. Install
+## 1. Install and verify offline
+
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to install the CLI.
 
 ```bash
 uv tool install boss-agent-cli
-# Install the browser core only when needed: boss doctor prints a runnable
-# install command when the kernel is missing
-boss doctor
 ```
 
-Source checkout:
+After installation, run these checks without an account, a browser, or a network connection.
 
 ```bash
-git clone https://github.com/can4hou6joeng4/boss-agent-cli.git
-cd boss-agent-cli
-uv sync --all-extras
-uv run patchright install chromium
-```
-
-## 2. Environment preflight (includes one site probe by default)
-
-```bash
-boss doctor
-boss status
 boss schema --format native
+boss --json platforms
 ```
 
-Expected behavior:
+Check for `"ok": true` in both JSON envelopes. The schema lists commands in `data.commands` and the platform registry reports `zhipin` in `data.default`.
 
-- `boss doctor` returns `ok:true` or an `ok:false` envelope with a clear `recovery_action`.
-- `boss status` reports whether the current login state is usable.
-- `boss schema --format native` returns the JSON envelope that describes CLI capabilities.
+## 2. Sign in for platform access
+
+Skip this step for local work. For optional diagnostics, run `boss doctor` once. It checks site connectivity by default and gives an installation command if a required browser kernel is missing. Read `data.summary` and `data.checks` for the results.
+
+Sign in from your own terminal, then check the locally saved session.
+
+```bash
+boss login
+boss status
+```
+
+`boss status` checks local state. Use `boss status --live` only if you need an online read-only check. If the platform shows a verification or risk page, stop and follow the recovery guidance.
 
 People can run `boss` or `boss wizard` for the role/platform/goal wizard. Non-TTY and agent calls use structured input and never wait for prompts:
 
@@ -100,7 +98,15 @@ Failure output:
 
 ## 5. Developer verification
 
-Run the same verification matrix before and after code changes:
+For a source checkout, install dependencies and use `uv run boss` in place of `boss` in the examples. Browser-dependent workflows may also need `uv run patchright install chromium`.
+
+```bash
+git clone https://github.com/can4hou6joeng4/boss-agent-cli.git
+cd boss-agent-cli
+uv sync --all-extras
+```
+
+Run the same checks before and after your changes.
 
 ```bash
 uv run pytest tests/ -q
