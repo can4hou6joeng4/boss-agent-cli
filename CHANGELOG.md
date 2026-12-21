@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-21
+
+[4.2.1 发行说明 / Release notes](docs/releases/4.2.1.md)
+
+### Security
+
+- 招聘者聊天页的写动作（发送消息、索取联系方式、交换简历）在写脚本已派发后遇到 HTTP 429 或业务码 9 时，改为返回 `ACTION_UNCONFIRMED` 并标记 `outcome_unknown=true` 与 `replay_safe=false`；向导自动重试与 `--resume` 不再重放该步骤，避免把同一条消息或同一次交换请求派发两次。平台原始码 9、共享请求冷却与 `confirmation_stop=RATE_LIMITED` 保留；读取与写前 `friend_detail` 预检命中限流仍返回可重试的 `RATE_LIMITED`。
+
 ## [4.2.0] - 2026-12-19
 
 [4.2.0 发行说明 / Release notes](docs/releases/4.2.0.md)
