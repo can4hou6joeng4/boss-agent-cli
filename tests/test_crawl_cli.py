@@ -24,6 +24,7 @@ from click.testing import CliRunner
 
 from boss_agent_cli.cache.store import CacheStore
 from boss_agent_cli.commands.crawl import (
+	CrawlConfigInvalidError,
 	_city_code,
 	_launch_background_resume,
 	_prepare_background_resume,
@@ -132,9 +133,14 @@ def test_save_crawl_config_merges_and_drops_none(tmp_path):
 	assert saved["crawl"] == {"cdp_port": 9333, "max_requests": 30}
 
 
-def test_save_crawl_config_survives_corrupted_config_file(tmp_path):
-	(tmp_path / "config.json").write_text("{ not json", encoding="utf-8")
-	assert _save_crawl_config(tmp_path, {"cdp_port": 9444}) == {"cdp_port": 9444}
+def test_save_crawl_config_rejects_corrupted_config_file(tmp_path):
+	# 损坏 JSON 不能以空配置为基础整文件覆盖（静默丢弃其他配置段）：
+	# 写入前拒绝并保留原文件，与 ai/config.py 的写入前校验同口径（Issue #1706）。
+	path = tmp_path / "config.json"
+	path.write_text("{ not json", encoding="utf-8")
+	with pytest.raises(CrawlConfigInvalidError):
+		_save_crawl_config(tmp_path, {"cdp_port": 9444})
+	assert path.read_text(encoding="utf-8") == "{ not json"
 
 
 # ── configure ─────────────────────────────────────────────────────────
