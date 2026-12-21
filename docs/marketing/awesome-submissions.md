@@ -2,9 +2,9 @@
 
 > **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
 >
-> **Current facts (2026-12-19):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. Re-check `boss schema` before submitting; take the current version from PyPI or the README release badge.
+> **Current facts (2026-12-21):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. Re-check `boss schema` before submitting; take the current version from PyPI or the README release badge.
 
-本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-19（命令 / 工具计数已复核为 39 / 16 / 92；投稿文案见下方）。
+本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-21（命令 / 工具计数已复核为 39 / 16 / 92；版本以 PyPI / README release badge 为准；投稿文案见下方）。
 
 ## 项目一句话介绍
 
@@ -52,24 +52,24 @@
 - [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Let your AI agent organize a job search on BOSS Zhipin. 39 top-level CLI commands + 16 recruiter subcommands + 92 MCP tools covering search, detail, local shortlist, interview prep, AI resume coaching, and explicitly confirmed recruiter workflows.
 ```
 
-## 投稿前 Checklist（2026-08-27 快照；2026-12-19 复核，提交前按当前 README / PyPI / `boss schema` 再核）
+## 投稿前 Checklist（2026-08-27 快照；2026-12-21 复核，提交前按当前 README / PyPI / `boss schema` 再核）
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
 - [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [x] 发布到 PyPI（`pip install boss-agent-cli`；当前 4.0.0，4.1.0 发布后复核）
-- [x] GitHub Release 规范（当前 4.0.0，4.1.0 发布后复核）
+- [x] 发布到 PyPI（`pip install boss-agent-cli`；当前 4.2.2，提交前以 PyPI / README release badge 为准）
+- [x] GitHub Release 规范（当前 4.2.2，提交前以 PyPI / README release badge 为准）
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板
 - [x] Dependabot 启用
-- [x] **codecov badge 已挂，覆盖率约 86%**
+- [x] **覆盖率工具就位**（`.codecov.yml` + `pytest-cov`，本地 `pytest --cov` 可生成；CI 与 README 首页当前不展示覆盖率 badge，提交前勿声称已挂）
 - [x] **Python 类型 SDK（PEP 561）**：`from boss_agent_cli import AuthManager, BossClient, ...`
 - [x] **mypy / typecheck 阻塞 CI，核心业务模块严格化持续推进**
 - [x] **Cursor / Windsurf / Codex / Claude Code 四个 Agent 宿主集成文档**
 - [x] 英文贡献者指南（CONTRIBUTING.en.md）
 - [x] GitHub 项目基础资料完整（README、License、Security、贡献指南、release）
-- [x] 视频 / 终端录屏 demo（`demo.gif` + `demo.tape` + `demo_showcase.py`）
+- [x] 视频 / 终端录屏 demo（`demo/demo-zh.gif` + `demo/demo-en.gif` + 对应 `.tape` + `demo/demo_showcase.py`）
 
 ## 推广平台
 
@@ -97,7 +97,7 @@
 | 列表 | 日期 | PR/Issue | 状态 | 接续动作 |
 |------|------|---------|------|---------|
 | [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) | 2026-04-17 | PR #4992 | ✅ 已合并（2026-04-26） | 已完成 Glama / introspection 前置并成功并入列表，无需继续跟进此阻塞项 |
-| [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | — | — | ⚠️ 渠道限制 | **必须通过 Web UI issue 表单**（`/issues/new?template=recommend-resource.yml`），**禁止 gh CLI**（违规会被封禁，见 docs/CONTRIBUTING.md 明文警告） |
+| [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | — | — | ⚠️ 渠道限制 | **必须通过 Web UI issue 表单**（`/issues/new?template=recommend-resource.yml`），**禁止 gh CLI**（违规会被封禁，见 ROADMAP.md 与本文件「实际投稿记录 & 渠道约束」表） |
 | [awesome-agents (kyrolabs)](https://github.com/kyrolabs/awesome-agents) | 2026-04-27 | [PR #423](https://github.com/kyrolabs/awesome-agents/pull/423) | ⚠️ 已关闭（2026-04-28） | 由 `botbocks` 直接关闭，**无 review / 无 comment / 无 merge**；同仓库 `Software Development` 分区近期也有多条投稿被静默关闭，暂不建议立刻重投 |
 | [awesome-ai-tools (mahseema)](https://github.com/mahseema/awesome-ai-tools) | 2026-04-27 | [PR #1206](https://github.com/mahseema/awesome-ai-tools/pull/1206) | ⚫ 已由本项目作者自行关闭（2026-07-21，无评论） | 作者主动清理未获反馈的投稿；不重投 |
 | [awesome-cli-apps-in-a-csv](https://github.com/toolleeo/awesome-cli-apps-in-a-csv) | 2026-05-28 | [PR #276](https://github.com/toolleeo/awesome-cli-apps-in-a-csv/pull/276) | ⚫ 已由本项目作者自行关闭（2026-07-21，无评论） | 按仓库要求改了 `data/apps.csv`，长期无反馈；不重投 |
