@@ -38,13 +38,7 @@
 - [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) ![](https://img.shields.io/github/stars/can4hou6joeng4/boss-agent-cli) - Job-search and recruiter CLI purpose-built for AI agents. BOSS Zhipin integration with 39 top-level commands, 16 recruiter workflow subcommands, 92 MCP tools, JSON envelope output, and local-first encrypted storage.
 ```
 
-### 4. [awesome-python-cli](https://github.com/shinokada/awesome-python-cli)
-
-```markdown
-- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Agent-friendly BOSS Zhipin CLI with structured JSON output, MCP integration, and a type-safe Python SDK (PEP 561 `py.typed`).
-```
-
-### 5. [awesome-ai-tools](https://github.com/mahseema/awesome-ai-tools)
+### 4. [awesome-ai-tools](https://github.com/mahseema/awesome-ai-tools)
 
 分类：Agents & Automation
 
