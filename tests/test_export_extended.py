@@ -222,6 +222,7 @@ def test_export_json_to_file(mock_auth_cls, mock_client_cls, tmp_path: Path):
 	assert data[0]["title"] == "Go 1"
 	assert data[1]["security_id"] == "[REDACTED]"
 	assert data[1]["boss_name"] == "[REDACTED]"
+	assert data[1]["boss_title"] == "[REDACTED]"
 
 
 @patch("boss_agent_cli.commands.export.get_platform_instance")
@@ -241,6 +242,7 @@ def test_export_json_include_private_keeps_routing_fields(mock_auth_cls, mock_cl
 	data = json.loads(out_path.read_text(encoding="utf-8"))
 	assert data[0]["security_id"] == "s1"
 	assert data[0]["boss_name"] == "李"
+	assert data[0]["boss_title"] == "HR"
 
 
 @patch("boss_agent_cli.commands.export.get_platform_instance")
