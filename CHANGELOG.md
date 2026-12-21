@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [4.2.6] - 2026-12-21
+
+[4.2.6 发行说明 / Release notes](docs/releases/4.2.6.md)
+
+### Fixed
+
+- 向导的写动作现在认响应级「写请求确定未发出」证据（浏览器通道派发前中断时平台层挂的严格 `request_sent=false`）：此前一次从未发出的写会被「写 + 结果未知」规则升级成 `ACTION_UNCONFIRMED` / `replay_safe=false`，`--resume` 拒绝重放一次从未发生的写。现在与 precheck 同口径撤销预落的写标记、按可重试语义解包，对齐 CLI 侧 greet / apply / 5xx 写重放的判定。证据只认严格布尔 `false`，类型漂移（`0` / `"false"` / 缺失）仍 fail-closed 按写语义处理。
+- `--data-dir` 含内嵌 NUL 字节（`\x00`）时 `Path.mkdir` 抛 `ValueError`，此前穿出所有启动期兜底：stdout 空、stderr 裸 traceback，连修复入口 `config reset` 也走同一路径而失效。现在归一成 `INVALID_PARAM` 参数错误信封，与仓库既有空字节口径（输出路径 / 私有文件）一致。
+
 ## [4.2.5] - 2026-12-21
 
 [4.2.5 发行说明 / Release notes](docs/releases/4.2.5.md)
