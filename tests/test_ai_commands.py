@@ -731,6 +731,9 @@ def test_config_rejects_unknown_provider_without_endpoint(tmp_path, monkeypatch)
 
 	以前直接返回 ok=true，之后每条 AI 命令都报「AI 服务未配置」，而 key 其实
 	已经存下了——用户会去重填 key，而不是改 provider 名。
+
+	回显整体遮蔽为 ``***``：无法可靠区分笔误 provider 名与误填的裸密钥，宁可
+	少回显也不把疑似凭据写进终端 / 日志 / 截图（Issue #3391 同族）。
 	"""
 	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
 	from boss_agent_cli.ai.config import AIConfigStore
@@ -742,8 +745,8 @@ def test_config_rejects_unknown_provider_without_endpoint(tmp_path, monkeypatch)
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
-	assert "openai-cn" in parsed["error"]["message"]
-	assert "openai" in parsed["error"]["message"]
+	assert "openai-cn" not in parsed["error"]["message"]
+	assert "'***'" in parsed["error"]["message"]
 	store = AIConfigStore(tmp_path)
 	assert store.load_config()["ai_provider"] is None
 	assert store.get_api_key() is None

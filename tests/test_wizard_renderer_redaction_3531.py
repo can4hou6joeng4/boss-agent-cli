@@ -223,3 +223,70 @@ def test_crawl_summary_error_is_redacted(rendered: io.StringIO) -> None:
 	rendered_text = rendered.getvalue()
 	assert "CRAWL_ERROR_SECRET" not in rendered_text
 	assert "[REDACTED]" in rendered_text
+
+
+def test_render_job_card_redacts_field_credentials(rendered: io.StringIO) -> None:
+	"""职位详情卡的每个字段都可能是平台外部数据，含凭据形态必须先脱敏（#3531 同族）。
+
+	title / company / address / description 里嵌入的 token= / password= / wt2=
+	不能原样打到终端、截图和日志里；与 result / summary / path 同口径。
+	"""
+	renderer.render_job_card_zh(
+		{
+			"title": "后端工程师 token=TITLE_SECRET",
+			"salary": "30-50K",
+			"company": "某公司 password=COMPANY_SECRET",
+			"city": "上海",
+			"experience": "3-5年",
+			"education": "本科",
+			"boss_name": "HR",
+			"address": "上海市浦东新区 token=ADDR_SECRET",
+			"description": "联系 HR wechat hrwx123，密码 password=DESC_SECRET，cookie wt2=WT2_SECRET",
+			"skills": ["Python", "Java"],
+		}
+	)
+
+	rendered_text = rendered.getvalue()
+	for secret in ("TITLE_SECRET", "COMPANY_SECRET", "ADDR_SECRET", "DESC_SECRET", "WT2_SECRET"):
+		assert secret not in rendered_text
+	assert "[REDACTED]" in rendered_text
+	# 非凭据字段照常显示。
+	assert "30-50K" in rendered_text
+	assert "上海" in rendered_text
+
+
+def test_render_crawl_job_brief_redacts_description(rendered: io.StringIO) -> None:
+	"""采集职位简介的 description 同样按外部数据脱敏（#3531 同族）。"""
+	renderer.render_crawl_job_brief(
+		{
+			"title": "采集职位",
+			"salary": "20-40K",
+			"company": "公司",
+			"city": "北京",
+			"experience": "1-3年",
+			"education": "大专",
+			"description": "详情 token=CRAWL_DESC_SECRET",
+		},
+		with_description=True,
+	)
+
+	rendered_text = rendered.getvalue()
+	assert "CRAWL_DESC_SECRET" not in rendered_text
+	assert "[REDACTED]" in rendered_text
+
+
+def test_render_run_fallback_redacts_param_inputs(rendered: io.StringIO) -> None:
+	"""兜底表格的「参数」行回显 inputs，用户把凭据写进搜索词也不能原样透出（#3531 同族）。"""
+	renderer.render_run(
+		{
+			"status": "completed",
+			"role": "candidate",
+			"goal": "custom_action",
+			"params": {"inputs": {"query": "python token=QUERY_SECRET", "city": "上海"}},
+			"last_result": {"data": {}},
+		}
+	)
+
+	rendered_text = rendered.getvalue()
+	assert "QUERY_SECRET" not in rendered_text
+	assert "[REDACTED]" in rendered_text

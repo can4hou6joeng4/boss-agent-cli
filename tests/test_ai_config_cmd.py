@@ -99,7 +99,11 @@ def test_brand_adjacent_providers_resolve_to_different_endpoints(tmp_path):
 
 
 def test_typo_provider_is_rejected_before_writing(tmp_path):
-	"""拼错的 provider 在写入前就拒绝：既不静默落到别家端点，也不留下用不了的配置。"""
+	"""拼错的 provider 在写入前就拒绝：既不静默落到别家端点，也不留下用不了的配置。
+
+	回显整体遮蔽为 ``***``：无法可靠区分拼错的 provider 名与误填的裸密钥，
+	宁可少回显也不把疑似凭据写进终端 / 日志 / 截图（Issue #3391 同族）。
+	"""
 	result = CliRunner().invoke(
 		cli, ["--json", "--data-dir", str(tmp_path), "ai", "config", "--provider", "openrouterr", "--model", "m"]
 	)
@@ -107,7 +111,8 @@ def test_typo_provider_is_rejected_before_writing(tmp_path):
 	assert result.exit_code == 1
 	payload = json.loads(result.stdout)
 	assert payload["error"]["code"] == "INVALID_PARAM"
-	assert "openrouterr" in payload["error"]["message"]
+	assert "openrouterr" not in payload["error"]["message"]
+	assert "'***'" in payload["error"]["message"]
 	assert AIConfigStore(tmp_path).load_config()["ai_provider"] is None
 
 

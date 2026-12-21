@@ -58,7 +58,9 @@ def test_unknown_provider_masks_secret_like_value(tmp_path):
 	assert result.exit_code == 1
 	payload = json.loads(result.stdout)
 	assert TOKEN not in result.stdout
-	assert "sk-***" in payload["error"]["message"]
+	# 未知 provider 一律整体遮蔽为 ***：无法可靠区分拼错的 provider 名与误填的
+	# 裸密钥（未必带 sk- / ak- / rk- 前缀），整体遮蔽最安全（Issue #3391 同族）。
+	assert "'***'" in payload["error"]["message"]
 
 
 def test_config_view_reports_text_type_drift(tmp_path):
@@ -106,3 +108,43 @@ def test_healthy_config_view_stays_ok(tmp_path):
 
 	assert result.exit_code == 0, result.output
 	assert json.loads(result.stdout)["ok"] is True
+
+
+def test_unknown_provider_masks_bare_secret_without_prefix(tmp_path):
+	"""无前缀裸密钥（OpenRouter 旧格式 / JWT / Azure key）误填进 --provider 也整体遮蔽。
+
+	mask_secret_like 只遮 sk- / ak- / rk- 前缀；裸密钥不含前缀，整体遮蔽为 ***，
+	避免原文进终端 / 日志 / 截图（Issue #3391 同族）。
+	"""
+	bare = "aaaabbbbccccdddd"
+	result = _invoke(tmp_path, "config", "--provider", bare)
+
+	assert result.exit_code == 1
+	payload = json.loads(result.stdout)
+	assert bare not in result.stdout
+	assert "'***'" in payload["error"]["message"]
+
+
+def test_base_url_without_scheme_masks_pasted_secret(tmp_path):
+	"""无 scheme 的非法 base_url 可能是误粘的裸密钥：整体遮蔽，不回显原值。
+
+	合法 base_url 必有 http(s):// 前缀；走到非法分支的值无法可靠区分拼错与裸密钥，
+	整体遮蔽最安全（Issue #2360 同族）。
+	"""
+	secret = "sk-FAKEquerysecret9999"
+	result = _invoke(tmp_path, "config", "--base-url", f"bad {secret}")
+
+	assert result.exit_code == 1
+	payload = json.loads(result.stdout)
+	assert secret not in result.stdout
+	assert payload["error"]["code"] == "INVALID_PARAM"
+
+
+def test_base_url_with_scheme_still_shows_path_for_debugging(tmp_path):
+	"""带 scheme 的合法形态照常解析；坏端口等非法值仍回显可读前缀（不带凭据）。"""
+	result = _invoke(tmp_path, "config", "--base-url", "http://host:abc/v1")
+
+	assert result.exit_code == 1
+	payload = json.loads(result.stdout)
+	# 带 scheme 的非法值回显主机部分帮助调试，但不含 query / userinfo 凭据。
+	assert "host" in payload["error"]["message"]

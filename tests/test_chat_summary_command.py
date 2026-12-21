@@ -93,3 +93,35 @@ def test_chat_summary_is_exposed_in_schema():
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert "chat-summary" in parsed["data"]["commands"]
+
+
+@patch("boss_agent_cli.commands.chat_summary.get_platform_instance")
+@patch("boss_agent_cli.commands.chat_summary.AuthManager")
+def test_chat_summary_next_actions_quote_shell_metachar_uid(mock_auth_cls, mock_client_cls):
+	"""平台返回的字符串 uid 含 shell 元字符时，next_actions 必须加引号（Issue #1783）。
+
+	照抄 next_actions 重放时，未转义的 ``$(...)`` / 反引号 / ``;`` 会在 shell 里
+	执行注入命令；与 chatmsg.py 同口径走 positional_hint。
+	"""
+	malicious_uid = "a$(touch /tmp/should-not-exist)"
+	mock_client = _ctx_mock(mock_client_cls)
+	mock_client.friend_list.return_value = _friend_list_response([_friend()])
+	mock_client.chat_history.return_value = {
+		"zpData": {"messages": [{"from": {"uid": 1}, "type": 1, "text": "hi", "time": 1}], "hasMore": True}
+	}
+	# resolve_friend_or_emit 返回的 friend_item 的 uid 是恶意字符串。
+	with patch(
+		"boss_agent_cli.commands.chat_summary.resolve_friend_or_emit",
+		return_value={"uid": malicious_uid, "securityId": "sec_001"},
+	):
+		runner = CliRunner()
+		result = runner.invoke(cli, ["--json", "chat-summary", "sec_001"])
+	assert result.exit_code == 0, result.output
+	parsed = json.loads(result.output)
+	actions = parsed["hints"]["next_actions"]
+	joined = " ".join(actions)
+	# 元字符必须被单引号包裹，不能以可执行形态出现。
+	assert f"chatmsg '{malicious_uid}'" in joined
+	assert "chat-summary" in joined
+	# 不能出现未加引号的裸 $() 形态。
+	assert "chatmsg a$(" not in joined

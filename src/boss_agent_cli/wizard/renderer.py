@@ -208,6 +208,20 @@ def _terminal_text(value: Any) -> str:
 	return display.escape_markup(display.redact_sensitive_text(_safe_text(value)))
 
 
+def _terminal_field(value: Any, default: str = "") -> str:
+	"""字段级外部文本：先脱敏再 markup 转义，空值回落默认。
+
+	职位卡 / 采集简介的每个字段都可能是平台返回的外部数据，里面可能嵌入
+	``token=`` / ``password=`` / ``wt2=`` 等凭据形态；TTY 输出会进日志与截图
+	（Issue #2765），必须先脱敏再转义，与 ``result`` / ``summary`` / ``path``
+	以及 ``render_error`` 同口径（Issue #3531）。
+	"""
+	text = _safe_text(value)
+	if not text:
+		return display.escape_markup(default)
+	return _terminal_text(text)
+
+
 def _terminal_literal_text(value: Any) -> str:
 	"""同上，但供 ``Text`` / 表格使用：脱敏后只清洗控制字符，不解析 markup。"""
 	return display.literal_text(display.redact_sensitive_text(_safe_text(value)))
@@ -554,24 +568,23 @@ def _count_list_items(last_result: Any) -> int | None:
 
 def render_job_card_zh(job: Mapping[str, Any]) -> None:
 	"""Human-facing Chinese job detail panel for TTY wizard."""
-	esc = display.escape_markup
-	title = esc(_first_safe_text(job, ("title",), "未命名职位"))
-	salary = esc(_first_safe_text(job, ("salary",), "-"))
-	company = esc(_company_text(job) or "-")
-	city = esc(_first_safe_text(job, ("city",), "-"))
-	experience = esc(_first_safe_text(job, ("experience",), "-"))
-	education = esc(_first_safe_text(job, ("education",), "-"))
-	boss = esc(_first_safe_text(job, ("boss_name",), "-"))
+	esc = _terminal_field
+	title = esc(_first_safe_text(job, ("title",)), "未命名职位")
+	salary = esc(_first_safe_text(job, ("salary",)), "-")
+	company = esc(_company_text(job), "-")
+	city = esc(_first_safe_text(job, ("city",)), "-")
+	experience = esc(_first_safe_text(job, ("experience",)), "-")
+	education = esc(_first_safe_text(job, ("education",)), "-")
+	boss = esc(_first_safe_text(job, ("boss_name",)), "-")
 	boss_title = esc(_first_safe_text(job, ("boss_title",)))
 	# 与 display.render_job_detail 同口径：字符串按单条、其余非列表按空（Issue #2252）；
 	# 列表元素同样过安全标量，容器 / 超大整数不显示 repr 或中断面板（Issue #2812）。
 	skills = display.label_items(job.get("skills")) or display.label_items(job.get("labels"))
-	skill_texts = [text for item in skills[:12] if (text := _safe_text(item))]
-	skill_str = "、".join(esc(item) for item in skill_texts) if skill_texts else "-"
-	desc = _safe_text(job.get("description"))
+	skill_texts = [text for item in skills[:12] if (text := _terminal_field(item))]
+	skill_str = "、".join(skill_texts) if skill_texts else "-"
+	desc = _terminal_field(job.get("description"))
 	if len(desc) > 420:
 		desc = desc[:420] + "…"
-	desc = esc(desc)
 
 	lines = [
 		f"[bold cyan]{title}[/bold cyan]  [yellow]{salary}[/yellow]",
@@ -580,9 +593,9 @@ def render_job_card_zh(job: Mapping[str, Any]) -> None:
 		f"技能 {skill_str}",
 		f"招聘者 {boss}" + (f"（{boss_title}）" if boss_title else ""),
 	]
-	address_text = _safe_text(job.get("address"))
+	address_text = _terminal_field(job.get("address"))
 	if address_text:
-		lines.append(f"地址 {esc(address_text)}")
+		lines.append(f"地址 {address_text}")
 	if desc:
 		lines.append("")
 		lines.append(f"[bold]职位描述[/bold]\n{desc}")
@@ -591,13 +604,13 @@ def render_job_card_zh(job: Mapping[str, Any]) -> None:
 
 def render_crawl_job_brief(job: Mapping[str, Any], *, with_description: bool = False) -> None:
 	"""On-demand local crawl row: compact by default, optional short description."""
-	esc = display.escape_markup
-	title = esc(_first_safe_text(job, ("title",), "未命名职位"))
-	salary = esc(_first_safe_text(job, ("salary",), "-"))
-	company = esc(_company_text(job) or "-")
-	city = esc(_first_safe_text(job, ("city",), "-"))
-	experience = esc(_first_safe_text(job, ("experience",), "-"))
-	education = esc(_first_safe_text(job, ("education",), "-"))
+	esc = _terminal_field
+	title = esc(_first_safe_text(job, ("title",)), "未命名职位")
+	salary = esc(_first_safe_text(job, ("salary",)), "-")
+	company = esc(_company_text(job), "-")
+	city = esc(_first_safe_text(job, ("city",)), "-")
+	experience = esc(_first_safe_text(job, ("experience",)), "-")
+	education = esc(_first_safe_text(job, ("education",)), "-")
 	boss = esc(_first_safe_text(job, ("boss_name",)))
 	lines = [
 		f"[bold cyan]{title}[/bold cyan]  [yellow]{salary}[/yellow]",
@@ -608,15 +621,15 @@ def render_crawl_job_brief(job: Mapping[str, Any], *, with_description: bool = F
 		boss_title = esc(_first_safe_text(job, ("boss_title",)))
 		lines.append(f"招聘者 {boss}" + (f"（{boss_title}）" if boss_title else ""))
 	labels = display.label_items(job.get("labels"))
-	label_texts = [text for item in labels[:8] if (text := _safe_text(item))]
+	label_texts = [text for item in labels[:8] if (text := _terminal_field(item))]
 	if label_texts:
-		lines.append("标签 " + "、".join(esc(item) for item in label_texts))
-	page_text = _safe_text(job.get("crawl_page"))
+		lines.append("标签 " + "、".join(label_texts))
+	page_text = _terminal_field(job.get("crawl_page"))
 	if page_text:
 		# 断点里的计数可能漂移成任意字符串：按外部值转义（Issue #2252）。
-		lines.append(f"采集页 第 {esc(page_text)} 页")
+		lines.append(f"采集页 第 {page_text} 页")
 	if with_description:
-		desc = esc(_safe_text(job.get("description"))).strip()
+		desc = _terminal_field(job.get("description")).strip()
 		if desc:
 			lines.append("")
 			lines.append(f"[bold]本地描述[/bold]\n{desc}")
@@ -778,10 +791,10 @@ def render_run(
 		for key in ("query", "city", "run_id", "resume", "prompt", "name"):
 			value_text = _safe_text(inputs.get(key))
 			if value_text:
-				pairs.append(f"{key}={value_text}")
+				pairs.append(f"{key}={_terminal_field(value_text)}")
 		hint = " · ".join(pairs)
 		if hint:
-			table.add_row("参数", f"[bold]{display.escape_markup(hint)}[/bold]")
+			table.add_row("参数", f"[bold]{hint}[/bold]")
 	last = _as_mapping(run.get("last_result")) or {}
 	data = _as_mapping(last.get("data")) or {}
 	result_text = _safe_text(data.get("result"))

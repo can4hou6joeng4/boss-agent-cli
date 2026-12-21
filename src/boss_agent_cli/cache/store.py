@@ -12,6 +12,7 @@ from types import TracebackType
 from typing import Any, Literal, NoReturn, TypeVar, cast, overload
 
 from boss_agent_cli.services.job_identity import deduplicate_job_result
+from boss_agent_cli.output import json_safe_value
 from boss_agent_cli.services.text_files import is_utf8_encodable, sanitize_surrogates
 
 _SEARCH_TTL = 86400  # 24 hours
@@ -2178,7 +2179,9 @@ class CacheStore:
 		if security_id or job_id:
 			composite = f"{security_id}:{job_id}"
 			return f"{account}:{composite}" if account else composite
-		raw = json.dumps(item, sort_keys=True, ensure_ascii=True)
+		# 平台字段可能漂移成超过 4300 位的整数（如 jobType）：json.dumps 会抛
+		# ValueError，先把这类整数归一成 null（与输出层同口径），避免落库崩溃。
+		raw = json.dumps(json_safe_value(item), sort_keys=True, ensure_ascii=True)
 		digest = hashlib.sha256(raw.encode()).hexdigest()
 		return f"{account}:{digest}" if account else digest
 
@@ -2195,7 +2198,10 @@ class CacheStore:
 		with self._conn:
 			for item in items:
 				job_key = self._make_watch_job_key(item, account=account)
-				payload = json.dumps(item, ensure_ascii=True, sort_keys=True)
+				# payload 列只写不读（审计留痕）：先过 json_safe_value 把超过 4300 位
+				# 的整数归一成 null，避免平台字段漂移成超大整数时 json.dumps 抛
+				# ValueError 整批丢弃（与输出层同口径）。
+				payload = json.dumps(json_safe_value(item), ensure_ascii=True, sort_keys=True)
 				# 先 SELECT 再 INSERT 时，两个进程对同一个 watch 同时写入会都看到
 				# 「不存在」，第二个 INSERT 撞主键抛 IntegrityError，被上层误判成
 				# 缓存库损坏（Issue #1509）。INSERT OR IGNORE + UPDATE 的每条语句
