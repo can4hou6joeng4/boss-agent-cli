@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [4.2.3] - 2026-12-21
+
+[4.2.3 发行说明 / Release notes](docs/releases/4.2.3.md)
+
+### Documentation
+
+- 修正 awesome 列表投稿指南（`docs/marketing/awesome-submissions.md`）中的陈旧事实：当前版本更新为 4.2.3 并改为「以 PyPI / README release badge 为准」的口径；覆盖率一项据实改写（CI 当前不上传覆盖率、README 首页不展示覆盖率 badge）；demo 资产名修正为实际的 `demo/demo-zh.gif`、`demo/demo-en.gif`；awesome-claude-code 渠道约束的引用改指真实出处（`ROADMAP.md` 与本文件投稿记录表）。仅文档修正，CLI / MCP 行为与信封不变。
+
 ## [4.2.2] - 2026-12-21
 
 [4.2.2 发行说明 / Release notes](docs/releases/4.2.2.md)
