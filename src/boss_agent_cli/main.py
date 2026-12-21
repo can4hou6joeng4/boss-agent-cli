@@ -101,6 +101,14 @@ def _resolve_data_dir(data_dir: str) -> Path:
 			f"必须是目录路径，{str(resolved)!r} 的上级路径不是目录",
 			param_hint="--data-dir",
 		) from exc
+	except ValueError as exc:
+		# 含内嵌 NUL 的路径让 Path.mkdir 抛 ValueError；不接住会穿出所有兜底，
+		# stdout 空、stderr 裸 traceback，连修复入口 config reset 都走同一路径而失效。
+		# 与仓库既有 NUL 口径（_output_paths / json_files.path_mode / private_files）对齐。
+		raise click.BadParameter(
+			"路径不能含 NUL 字节（\\x00）；请改用不含空字节的目录路径",
+			param_hint="--data-dir",
+		) from exc
 	# 目录下是聊天记录、候选池、简历与登录态：默认 umask 会建出 0755，同机其他
 	# 用户可读。历史安装的宽松权限在启动时尽力收紧；共享目录（如 /tmp）不动。
 	tighten_private_directory(resolved)
