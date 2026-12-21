@@ -498,6 +498,22 @@ def test_data_dir_with_surrounding_whitespace_is_rejected(tmp_path):
 	assert not target.exists()
 
 
+def test_data_dir_with_embedded_nul_is_param_error(tmp_path):
+	"""含内嵌 NUL 的路径让 ``Path.mkdir`` 抛 ``ValueError``。
+
+	不接住会穿出所有启动期兜底：stdout 空、stderr 裸 traceback，连修复入口
+	``config reset`` 都走同一条路径而一起失效。必须归一成 ``INVALID_PARAM``
+	信封，和仓库既有 NUL 口径（``_output_paths`` / ``path_mode`` / private_files）一致。
+	"""
+	# argv 携带一个内嵌 NUL 的目录名：CLI 层用 separated runner 直接透传字符串。
+	nul_value = f"{tmp_path / 'boss'}\x00data"
+
+	result = separated_cli_runner().invoke(cli, ["--data-dir", nul_value, "--json", "status"])
+
+	parsed = _assert_single_stdout_json_error(result, command="boss", code="INVALID_PARAM")
+	assert "NUL" in parsed["error"]["message"]
+
+
 def test_data_dir_pointing_at_a_file_is_param_error(tmp_path):
 	"""目录位置被文件占住时，错误要指向 --data-dir 而不是报成命令的本地 IO 失败。"""
 	target = tmp_path / "occupied"

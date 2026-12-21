@@ -40,6 +40,7 @@ from boss_agent_cli.services.candidate_actions import (
 	candidate_action_provably_unsent,
 	candidate_release_recovery_action,
 	exception_reports_request_unsent,
+	response_provably_unsent,
 	run_candidate_action,
 )
 from boss_agent_cli.services.chat_utils import (
@@ -1025,6 +1026,10 @@ def _unwrap(
 	# INTERNAL_ERROR 在平台响应路径上只由布尔 code 产生，文案即「无法判定操作
 	# 结果」，写步骤同样必须拦下（Issue #3225）。
 	replay_safe = not (code == "ACTION_UNCONFIRMED" or (code in {"UNKNOWN", "INTERNAL_ERROR"} and write))
+	# 响应级「写请求确定未发出」证据（浏览器通道派发前中断）优先于写语义的
+	# 结果未知判定：请求一个字节都没发出时可安全重放，与 CLI 侧 #3446 同口径。
+	if write and response_provably_unsent(response):
+		replay_safe = True
 	if isinstance(details, dict) and details.get("replay_safe") is False:
 		replay_safe = False
 	if not replay_safe and context is not None and code not in RISK_ERROR_CONTRACTS:
@@ -1113,14 +1118,19 @@ def _write_call(
 		# （限流 / 5xx 可重试），否则预检失败会被钉成「结果未知」且 --resume
 		# 拒绝重试一次从未发生的写（Issue #3449，与 CLI 侧 #3447 同口径）。
 		precheck = _is_precheck_response(response)
-		if precheck and control is not None:
+		# 浏览器通道在写出前中断时，平台层把严格的 request_sent=False 证据挂在
+		# 响应上（__cli_error_details__），证明写请求一个字节都没发出：与 precheck
+		# 同口径撤销预落的写标记，响应按可重试语义解包，否则 --resume 会拒绝重放
+		# 一次从未发生的写（与 CLI 侧 #3331 / #3105 / #3446 对齐）。
+		unsent = response_provably_unsent(response)
+		if (precheck or unsent) and control is not None:
 			control.clear_write()
 		return _unwrap(
 			platform,
 			response,
 			fallback,
 			context=context,
-			write=not precheck,
+			write=not (precheck or unsent),
 			check_command=check_command,
 		)
 	except BaseException as exc:
