@@ -28,7 +28,9 @@ def prepare_export_items(items: list[dict[str, Any]], *, include_private: bool) 
 
 def redact_export_item(item: dict[str, Any]) -> dict[str, Any]:
 	redacted = dict(item)
-	for key in ("job_id", "job_url", "security_id", "lid", "boss_name"):
+	# boss_title 与 boss_name 同为招聘者标识：平台 bossTitle 常带真实姓名 / 联系方式
+	# （如「招聘HR·张三 138xxxx」），只遮 boss_name 等于绕过一半，必须一并遮蔽。
+	for key in ("job_id", "job_url", "security_id", "lid", "boss_name", "boss_title"):
 		if key in redacted:
 			redacted[key] = "[REDACTED]"
 	return redacted

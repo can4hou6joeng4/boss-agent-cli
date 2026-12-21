@@ -14,6 +14,10 @@ from typing import Any, Literal, NoReturn, TypeVar, cast, overload
 from boss_agent_cli.services.job_identity import deduplicate_job_result
 from boss_agent_cli.output import json_safe_value
 from boss_agent_cli.services.text_files import is_utf8_encodable, sanitize_surrogates
+from boss_agent_cli.services.private_files import (
+	ensure_private_directory,
+	tighten_private_file,
+)
 
 _SEARCH_TTL = 86400  # 24 hours
 _MAX_SEARCH_CACHE = 100
@@ -710,7 +714,12 @@ class CacheStore:
 	def __init__(self, db_path: Path, *, search_ttl_seconds: int = _SEARCH_TTL) -> None:
 		self._db_path = db_path
 		self._search_ttl = search_ttl_seconds
-		db_path.parent.mkdir(parents=True, exist_ok=True)
+		# 缓存库装候选池姓名 / 公司、简历关联、搜索响应与 claim 记录，属敏感数据：
+		# cache/ 目录与库文件按 ai/、auth/、resumes/ 同口径收紧到 0700 / 0600。裸
+		# mkdir 在宽松 umask 下会落成 0755，库文件 0644，当 --data-dir 落在世界可
+		# 遍历目录时同机其他用户能 listdir 读到候选人 PII。只收紧本次新建的目录，
+		# 不动调用方已存在或有意锁定的目录。
+		ensure_private_directory(db_path.parent)
 		# 符号链接 / 特殊文件不能作为缓存库：连接会在链接目标处创建或改写数据库
 		# （Issue #1739，与 clean 的 #1712 同口径）。
 		problem = database_path_problem(db_path)
@@ -725,6 +734,9 @@ class CacheStore:
 			self._conn.execute("PRAGMA journal_mode=WAL")
 			self._transaction_depths: list[object] = []
 			self._init_tables()
+			# sqlite 建库与 WAL 用的是进程 umask，不走上面的目录权限：连接后把库
+			# 文件与 -wal / -shm 一并收紧到 0600（best-effort，符号链接 / 缺失跳过）。
+			self._tighten_database_files()
 		except sqlite3.OperationalError as exc:
 			# 库文件头正常时多为并发锁或磁盘压力：锁冲突等锁释放后重试即可，单独
 			# 报 CACHE_BUSY；其余仍按原错误上抛（重试可能有效）。
@@ -739,6 +751,18 @@ class CacheStore:
 			raise CacheDatabaseInvalid(db_path, str(exc)) from exc
 		except sqlite3.DatabaseError as exc:
 			raise CacheDatabaseInvalid(db_path, str(exc)) from exc
+
+	def _tighten_database_files(self) -> None:
+		"""把缓存库及其 WAL / 共享内存文件尽力收紧到 0600。
+
+		sqlite 建库与 ``-wal`` / ``-shm`` 用的是进程 umask，不继承上面 cache/ 目录
+		的 0700：目录收紧已挡住同机其他用户进入，这里再对库文件本身收一道，和
+		``auth/session.enc``、``ai/api_key.enc`` 同口径（best-effort，符号链接 /
+		缺失 / 特殊文件一律跳过）。WAL 文件可能尚未落盘，缺失时静默跳过。
+		"""
+		tighten_private_file(self._db_path)
+		for suffix in ("-wal", "-shm"):
+			tighten_private_file(self._db_path.with_name(self._db_path.name + suffix))
 
 	@contextmanager
 	def _text_columns_as_bytes(self) -> Iterator[None]:
