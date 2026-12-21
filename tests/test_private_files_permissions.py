@@ -163,4 +163,3 @@ def test_existing_loose_cache_db_is_tightened_dir_left_alone(tmp_path):
 	# 库文件被收紧；已存在目录保持原样。
 	assert _mode(db) == 0o600
 	assert _mode(cache) == 0o755
-
