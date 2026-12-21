@@ -214,40 +214,44 @@ def import_crawl_shortlist(
 	imported: list[dict[str, str]] = []
 	existing_count = 0
 	skipped_count = 0
-	for selected_item in selected:
-		item = selected_item["payload"]
-		# 标识字段与列表归一化同口径（``_detail_id`` / ``_stable_job_id``）：显式
-		# null 不能经 ``str(None)`` 变成真值 "None"（Issue #2408），``True`` / 容器
-		# / 浮点也不能变成 "True" / "{'a': 1}" 这类伪主键——它们会让不同职位互相
-		# 去重、把重复行静默计成已存在，且落库后无法用于后续请求（Issue #3185）。
-		security_id = _detail_id(item.get("security_id"))
-		job_id = _stable_job_id(item.get("job_id"))
-		# 纯空白主键与 shortlist add / 收藏批量导入同口径按缺失处理：它们无法
-		# 用于后续请求，写入后会占住唯一键，挡住同一职位的有效记录（Issue #2984）。
-		if (
-			not security_id.strip()
-			or not job_id.strip()
-			or not is_utf8_encodable(security_id)
-			or not is_utf8_encodable(job_id)
-		):
-			skipped_count += 1
-			continue
-		if job_id in known_job_ids:
-			existing_count += 1
-			continue
-		cache.add_shortlist({
-			"security_id": security_id,
-			"job_id": job_id,
-			"title": safe_text(item.get("title") or ""),
-			"company": safe_text(item.get("company") or ""),
-			"city": safe_text(item.get("city") or ""),
-			"salary": safe_text(item.get("salary") or ""),
-			"source": f"crawl:{run_id}",
-			"tags": list(tags),
-			"note": note,
-		})
-		imported.append({"selector": str(selected_item["selector"]), "title": safe_text(item.get("title") or "")})
-		known_job_ids.add(job_id)
+	# 批量导入必须在单个事务里提交：`add_shortlist` 每条独立 commit，中途失败
+	# 会留下「一半已入库」的部分提交，重试输出还会把上次部分成功误报成早已
+	# 存在。与 `add_shortlist_batch` 的 `with self._conn:` 原子契约同口径。
+	with cache.transaction():
+		for selected_item in selected:
+			item = selected_item["payload"]
+			# 标识字段与列表归一化同口径（``_detail_id`` / ``_stable_job_id``）：显式
+			# null 不能经 ``str(None)`` 变成真值 "None"（Issue #2408），``True`` / 容器
+			# / 浮点也不能变成 "True" / "{'a': 1}" 这类伪主键——它们会让不同职位互相
+			# 去重、把重复行静默计成已存在，且落库后无法用于后续请求（Issue #3185）。
+			security_id = _detail_id(item.get("security_id"))
+			job_id = _stable_job_id(item.get("job_id"))
+			# 纯空白主键与 shortlist add / 收藏批量导入同口径按缺失处理：它们无法
+			# 用于后续请求，写入后会占住唯一键，挡住同一职位的有效记录（Issue #2984）。
+			if (
+				not security_id.strip()
+				or not job_id.strip()
+				or not is_utf8_encodable(security_id)
+				or not is_utf8_encodable(job_id)
+			):
+				skipped_count += 1
+				continue
+			if job_id in known_job_ids:
+				existing_count += 1
+				continue
+			cache.add_shortlist({
+				"security_id": security_id,
+				"job_id": job_id,
+				"title": safe_text(item.get("title") or ""),
+				"company": safe_text(item.get("company") or ""),
+				"city": safe_text(item.get("city") or ""),
+				"salary": safe_text(item.get("salary") or ""),
+				"source": f"crawl:{run_id}",
+				"tags": list(tags),
+				"note": note,
+			})
+			imported.append({"selector": str(selected_item["selector"]), "title": safe_text(item.get("title") or "")})
+			known_job_ids.add(job_id)
 	return {
 		"run_id": run_id,
 		"selected_count": len(selected),

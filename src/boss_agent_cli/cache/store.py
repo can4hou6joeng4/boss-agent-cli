@@ -679,6 +679,9 @@ class _GuardedConnection(sqlite3.Connection):
 
 	def commit(self) -> None:
 		try:
+			if getattr(self, "_transaction_depths", None):
+				# 处于批量事务上下文：提交由最外层统一执行（见 transaction()）。
+				return
 			super().commit()
 		except sqlite3.DatabaseError as exc:
 			self._raise_translated(exc)
@@ -719,6 +722,7 @@ class CacheStore:
 				factory=_GuardedConnection,
 			)
 			self._conn.execute("PRAGMA journal_mode=WAL")
+			self._transaction_depths: list[object] = []
 			self._init_tables()
 		except sqlite3.OperationalError as exc:
 			# 库文件头正常时多为并发锁或磁盘压力：锁冲突等锁释放后重试即可，单独
@@ -2374,6 +2378,35 @@ class CacheStore:
 			(security_id, job_id, row[0]),
 		)
 
+	@contextmanager
+	def transaction(self) -> Iterator[None]:
+		"""把批量写入合并进单个事务；正常退出提交一次，异常时整体回滚。
+
+		``add_shortlist`` 每条独立 ``commit()``：批量导入中途失败会留下「一半
+		已入库」的部分提交，重试输出还会把上次部分成功误报成早已存在。批量
+		调用方用本上下文把整批写入收进一个事务（与 ``add_shortlist_batch`` 的
+		原子契约同口径）。嵌套调用时只有最外层生效；``add_shortlist`` 在事务
+		内的 ``commit()`` 降级为 no-op，由本上下文统一提交。
+		"""
+		if self._transaction_depths:
+			yield
+			return
+		# 显式开启事务（IMMEDIATE 取写锁）：sqlite3 默认 isolation_level 下的
+		# 隐式事务在嵌套 commit / 读回退时不够可预测，显式 BEGIN 让整批写入
+		# 的原子性不依赖解释器细节。
+		self._conn.execute("BEGIN IMMEDIATE")
+		self._transaction_depths.append(object())
+		try:
+			yield
+		except BaseException:
+			self._transaction_depths.pop()
+			if not self._transaction_depths:
+				self._conn.rollback()
+			raise
+		self._transaction_depths.pop()
+		if not self._transaction_depths:
+			self._conn.commit()
+
 	def add_shortlist(self, item: dict[str, Any]) -> dict[str, Any]:
 		"""加入候选池；同一主键重复加入只刷新本次给出的字段。
 
@@ -2430,7 +2463,8 @@ class CacheStore:
 				1 if source_unspecified else 0,
 			),
 		)
-		self._conn.commit()
+		if not getattr(self, "_transaction_depths", None):
+			self._conn.commit()
 		stored = self.get_shortlist_item(security_id, job_id)
 		return stored if stored is not None else {}
 
