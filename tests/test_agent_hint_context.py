@@ -117,8 +117,9 @@ def test_agent_crawl_examples_keep_directory_without_recruiter_role(agent_dir):
 	parsed = json.loads(result.stdout)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	actions = parsed["hints"]["next_actions"]
-	assert [_crawl_argv(action, agent_dir)[2] for action in actions] == ["agent", "agent"]
-	assert [shlex.split(action)[5] for action in actions] == ["--run-id", "--query"]
+	assert [shlex.split(action)[3:] for action in actions] == [
+		["agent", "crawl", "--help"],
+	]
 
 
 def test_agent_crawl_city_recovery_keeps_directory(agent_dir):

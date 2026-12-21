@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "boss-agent-cli"
-version = "4.1.0"
+version = "4.2.0"
 description = "BOSS 直聘求职与招聘的 schema-driven CLI + MCP harness"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -56,6 +56,8 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/can4hou6joeng4/boss-agent-cli"
 Repository = "https://github.com/can4hou6joeng4/boss-agent-cli"
+Changelog = "https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/CHANGELOG.md"
+Releases = "https://github.com/can4hou6joeng4/boss-agent-cli/releases"
 Issues = "https://github.com/can4hou6joeng4/boss-agent-cli/issues"
 
 [project.optional-dependencies]

@@ -75,7 +75,7 @@ def test_login_recovery_chain_stays_in_original_directory_after_chdir(tmp_path, 
 	logged_in = _follow(runner, login_action)
 	assert [shlex.split(action) for action in logged_in["hints"]["next_actions"]] == [
 		["boss", "--data-dir", str(data_dir.resolve()), *command]
-		for command in (["status"], ["search", "<query>"], ["recommend"])
+		for command in (["status"], ["search", "--help"], ["recommend"])
 	]
 	status = _follow(runner, logged_in["hints"]["next_actions"][0])
 	assert status["data"]["logged_in"] is True
@@ -83,7 +83,7 @@ def test_login_recovery_chain_stays_in_original_directory_after_chdir(tmp_path, 
 	assert live["data"]["live"] is True
 	assert [shlex.split(action) for action in live["hints"]["next_actions"]] == [
 		["boss", "--data-dir", str(data_dir.resolve()), *command]
-		for command in (["recommend"], ["search", "<关键词>"])
+		for command in (["recommend"], ["search", "--help"])
 	]
 	retried = runner.invoke(cli, ["--data-dir", str(data_dir), "--json", "me", "--section", "user"])
 	assert retried.exit_code == 0, retried.output

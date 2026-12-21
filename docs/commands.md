@@ -44,6 +44,8 @@ boss <命令> --help                      # 查看单个命令选项
 
 TTY 下只把 `operator_actions` 渲染到 stderr；`next_actions` 是纯 Agent 通道，不渲染。Agent 拿到 `operator_actions` 时应转述给操作者，而不是自己编措辞。
 
+`next_actions` 只放可直接执行的命令；需要调用方补全占位符的模板不会原样进入该字段，信封出口会把它收窄为同一命令路径的 `--help`。`operator_actions` 与 `error.recovery_action` 仍可包含需要人工判断的模板或说明。
+
 **信封与退出码**：每条命令在 stdout 只输出一个七键 JSON 信封；默认 `exit 0` ⇔ `ok=true`、`exit 1` ⇔ `ok=false`。可选全局 `--exit-codes sysexits` 按错误类别返回语义化退出码（77 认证；75 限流/预算/超时/workflow 占用；78 参数/配置；69 风控/平台不支持；70 内部错误；其余 1），供脚本按失败类型分支；信封内容不变。全局选项（`--json`、`--data-dir`、`--platform`、`--cdp-url` 等）必须写在子命令之前，例如 `boss --json search 关键词`；写在子命令后面会返回 `INVALID_PARAM`，并说明该选项是全局的。
 
 后端自 **4.0.0** 起使用信封 `schema_version="2.0"`。`command` 从真实 CLI 注册路径生成：点号分层、段内连字符保留、招聘者根为 `hr`（如 `config.get`、`hr.jobs.list`、`ai.analyze-jd`）；`chat-summary` 等单段命令不拆分。wizard 四动作使用 `wizard.run/resume/status/stop`，`hr resume` 分为 `hr.resume.show/exchange`。无法确定动作的失败使用最深 namespace；入口诊断根为 `boss` / `mcp`，均不能用于成功。按完整字符串匹配，不由名字推断读写、权限或重放。旧 3.x 的一对多值不能反向还原操作，需结合请求 argv / tool / action 迁移；详见 [信封 command 迁移契约](maintainer/envelope-command-migration.md)。发行版仍须按自己的信封版本消费，本文不是发布公告。
@@ -101,7 +103,7 @@ boss login --curl-file /path/to/private-request.txt
 pbpaste | boss login --curl-file -
 ```
 
-仅支持常见 POSIX cURL 格式，不支持 PowerShell/cmd 或 Markdown 转义文本；不能与 `--cdp` / `--cookie-source` 混用。只提取内联 Cookie、User-Agent 和 Cookie 中的 stoken；不会执行 cURL、读取其中引用的文件或重放请求体。使用现有用户信息接口做一次只读验证，验证通过后**替换当前 BOSS 原生加密会话**，不合并不同账号的旧 Cookie；验证失败不会覆盖原会话或自动打开浏览器。
+仅支持常见 POSIX cURL 格式，不支持 PowerShell/cmd 或 Markdown 转义文本；不能与 `--cdp` / `--cookie-source` 混用。只保留内联 Cookie 中 BOSS 登录 / 接口所需的 `wt2`、`__zp_stoken__`、`bst`、`wbg`、`zp_at`，并提取 User-Agent；其他 Cookie 一律丢弃，不会被重新种到 `.zhipin.com`。不会执行 cURL、读取其中引用的文件或重放请求体。使用现有用户信息接口做一次只读验证，验证通过后**替换当前 BOSS 原生加密会话**，不合并不同账号的旧 Cookie；验证失败不会覆盖原会话或自动打开浏览器。
 
 导入是登录态的另一种输入方式，不是绕过登录或风控，也不能复制浏览器指纹。后续过期刷新仍遵循原有 AuthManager / 浏览器来源策略，不能保证永远无需浏览器。`zp_token` 请求头不单独保存；招聘请求仍从当前 `bst` Cookie 派生。原始 cURL 文件和剪贴板含登录凭据，CLI 不会替你清除，请妥善处理，不要提交到仓库或发送到聊天中。
 

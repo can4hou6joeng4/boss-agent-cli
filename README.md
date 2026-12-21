@@ -34,6 +34,29 @@ boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟�
 对 Agent 而言，它是一个可发现、可约束、可恢复的招聘 harness：`boss schema` 暴露能力，七键信封统一结果，MCP 与 Python API 复用同一套 workflow，长流程受平台风控边界与预算约束。
 它不是通用 Agent 运行时：接入方负责规划与工具选择，本项目负责执行招聘领域的命令和有状态流程。
 
+## 🚀 快速开始
+
+使用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 安装 CLI，运行环境需要 Python 3.11 或更高版本。
+
+```bash
+uv tool install boss-agent-cli
+```
+
+安装后可离线运行以下两条命令，无需登录或浏览器。
+
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+两条命令都会返回包含 `"ok": true` 的 JSON。第一条在 `data.commands` 中列出可用命令，第二条的 `data.default` 显示默认平台 `zhipin`。
+
+- **求职者和招聘者**可运行 `boss` 进入终端向导。需要访问平台时，再按[上手指南](docs/getting-started.md)登录。
+- **Agent 开发者**可阅读 [Agent Quickstart](docs/agent-quickstart.md)，或复制 [MCP 配置](#-agent-集成)。
+- **贡献者**可运行[离线 fixture 评测](evals/README.md)检查预置轨迹和评分规则。详见[贡献指南](CONTRIBUTING.md)。
+
+**升级前**请先确认宿主支持[信封 2.0](docs/maintainer/envelope-command-migration.md)。`--cdp-url` 只接受本机回环地址。各版本说明见 [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases)。
+
 ## ⚠️ 运行边界
 
 历史配置 `operating_mode=assisted|research` 继续兼容，但两种模式都可调用全部已实现能力，不再产生模式级 `COMPLIANCE_BLOCKED`。平台尚未实现的能力仍准确返回 `NOT_SUPPORTED`；认证失效、账号风险和网络错误保留结构化错误与恢复动作。长流程仍受 timeout、retry、预算、checkpoint 和 stop 控制。
@@ -49,29 +72,6 @@ boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟�
 - **Schema 驱动 + JSON 信封**：stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封，`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK；MCP server 提供 92 个已实现工具
 - **招聘者完整链路**：先确认招聘者身份，再进入候选人搜索、推荐牛人、收藏推荐候选人、首次招呼、工作地点、附件简历接收与下载、简历、聊天/最近消息、回复和职位管理 —— `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **平台抽象**：`Platform` / `RecruiterPlatform` 双注册表 + `--platform` 全局选项；当前注册平台为 `zhipin`（BOSS 直聘）
-
-## 🚀 快速开始
-
-先用 [uv](https://docs.astral.sh/uv/getting-started/installation/) 安装：
-
-```bash
-uv tool install boss-agent-cli
-```
-
-安装后先验证能力目录和平台注册表。以下两条命令无需登录或浏览器，也不会请求招聘平台；成功时 stdout 返回 `ok: true` 的 JSON 信封。
-
-```bash
-boss schema --format native
-boss --json platforms
-```
-
-- **求职者或招聘者**：运行 `boss` 进入终端向导。需要操作平台时，再按[上手指南](docs/getting-started.md)登录。
-- **Agent 集成**：从 [Agent Quickstart](docs/agent-quickstart.md) 开始，或直接查看下方 MCP 配置。
-- **验证与贡献**：运行[离线 fixture 评测](evals/README.md)检查预置轨迹与评分规则（不是线上性能基准），或阅读[贡献指南](CONTRIBUTING.md)。
-
-### ⬆️ 从 3.x 升级到 4.x
-
-4.x 使用七键信封 2.0。若同时使用兼容宿主（boss-harness），请先升级宿主再升级后端；旧宿主可能只识别 1.x，暂时无法升级时继续使用 `boss-agent-cli==3.9.98`。4.1 起 `--cdp-url` 只接受本机回环地址，远程调试端点会被拒绝。差异见 [4.0.0 发布说明](docs/releases/4.0.0.md) 与 [4.1.0 发布说明](docs/releases/4.1.0.md)，本文不重复逐版本日志。
 
 ## 🔗 合作推广：OpenDesign Go
 
@@ -125,7 +125,15 @@ boss --platform zhipin search "Python"     # --platform 默认即 zhipin，可�
 
 已发布到[官方 MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=boss-agent-cli)（`io.github.can4hou6joeng4/boss-agent-cli`），支持 Registry 的宿主可直接发现。
 
-不想在本机配 Python 工具链，可用仓库自带的容器：`BOSS_UID=$(id -u) BOSS_GID=$(id -g) docker compose run --rm boss-mcp`；每个 release 也会发布镜像，可直接 `docker run -i --rm -v ~/.boss-agent:/data/.boss-agent ghcr.io/can4hou6joeng4/boss-agent-cli:latest`。镜像刻意不含浏览器内核 —— 先在宿主机 `boss login`，再把 `~/.boss-agent` 挂进去，详见 [Docker 接入](docs/integrations/docker.md)。
+上面的 `uvx` 配置会在隔离环境中安装 MCP 依赖。要在本机直接运行 `boss-mcp`，请用 `uv tool install "boss-agent-cli[mcp]"`。如果还需要采集功能，请安装 `boss-agent-cli[mcp,crawl]` 以保留两组依赖。
+
+用 Docker 体验 MCP 时，可以先启动 stdio 服务，无需挂载宿主机数据。接入 MCP 客户端后，调用 `boss_schema` 查看能力。
+
+```bash
+docker run -i --rm ghcr.io/can4hou6joeng4/boss-agent-cli:latest
+```
+
+镜像不含浏览器，建议在宿主机上登录并执行需要认证的操作。容器识别的机器标识可能与宿主机不同，挂载的登录态可能无法解密。挂载与本地核验步骤见 [Docker 接入](docs/integrations/docker.md)。
 
 OpenCode 源码项目可直接使用仓库示例：
 
@@ -135,18 +143,16 @@ uv sync --all-extras
 uv run boss-mcp --data-dir ./.boss-agent --help
 ```
 
-portable / 全局安装后，在任意 OpenCode 项目里使用 `examples/opencode.json`，它会启动 `boss-mcp --data-dir ./.boss-agent`，让 review、pending、日志按项目隔离。
+便携包中另附 `examples/opencode.json`。复制到 OpenCode 项目后，将启动 `boss-mcp --data-dir ./.boss-agent`，让 review、pending 和日志按项目隔离。
 
-```bash
-# 方式二：subprocess —— 先让 Agent 读能力自描述，再解析 stdout JSON
-boss schema
-```
+**方式二 · 子进程**　运行 `boss schema`，解析 stdout 中的 JSON 信封。
+
+**方式三 · Python**　`uv tool` 安装的 CLI 在独立环境中。请在调用方项目中执行 `uv add boss-agent-cli`，再用该项目的 Python 环境离线运行以下示例，预期输出 `['zhipin']`。
 
 ```python
-# 方式三：Python 直接嵌入（随 py.typed 发布，可作类型化库）
-from boss_agent_cli import AuthManager, BossClient, AuthRequired
-with BossClient(AuthManager(...)) as client:
-    result = client.search_jobs("Golang", city="广州")
+from boss_agent_cli import list_platforms
+
+print(list_platforms())
 ```
 
 ## 📚 命令
@@ -181,7 +187,7 @@ boss agent crawl --run-id <run_id> --resume <简历名>
 ## 🩺 诊断与排障
 
 ```bash
-boss doctor             # 环境自检
+boss doctor             # 包含站点连通性检查
 boss status --live      # 可选：一次低频只读探测
 boss doctor --live-probe
 ```

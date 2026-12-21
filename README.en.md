@@ -34,6 +34,29 @@ boss-agent-cli unifies job discovery, welfare filtering, local resumes and AI, a
 For agents, it is a discoverable, bounded, resumable recruiting harness: `boss schema` exposes capabilities, the seven-key envelope standardizes results, MCP and the Python API reuse the same workflows, and long-running flows stay inside platform-risk boundaries and budgets.
 It is not a general-purpose agent runtime: the host plans and selects tools; this project executes recruiting commands and stateful workflows.
 
+## 🚀 Quickstart
+
+Install the CLI with [uv](https://docs.astral.sh/uv/getting-started/installation/). The package requires Python 3.11 or later.
+
+```bash
+uv tool install boss-agent-cli
+```
+
+Try these two commands offline. Neither needs an account or a browser.
+
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+Both return JSON with `"ok": true`. The first lists available commands in `data.commands`. The second reports `zhipin` in `data.default`.
+
+- **Job seekers and recruiters** can run `boss` for the terminal wizard. [Sign in](docs/getting-started.en.md) when you need platform access.
+- **Agent developers** can follow the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the [MCP configuration](#-agent-integration).
+- **Contributors** can run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules. See the [contribution guide](CONTRIBUTING.en.md).
+
+**Upgrading** — Check that your host supports [envelope 2.0](docs/maintainer/envelope-command-migration.en.md) before upgrading the CLI. `--cdp-url` accepts only loopback endpoints. See [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases) for release notes.
+
 ## ⚠️ Runtime Boundary
 
 Historical `operating_mode=assisted|research` configuration remains compatible, but both modes can call every implemented capability and no longer produce mode-level `COMPLIANCE_BLOCKED` errors. Missing platform implementations still return `NOT_SUPPORTED`; authentication, account-risk, and network failures keep structured recovery metadata. Long-running workflows remain bounded by timeout, retry, budget, checkpoint, and stop controls.
@@ -49,29 +72,6 @@ Historical `operating_mode=assisted|research` configuration remains compatible, 
 - **Schema-first + JSON envelope**: stdout is a JSON-only `{ok, schema_version, command, data, pagination, error, hints}` seven-key envelope, `boss schema` is the capability source of truth, and an **MCP server with 92 tools** exposes the implemented tool capabilities
 - **Recruiter workflow**: confirm recruiter identity, then candidate search, recommendations, collecting a recommended candidate, first contact (without changing read status), resumes, chats, replies, and job management — `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **Platform layer**: live `Platform` / `RecruiterPlatform` registries behind the global `--platform` option; `zhipin` (BOSS Zhipin) is the only registered platform
-
-## 🚀 Quickstart
-
-Install with [uv](https://docs.astral.sh/uv/getting-started/installation/):
-
-```bash
-uv tool install boss-agent-cli
-```
-
-After installation, inspect the capability catalog and platform registry. Neither command needs an account or browser or contacts the recruiting platform; each prints a JSON envelope with `ok: true` on success.
-
-```bash
-boss schema --format native
-boss --json platforms
-```
-
-- **Job seekers and recruiters:** Run `boss` for the terminal wizard. Sign in using [Getting Started](docs/getting-started.en.md) when you need to use the platform.
-- **Agent integration:** Start with the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the MCP configuration below.
-- **Verification and contributions:** Run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules (not a live performance benchmark), or read the [contribution guide](CONTRIBUTING.en.md).
-
-### ⬆️ Upgrading from 3.x to 4.x
-
-4.x uses the seven-key 2.0 envelope. If you also use the compatible host (boss-harness), upgrade the host before the backend; older hosts may only accept 1.x, so keep using `boss-agent-cli==3.9.98` until the host can be upgraded. Starting with 4.1, `--cdp-url` accepts only local loopback endpoints and rejects remote debugging endpoints. See the [4.0.0 release notes](docs/releases/4.0.0.md) and [4.1.0 release notes](docs/releases/4.1.0.md); this README does not duplicate the per-version changelog.
 
 ## 🔗 Affiliate partnership: OpenDesign Go
 
@@ -125,7 +125,15 @@ Start here: [Agent Quickstart](docs/agent-quickstart.en.md) · [Capability Matri
 
 It is listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=boss-agent-cli) as `io.github.can4hou6joeng4/boss-agent-cli`, so Registry-aware hosts can discover it directly.
 
-Prefer not to set up a local Python toolchain? Use the bundled container: `BOSS_UID=$(id -u) BOSS_GID=$(id -g) docker compose run --rm boss-mcp`; every release also publishes an image, so you can run `docker run -i --rm -v ~/.boss-agent:/data/.boss-agent ghcr.io/can4hou6joeng4/boss-agent-cli:latest` directly. The image deliberately ships no browser kernel — run `boss login` on the host first, then mount `~/.boss-agent`. See [Docker integration](docs/integrations/docker.md).
+The `uvx` example installs the optional MCP dependencies in an isolated environment. To run `boss-mcp` directly, use `uv tool install "boss-agent-cli[mcp]"`. If you also use crawl, install `boss-agent-cli[mcp,crawl]` to keep both extras.
+
+To try MCP with Docker, start the stdio server without mounting any host data. Connect your MCP client and call `boss_schema`.
+
+```bash
+docker run -i --rm ghcr.io/can4hou6joeng4/boss-agent-cli:latest
+```
+
+The image has no browser. Use the host CLI for login and authenticated work. A container may see a different machine identifier and fail to decrypt a mounted session. See [Docker integration](docs/integrations/docker.md) for local checks and optional mounts.
 
 OpenCode can use the checked-in example directly:
 
@@ -135,20 +143,16 @@ uv sync --all-extras
 uv run boss-mcp --data-dir ./.boss-agent --help
 ```
 
-After portable/global install, copy the bundle's `examples/opencode.json` into any
-OpenCode project. It starts `boss-mcp --data-dir ./.boss-agent`, keeping review,
-pending, and logs project-local.
+The portable bundle includes `examples/opencode.json`. Copy it to your OpenCode project to run `boss-mcp --data-dir ./.boss-agent` with project-local reviews, pending items, and logs.
 
-```bash
-# Option 2: subprocess — let the Agent read the self-description, then parse stdout JSON
-boss schema
-```
+**Option 2. Subprocess** — Run `boss schema` and parse the JSON envelope from stdout.
+
+**Option 3. Python** — Add the package to the calling project with `uv add boss-agent-cli`. The CLI installed by `uv tool` lives in a separate environment. Try this offline in the project environment to see `['zhipin']`.
 
 ```python
-# Option 3: embed in Python (ships with py.typed)
-from boss_agent_cli import AuthManager, BossClient, AuthRequired
-with BossClient(AuthManager(...)) as client:
-    result = client.search_jobs("Golang", city="北京")
+from boss_agent_cli import list_platforms
+
+print(list_platforms())
 ```
 
 ## 📚 Commands
@@ -183,7 +187,7 @@ boss agent crawl --run-id <run_id> --resume <resume-name>
 ## 🩺 Troubleshooting
 
 ```bash
-boss doctor             # environment check
+boss doctor             # includes a site connectivity check
 boss status --live      # optional low-frequency read-only probe
 boss doctor --live-probe
 ```

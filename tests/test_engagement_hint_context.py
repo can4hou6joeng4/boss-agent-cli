@@ -81,6 +81,14 @@ def _replay(runner, action, data_dir):
 	return json.loads(result.stdout)
 
 
+def _replay_help(runner, action, data_dir):
+	parts = shlex.split(action)
+	assert parts[0] == "boss"
+	assert parts[:3] == ["boss", "--data-dir", str(data_dir.resolve())]
+	result = runner.invoke(cli, parts[1:])
+	assert result.exit_code == 0, result.output
+
+
 @pytest.mark.parametrize("command", ["apply", "greet"])
 def test_blank_identifier_recovery_replays_search_in_original_directory(engagement_context, command):
 	data_dir, platform, _, auth_classes = engagement_context
@@ -90,8 +98,10 @@ def test_blank_identifier_recovery_replays_search_in_original_directory(engageme
 	payload = json.loads(result.stdout)
 	assert payload["error"]["code"] == "INVALID_PARAM"
 	action = payload["hints"]["next_actions"][0]
-	assert action in payload["error"]["recovery_action"]
-	replayed = _replay(runner, action, data_dir)
+	assert action.endswith(" search --help")
+	_replay_help(runner, action, data_dir)
+	search_cmd = shlex.join(["boss", "--data-dir", str(data_dir.resolve()), "search", "Python"])
+	replayed = _replay(runner, search_cmd, data_dir)
 	assert replayed["data"][0]["title"] == "测试职位"
 	auth_classes["search"].assert_called_once()
 	platform.apply.assert_not_called()
@@ -110,9 +120,12 @@ def test_apply_followups_replay_delivery_and_chat_in_original_directory(engageme
 		assert payload["error"]["code"] == "ALREADY_APPLIED"
 		assert payload["error"]["recoverable"] is False
 	for action in payload["hints"]["next_actions"]:
-		if duplicate:
+		if duplicate and "--help" not in action:
 			assert action in payload["error"]["recovery_action"]
-		_replay(runner, action, data_dir)
+		if "--help" in action:
+			_replay_help(runner, action, data_dir)
+		else:
+			_replay(runner, action, data_dir)
 	platform.deliver_list.assert_called_once_with(page=1)
 	platform.friend_list.assert_called_once_with(page=1)
 	assert platform.apply.call_count == (0 if duplicate else 1)
@@ -135,9 +148,12 @@ def test_greet_followups_replay_search_and_recommend_in_original_directory(engag
 		assert match is not None, payload["error"]["recovery_action"]
 		_replay(runner, match[1], data_dir)
 	for action in payload["hints"]["next_actions"]:
-		if duplicate:
+		if duplicate and "--help" not in action:
 			assert action in payload["error"]["recovery_action"]
-		_replay(runner, action, data_dir)
+		if "--help" in action:
+			_replay_help(runner, action, data_dir)
+		else:
+			_replay(runner, action, data_dir)
 	assert platform.greet.call_count == (0 if duplicate else 1)
 
 
@@ -173,6 +189,9 @@ def test_me_followups_and_next_page_use_original_directory(engagement_context, s
 	assert result.exit_code == 0, result.output
 	payload = json.loads(result.stdout)
 	for action in payload["hints"]["next_actions"]:
+		if "--help" in action:
+			_replay_help(runner, action, data_dir)
+			continue
 		replayed = _replay(runner, action, data_dir)
 		if "--deliver-page" in action:
 			assert replayed["pagination"]["page"] == 2

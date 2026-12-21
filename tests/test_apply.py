@@ -47,9 +47,9 @@ def test_apply_rejects_blank_identifiers_with_search_hint(tmp_path):
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	actions = parsed["hints"]["next_actions"]
 	assert [shlex.split(action) for action in actions] == [
-		["boss", "--data-dir", str(tmp_path.resolve()), "search", "<关键词>"],
+		["boss", "--data-dir", str(tmp_path.resolve()), "search", "--help"],
 	]
-	assert actions[0] in parsed["error"]["recovery_action"]
+	assert f"boss --data-dir {tmp_path.resolve()} search <关键词>" in parsed["error"]["recovery_action"]
 
 
 @patch("boss_agent_cli.commands.apply.get_platform_instance")

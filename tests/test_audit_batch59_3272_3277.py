@@ -141,7 +141,8 @@ def test_ai_config_invalid_recovery_action_keeps_data_dir(tmp_path: Path) -> Non
 	assert result.exit_code == 1
 	recovery = str(envelope["error"]["recovery_action"])
 	assert f"boss --data-dir {data_dir}" in recovery
-	assert recovery == f"{envelope['hints']['next_actions'][0]} 修正后重试"
+	assert recovery == f"boss --data-dir {data_dir} ai config --base-url <值> 修正后重试"
+	assert envelope["hints"]["next_actions"] == [f"boss --data-dir {data_dir} ai config --help"]
 
 
 def test_ai_config_clear_base_url_ignores_bad_stored_value(tmp_path: Path) -> None:

@@ -156,7 +156,7 @@ def test_status_live_success_points_at_business_commands(mock_auth_cls, mock_cli
 	assert parsed["data"]["user_name"] == "tester"
 	assert [shlex.split(action) for action in parsed["hints"]["next_actions"]] == [
 		["boss", "--data-dir", _DEFAULT_DATA_DIR, "recommend"],
-		["boss", "--data-dir", _DEFAULT_DATA_DIR, "search", "<关键词>"],
+		["boss", "--data-dir", _DEFAULT_DATA_DIR, "search", "--help"],
 	]
 	assert parsed["hints"]["operator_actions"]
 
@@ -261,7 +261,7 @@ def test_greet_rejects_blank_identifiers():
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
-	assert parsed["hints"]["next_actions"] == [f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>"]
+	assert parsed["hints"]["next_actions"] == [f"boss --data-dir {_DEFAULT_DATA_DIR} search --help"]
 	assert f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>" in parsed["error"]["recovery_action"]
 
 
@@ -273,8 +273,8 @@ def test_detail_rejects_blank_security_id():
 	parsed = json.loads(result.output)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	assert parsed["hints"]["next_actions"] == [
-		f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>",
-		f"boss --data-dir {_DEFAULT_DATA_DIR} show <编号>",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} search --help",
+		f"boss --data-dir {_DEFAULT_DATA_DIR} show --help",
 	]
 	assert f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>" in parsed["error"]["recovery_action"]
 
@@ -286,7 +286,7 @@ def test_apply_rejects_blank_identifiers():
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
 	assert parsed["error"]["code"] == "INVALID_PARAM"
-	assert parsed["hints"]["next_actions"] == [f"boss --data-dir {_DEFAULT_DATA_DIR} search <关键词>"]
+	assert parsed["hints"]["next_actions"] == [f"boss --data-dir {_DEFAULT_DATA_DIR} search --help"]
 
 
 @patch("boss_agent_cli.commands.greet.time")
@@ -1196,9 +1196,9 @@ def test_search_json_hints_expose_available_candidate_actions(mock_client_cls, m
 	# 且必须在同一数据目录里执行（Issue #919）。
 	prefix = f"boss --data-dir {tmp_path.resolve()}"
 	assert actions == [
-		f"{prefix} detail <security_id>",
-		f"{prefix} apply <security_id> <job_id>",
-		f"{prefix} greet <security_id> <job_id>",
+		f"{prefix} detail --help",
+		f"{prefix} apply --help",
+		f"{prefix} greet --help",
 	]
 	assert all("使用 " not in action and " — " not in action for action in actions)
 	mock_save_index.assert_called_once()
@@ -1451,8 +1451,8 @@ def test_chat_hints_preserve_data_dir(mock_auth_cls, mock_client_cls, tmp_path):
 	assert result.exit_code == 0, result.output
 	prefix = f"boss --data-dir {tmp_path.resolve()}"
 	assert json.loads(result.output)["hints"]["next_actions"] == [
-		f"{prefix} detail <security_id>",
-		f"{prefix} chatmsg <uid>",
+		f"{prefix} detail --help",
+		f"{prefix} chatmsg --help",
 		f"{prefix} chat --page 2",
 	]
 
@@ -2591,8 +2591,8 @@ def test_detail_json_hints_expose_available_candidate_actions(mock_client_cls, m
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
 	actions = parsed["hints"]["next_actions"]
-	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply <security_id> <job_id>" in actions
-	assert f"boss --data-dir {_DEFAULT_DATA_DIR} greet <security_id> <job_id>" in actions
+	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply --help" in actions
+	assert f"boss --data-dir {_DEFAULT_DATA_DIR} greet --help" in actions
 
 
 @patch("boss_agent_cli.commands.show.CacheStore")
@@ -2633,8 +2633,8 @@ def test_show_json_hints_expose_available_candidate_actions(
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
 	actions = parsed["hints"]["next_actions"]
-	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply <security_id> <job_id>" in actions
-	assert f"boss --data-dir {_DEFAULT_DATA_DIR} greet <security_id> <job_id>" in actions
+	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply --help" in actions
+	assert f"boss --data-dir {_DEFAULT_DATA_DIR} greet --help" in actions
 
 
 @patch("boss_agent_cli.commands.show.CacheStore")
@@ -2686,7 +2686,7 @@ def test_stats_json_hints_expose_available_application_action(mock_collect_stats
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
 	actions = parsed["hints"]["next_actions"]
-	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply <security_id> <job_id>" in actions
+	assert f"boss --data-dir {_DEFAULT_DATA_DIR} apply --help" in actions
 
 
 def test_corrupt_cache_database_returns_envelope_not_traceback(tmp_path):

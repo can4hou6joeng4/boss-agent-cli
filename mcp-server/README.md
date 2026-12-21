@@ -230,6 +230,8 @@ boss-mcp --transport http --host 127.0.0.1 --port 8765
   `boss-mcp --transport http --host 0.0.0.0 --allow-host 192.168.1.5:8765 --allow-origin http://192.168.1.5:8765`
 - `--allow-host` / `--allow-origin` 可重复；不支持 `*` 全开放。反向代理部署时，
   应填客户端实际发送的外部 Host 与 Origin（不是反代到本机的 `127.0.0.1`）
+- 取值分别按严格 `HOST[:PORT]` / `http(s)://HOST[:PORT]` 解析；IPv6 写成
+  `[addr]`，不接受 userinfo、路径、查询、片段或畸形端口
 - 不内置鉴权 / TLS，需要时通过反向代理处理
 
 ## 其他 Agent 宿主接入

@@ -124,8 +124,8 @@ def test_analyze_jd_hints_put_options_before_resume(tmp_path: Path, fake_service
 	payload = _envelope(result)
 	assert payload["ok"] is True
 	assert payload["hints"]["next_actions"] == [
-		_hint(f"ai optimize --jd <jd_text> -- {_RUN}", tmp_path),
-		_hint(f"ai suggest --jd <jd_text> -- {_RUN}", tmp_path),
+		_hint("ai optimize --help", tmp_path),
+		_hint("ai suggest --help", tmp_path),
 	]
 
 
@@ -146,5 +146,5 @@ def test_resume_optimize_success_hints_replay_dash_name(tmp_path: Path, fake_ser
 	assert payload["ok"] is True
 	assert payload["hints"]["next_actions"] == [
 		_hint(f"resume edit -- {_RUN}", tmp_path),
-		_hint(f"ai optimize --jd <jd_text> -- {_RUN}", tmp_path),
+		_hint("ai optimize --help", tmp_path),
 	]

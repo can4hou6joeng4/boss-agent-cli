@@ -192,9 +192,9 @@ def test_shortlist_add_rejects_blank_identifiers(tmp_path):
 		assert parsed["error"]["code"] == "INVALID_PARAM"
 		# 空编号的恢复指引要能直接执行：编号从搜索结果里取，而不是让 Agent 猜。
 		assert [shlex.split(action) for action in parsed["hints"]["next_actions"]] == [
-			_hinted_args(tmp_path, "search", "<关键词>"),
+			_hinted_args(tmp_path, "search", "--help"),
 		]
-		assert parsed["hints"]["next_actions"][0] in parsed["error"]["recovery_action"]
+		assert f"boss --data-dir {tmp_path.resolve()} search <关键词>" in parsed["error"]["recovery_action"]
 
 	listed = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "shortlist", "list"]).output)
 	assert listed["data"] == []
@@ -272,13 +272,13 @@ def test_shortlist_list_and_compare_empty_hints_point_to_add(tmp_path):
 	listed = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "shortlist", "list"]).output)
 	assert listed["data"] == []
 	assert [shlex.split(action) for action in listed["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "shortlist", "add", "<security_id>", "<job_id>"),
+		_hinted_args(tmp_path, "shortlist", "add", "--help"),
 	]
 
 	compared = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "shortlist", "compare"]).output)
 	assert compared["data"]["items"] == []
 	assert [shlex.split(action) for action in compared["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "shortlist", "add", "<security_id>", "<job_id>"),
+		_hinted_args(tmp_path, "shortlist", "add", "--help"),
 	]
 
 	runner.invoke(
@@ -287,7 +287,7 @@ def test_shortlist_list_and_compare_empty_hints_point_to_add(tmp_path):
 	)
 	filled = json.loads(runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "shortlist", "list"]).output)
 	assert [shlex.split(action) for action in filled["hints"]["next_actions"]] == [
-		_hinted_args(tmp_path, "detail", "<security_id>", "--job-id", "<job_id>"),
+		_hinted_args(tmp_path, "detail", "--help"),
 	]
 
 

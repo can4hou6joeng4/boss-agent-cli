@@ -22,7 +22,7 @@ def test_run_not_found_hint_includes_required_city(tmp_path: Any) -> None:
 	assert result.exit_code == 1, result.output
 	envelope = json.loads(result.output)
 	assert envelope["error"]["code"] == "CRAWL_RUN_NOT_FOUND"
-	assert any("crawl start <query> --city <城市>" in action for action in envelope["hints"]["next_actions"])
+	assert any("crawl start --help" in action for action in envelope["hints"]["next_actions"])
 
 
 def test_corrupt_run_hint_includes_required_city(tmp_path: Any) -> None:

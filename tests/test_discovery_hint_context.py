@@ -84,8 +84,8 @@ def test_show_recovery_rebuilds_index_in_same_directory(discovery_context):
 	assert missing.exit_code == 1, missing.output
 	payload = json.loads(missing.stdout)
 	search_action = payload["hints"]["next_actions"][0]
-	assert search_action in payload["error"]["recovery_action"]
-	search_args = ["Python" if part == "<关键词>" else part for part in _argv(search_action)]
+	assert search_action.endswith(" search --help")
+	search_args = [*_argv(search_action)[:2], "search", "Python"]
 	assert search_args[:2] == ["--data-dir", str(data_dir.resolve())]
 
 	searched = runner.invoke(cli, ["--json", *search_args])
@@ -110,9 +110,9 @@ def test_detail_follow_ups_preserve_directory(discovery_context, command):
 	assert result.exit_code == 0, result.output
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
 	assert [_argv(action) for action in actions] == [
-		["--data-dir", str(data_dir.resolve()), "apply", "<security_id>", "<job_id>"],
-		["--data-dir", str(data_dir.resolve()), "greet", "<security_id>", "<job_id>"],
-		["--data-dir", str(data_dir.resolve()), "search", "<query>"],
+		["--data-dir", str(data_dir.resolve()), "apply", "--help"],
+		["--data-dir", str(data_dir.resolve()), "greet", "--help"],
+		["--data-dir", str(data_dir.resolve()), "search", "--help"],
 	]
 
 

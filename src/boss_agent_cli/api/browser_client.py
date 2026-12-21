@@ -1425,12 +1425,15 @@ class _PageRiskResponseTracker:
 
 	页面动作（换微信、求简历、发消息）由 BOSS 前端代发请求，CLI 看不到这些响应；
 	这里借同一条 CDP 连接的 Network 事件读回响应体，只保留命中风控/访问限制的
-	极简记录（路径、码、截断后的文案），其余响应不留任何内容。
+	极简记录（路径、码、截断后的文案）和限流冷却记录（路径、Retry-After），
+	其余响应不留任何内容。HTTP 429 / 业务码 9 是限流，不进入风控分支。
 	"""
 
 	def __init__(self) -> None:
 		self._pending: dict[str, str] = {}
+		self._pending_retry_after: dict[str, str] = {}
 		self._body_requests: dict[int, str] = {}
+		self._body_retry_after: dict[int, str] = {}
 		self._next_id = 1000
 		self.events: list[dict[str, Any]] = []
 
@@ -1468,6 +1471,18 @@ class _PageRiskResponseTracker:
 					}
 				)
 				return None
+			if is_business_api and response.get("status") in (429, "429"):
+				# 429 是临时限流，不是账号/环境风控：只记录冷却反馈，不锁存风险。
+				self.events.append(
+					{
+						"kind": "http_rate_limit",
+						"path": urlsplit(url).path,
+						"code": endpoints.CODE_RATE_LIMITED,
+						"message": "HTTP 429 rate limited",
+						"retry_after": self._header_value(response.get("headers"), "retry-after"),
+					}
+				)
+				return None
 			if (
 				is_business_api
 				and ("json" in mime or "html" in mime or mime in ("", "text/plain"))
@@ -1475,19 +1490,28 @@ class _PageRiskResponseTracker:
 			):
 				if len(self._pending) < _MAX_TRACKED_RESPONSES:
 					self._pending[request_id] = urlsplit(url).path
+					self._pending_retry_after[request_id] = self._header_value(
+						response.get("headers"), "retry-after"
+					)
 			return None
 		if method == "Network.loadingFinished":
 			request_id = params.get("requestId")
 			path = self._pending.pop(request_id, None) if isinstance(request_id, str) else None
+			retry_after = (
+				self._pending_retry_after.pop(request_id, "") if isinstance(request_id, str) else ""
+			)
 			if path is None:
 				return None
 			command_id = self._next_id
 			self._next_id += 1
 			self._body_requests[command_id] = path
+			if retry_after:
+				self._body_retry_after[command_id] = retry_after
 			return {"id": command_id, "method": "Network.getResponseBody", "params": {"requestId": request_id}}
 		msg_id = msg.get("id")
 		if isinstance(msg_id, int) and msg_id in self._body_requests:
 			path = self._body_requests.pop(msg_id)
+			retry_after = self._body_retry_after.pop(msg_id, "")
 			result = msg.get("result") or {}
 			body = result.get("body")
 			if not isinstance(body, str):
@@ -1518,7 +1542,32 @@ class _PageRiskResponseTracker:
 						"message": response_message(data)[:120],
 					}
 				)
+			elif isinstance(data, dict) and data.get("code") in (
+				endpoints.CODE_RATE_LIMITED,
+				str(endpoints.CODE_RATE_LIMITED),
+			):
+				from boss_agent_cli.api.zhipin_errors import response_message
+
+				self.events.append(
+					{
+						"kind": "http_rate_limit",
+						"path": path,
+						"code": endpoints.CODE_RATE_LIMITED,
+						"message": response_message(data)[:120],
+						"retry_after": retry_after,
+					}
+				)
 		return None
+
+	@staticmethod
+	def _header_value(headers: Any, name: str) -> str:
+		"""只取指定响应头；CDP 头名大小写不固定，且不保留其他头。"""
+		if not isinstance(headers, dict):
+			return ""
+		for key, value in headers.items():
+			if str(key).lower() == name:
+				return str(value)[:120]
+		return ""
 
 	def _record_page_risk(self, path: str, response: dict[str, Any]) -> None:
 		if response["__cli_risk_source__"] == "security_page":

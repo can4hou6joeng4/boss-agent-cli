@@ -134,7 +134,7 @@ def test_search_without_any_selector_points_at_keyword_and_presets(tmp_path):
 	assert payload["error"]["code"] == "INVALID_PARAM"
 	prefix = f"boss --data-dir {tmp_path.resolve()}"
 	assert payload["hints"]["next_actions"] == [
-		f"{prefix} search <关键词>",
+		f"{prefix} search --help",
 		f"{prefix} preset list",
 	]
 	assert f"{prefix} search <关键词>" in payload["error"]["recovery_action"]
@@ -145,5 +145,5 @@ def test_search_url_parse_error_points_at_keyword_search(tmp_path):
 	payload = _invoke(tmp_path, ["search", "--url", "https://example.com/web/geek/jobs?query=Python"])
 
 	assert payload["error"]["code"] == "INVALID_PARAM"
-	assert payload["hints"]["next_actions"] == [f"boss --data-dir {tmp_path.resolve()} search <关键词>"]
+	assert payload["hints"]["next_actions"] == [f"boss --data-dir {tmp_path.resolve()} search --help"]
 	assert "search <关键词>" in payload["error"]["recovery_action"]

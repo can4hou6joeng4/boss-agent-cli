@@ -37,7 +37,7 @@ def test_stats_hints_keep_directory_and_replay(data_dir):
 	assert result.exit_code == 0, result.output
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
 	assert [_prefix(action, data_dir)[3:] for action in actions] == [
-		["search", "<query>"],
+		["search", "--help"],
 		["pipeline"],
 		["follow-up"],
 	]
@@ -96,7 +96,7 @@ def test_stats_json_html_next_action_keeps_directory(data_dir):
 	assert result.exit_code == 0, result.output
 	parsed = json.loads(result.stdout)
 	action = parsed["hints"]["next_actions"][0]
-	assert _prefix(action, data_dir)[3:] == ["stats", "--format", "html", "-o", "<path>"]
+	assert _prefix(action, data_dir)[3:] == ["stats", "--help"]
 
 
 def test_interviews_hint_keeps_directory(data_dir):
@@ -116,7 +116,7 @@ def test_interviews_hint_keeps_directory(data_dir):
 
 	assert result.exit_code == 0, result.output
 	action = json.loads(result.stdout)["hints"]["next_actions"][0]
-	assert _prefix(action, data_dir)[3:] == ["search", "<query>"]
+	assert _prefix(action, data_dir)[3:] == ["search", "--help"]
 
 
 def test_cities_hint_keeps_directory_and_replays(data_dir):
@@ -125,10 +125,8 @@ def test_cities_hint_keeps_directory_and_replays(data_dir):
 	assert result.exit_code == 0, result.output
 	action = json.loads(result.stdout)["hints"]["next_actions"][0]
 	parts = _prefix(action, data_dir)
-	assert parts[3:] == ["search", "<query>", "--city", "<城市名>"]
-	# 占位符换成真实参数后补 --help：命令能解析且不触网。
-	replay = [part.replace("<query>", "demo").replace("<城市名>", "北京") for part in parts[1:]]
-	replayed = CliRunner().invoke(cli, ["--json", *replay, "--help"])
+	assert parts[3:] == ["search", "--help"]
+	replayed = CliRunner().invoke(cli, parts[1:])
 	assert replayed.exit_code == 0, replayed.output
 
 

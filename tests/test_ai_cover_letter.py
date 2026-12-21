@@ -72,7 +72,7 @@ def test_ai_cover_letter_with_jd_text_drafts_letter(tmp_path):
 	assert "不发送" in parsed["hints"]["note"]
 	# 后继命令必须真的可执行：interview-prep 的 JD 是位置参数，没有 --jd 选项
 	next_action = parsed["hints"]["next_actions"][0]
-	assert next_action.startswith(f"boss --data-dir {tmp_path.resolve()} ai interview-prep <jd_text> --resume test-resume")
+	assert next_action == f"boss --data-dir {tmp_path.resolve()} ai interview-prep --help"
 	assert "--jd" not in next_action
 
 	# prompt 含 JD、简历与语气
@@ -156,9 +156,9 @@ def test_ai_cover_letter_requires_jd_or_job_id(tmp_path):
 	assert parsed["ok"] is False
 	assert parsed["error"]["code"] == "INVALID_PARAM"
 	assert "需要指定 --jd 或 --job-id" in parsed["error"]["message"]
-	search_hint = f"boss --data-dir {tmp_path.resolve()} search <关键词>"
+	search_hint = f"boss --data-dir {tmp_path.resolve()} search --help"
 	assert parsed["hints"]["next_actions"] == [search_hint]
-	assert search_hint in parsed["error"]["recovery_action"]
+	assert f"boss --data-dir {tmp_path.resolve()} search <关键词>" in parsed["error"]["recovery_action"]
 
 
 def test_ai_cover_letter_reports_cache_miss_for_job_id(tmp_path):

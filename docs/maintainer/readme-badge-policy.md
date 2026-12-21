@@ -66,16 +66,20 @@
 
 ---
 
-## 当前首页 badge 清单（2026-11 核对）
+## 当前首页 badge 清单（2026-12 核对）
 
 | Badge | 来源 | 类型 | 状态 |
 |-------|------|------|------|
 | Python ≥3.11 | img.shields.io | 兼容性 | 允许 |
 | License MIT | img.shields.io | 许可证 | 允许 |
-| GitHub Release | img.shields.io | 分发 / 版本 | 允许 |
+| CI | github.com | 构建 / 质量 | 允许 |
+| GitHub Release | img.shields.io | 分发 / 版本 | 允许；只展示 stable latest，prerelease 不参与 |
+| PyPI | img.shields.io | 分发 / 版本 | 允许；prerelease 不上 PyPI |
 | PyPI Downloads | img.shields.io | 分发 | 允许 |
 | PRs Welcome | img.shields.io | 贡献入口 | 允许 |
 | MCP Toplist | mcptoplist.com | 第三方目录站 | **已移除**：外部提交于 2026-07-28（`366c71d`）加入，与本文「二类：默认不允许」冲突，2026-11 移除 |
+
+发版顺序也会影响 badge 语义：稳定版只有在 PyPI 与 GHCR 都完成后才创建公开 GitHub Release；prerelease 不会上 PyPI、不会推进 GHCR `latest`，且 GitHub Release 标记为 prerelease。因此首页的 GitHub Release / PyPI 版本 badge 只应反映已完成分发门禁的稳定版本。
 
 `tests/test_open_source_docs.py::test_readme_badges_come_from_approved_sources` 会检查 README 中英的 badge 图片主机是否在白名单内。新增第三方 badge 前，先更新本章与测试白名单。
 

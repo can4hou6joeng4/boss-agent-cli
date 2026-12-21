@@ -1,0 +1,212 @@
+"""发布工作流的离线不变量：顺序、幂等、prerelease 与 Release 正文来源。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import tomllib
+
+import pytest
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW_PATH = ROOT / ".github/workflows/release.yml"
+REPO_URL = "https://github.com/can4hou6joeng4/boss-agent-cli"
+
+
+def _workflow() -> dict:
+	return yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
+
+
+def _needs(job: dict) -> list[str]:
+	value = job.get("needs", [])
+	return [value] if isinstance(value, str) else value
+
+
+def _run_text(job: dict) -> str:
+	return "\n".join(str(step.get("run", "")) for step in job["steps"])
+
+
+def _action(job: dict, prefix: str) -> dict:
+	return next(step for step in job["steps"] if str(step.get("uses", "")).startswith(prefix))
+
+
+def test_preflight_classifies_tags_and_validates_release_notes():
+	jobs = _workflow()["jobs"]
+	preflight = jobs["preflight"]
+
+	assert preflight["outputs"]["version"] == "${{ steps.release-kind.outputs.version }}"
+	assert preflight["outputs"]["prerelease"] == "${{ steps.release-kind.outputs.prerelease }}"
+
+	classify = next(step for step in preflight["steps"] if step.get("id") == "release-kind")
+	assert classify["env"]["TAG"] == "${{ github.ref_name }}"
+	assert "((a|b|rc)[0-9]+)?" in classify["run"]
+	assert "docs/releases/$VERSION.md" in _run_text(preflight)
+
+
+def test_pypi_publish_is_idempotent_and_stable_only():
+	job = _workflow()["jobs"]["publish-pypi"]
+	step = next(step for step in job["steps"] if step.get("name") == "Publish to PyPI")
+
+	assert job["if"] == "${{ needs.preflight.outputs.prerelease == 'false' }}"
+	run = _run_text(job)
+	assert "uv publish --trusted-publishing automatic --check-url https://pypi.org/simple" in run
+	assert "dist/*.whl" in run
+	assert "dist/*.tar.gz" in run
+	assert "|| true" not in run
+	assert job["permissions"]["id-token"] == "write"
+	# 当前真实发布凭据是 token；只有移除该 env/secret 后才能启用 OIDC attestations。
+	assert step["env"]["UV_PUBLISH_TOKEN"] == "${{ secrets.PYPI_API_TOKEN }}"
+	assert "不会上传 OIDC attestations" in WORKFLOW_PATH.read_text(encoding="utf-8")
+
+
+def test_verified_dist_artifact_overwrites_on_rerun():
+	preflight = _workflow()["jobs"]["preflight"]
+	upload = _action(preflight, "actions/upload-artifact@")
+
+	assert upload["with"]["overwrite"] is True
+
+
+def test_github_release_runs_only_after_pypi_and_ghcr():
+	jobs = _workflow()["jobs"]
+	release = jobs["release"]
+
+	assert {"preflight", "publish-pypi", "container"} <= set(_needs(release))
+	assert "release" not in _needs(jobs["publish-pypi"])
+	assert "release" not in _needs(jobs["container"])
+	assert "!cancelled()" in release["if"]
+	assert "needs.preflight.result == 'success'" in release["if"]
+	assert "needs.container.result == 'success'" in release["if"]
+	assert (
+		"(needs.preflight.outputs.prerelease == 'true' && "
+		"needs.publish-pypi.result == 'skipped')"
+	) in release["if"]
+
+
+def test_only_the_final_job_creates_a_github_release():
+	jobs = _workflow()["jobs"]
+	creators = {
+		name
+		for name, job in jobs.items()
+		if any(str(step.get("uses", "")).startswith("softprops/action-gh-release@") for step in job.get("steps", []))
+	}
+	assert creators == {"release"}
+
+
+def test_prerelease_does_not_push_ghcr_latest():
+	job = _workflow()["jobs"]["container"]
+	build = job["steps"][-1]
+	run = _run_text(job)
+	guard = 'if [[ "$PRERELEASE" != "true" ]]'
+
+	assert build["env"]["PRERELEASE"] == "${{ needs.preflight.outputs.prerelease }}"
+	assert 'docker push "$image:$VERSION"' in run
+	assert 'docker push "$image:latest"' in run
+	first = run.index(guard)
+	second = run.index(guard, first + 1)
+	assert first < run.index('tags+=(-t "$image:latest")')
+	assert second < run.index('docker push "$image:latest"')
+
+
+def test_github_release_uses_versioned_body_and_generated_notes():
+	release = _workflow()["jobs"]["release"]
+	action = _action(release, "softprops/action-gh-release@")
+	options = action["with"]
+
+	assert options["body_path"] == "docs/releases/${{ needs.preflight.outputs.version }}.md"
+	assert options["generate_release_notes"] is True
+	assert options["draft"] is True
+	assert options["prerelease"] == "${{ needs.preflight.outputs.prerelease == 'true' }}"
+	assert options["make_latest"] == "${{ needs.preflight.outputs.prerelease == 'false' }}"
+
+
+def test_github_release_publishes_draft_only_after_assets_are_present():
+	release = _workflow()["jobs"]["release"]
+	create_index = next(
+		index
+		for index, step in enumerate(release["steps"])
+		if str(step.get("uses", "")).startswith("softprops/action-gh-release@")
+	)
+	publish_index = next(
+		index
+		for index, step in enumerate(release["steps"])
+		if step.get("name") == "Publish verified GitHub Release draft"
+	)
+	publish = release["steps"][publish_index]
+
+	assert create_index < publish_index
+	assert publish["env"]["PRERELEASE"] == "${{ needs.preflight.outputs.prerelease }}"
+	assert '(.assets | length) == 2' in publish["run"]
+	assert '--draft=false' in publish["run"]
+	assert 'jq -r .isDraft' in publish["run"]
+
+
+def test_registry_stays_non_blocking_and_stable_only():
+	registry = _workflow()["jobs"]["registry"]
+
+	assert {"preflight", "release", "container"} <= set(_needs(registry))
+	assert registry["continue-on-error"] is True
+	assert registry["if"] == "${{ needs.preflight.outputs.prerelease == 'false' }}"
+
+
+def test_registry_installs_pinned_and_checksummed_publisher():
+	registry = _workflow()["jobs"]["registry"]
+	install = next(step for step in registry["steps"] if step.get("name") == "Install mcp-publisher")
+
+	assert install["env"]["MCP_PUBLISHER_VERSION"] == "v1.8.21"
+	assert install["env"]["MCP_PUBLISHER_SHA256"] == (
+		"ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59"
+	)
+	assert "sha256sum -c -" in install["run"]
+
+
+def test_registry_derives_image_from_github_repository_and_reports_failure():
+	registry = _workflow()["jobs"]["registry"]
+	run = _run_text(registry)
+	report = next(step for step in registry["steps"] if step.get("name") == "Report MCP Registry recovery")
+
+	assert 'image="ghcr.io/${GITHUB_REPOSITORY,,}:"' in run
+	assert "ghcr.io/can4hou6joeng4/boss-agent-cli:" not in run
+	assert report["if"] == "failure()"
+	assert "$GITHUB_STEP_SUMMARY" in report["run"]
+	assert "rerun the failed `registry` job" in report["run"]
+
+
+def test_project_urls_point_to_changelog_and_releases():
+	project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+	urls = project["urls"]
+
+	assert urls["Changelog"] == f"{REPO_URL}/blob/master/CHANGELOG.md"
+	assert urls["Releases"] == f"{REPO_URL}/releases"
+
+
+def test_release_notes_have_no_relative_links_and_pin_repo_links_to_tag():
+	link = re.compile(r"\]\(([^)\s]+)")
+	checked = 0
+	for path in sorted((ROOT / "docs/releases").glob("*.md")):
+		version = path.stem
+		for target in link.findall(path.read_text(encoding="utf-8")):
+			checked += 1
+			if target.startswith(("#", "mailto:", "http://", "https://")):
+				if target.startswith(f"{REPO_URL}/blob/"):
+					assert target.startswith(f"{REPO_URL}/blob/v{version}/"), (
+						f"{path.name} 的仓库内链接必须 pin 到 v{version}: {target}"
+					)
+				continue
+			pytest.fail(f"{path.name} 含 Release 页无法解析的相对链接: {target}")
+	assert checked >= 3
+
+
+def test_maintainer_docs_describe_the_release_contract():
+	checklist = (ROOT / "docs/maintainer/release-checklist.md").read_text(encoding="utf-8")
+	badge_policy = (ROOT / "docs/maintainer/readme-badge-policy.md").read_text(encoding="utf-8")
+
+	assert "--check-url https://pypi.org/simple" in checklist
+	assert "body_path" in checklist
+	assert "first created as a draft" in checklist
+	assert "overwrite: true" in checklist
+	assert "SHA-256" in checklist
+	assert "make_latest: false" in checklist
+	assert "2026-12" in badge_policy
+	assert "prerelease" in badge_policy

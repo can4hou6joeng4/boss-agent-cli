@@ -14,6 +14,8 @@ for feature batches and major versions for breaking changes.
 
 - The release has a single coherent theme.
 - Breaking changes are called out in `CHANGELOG.md`.
+- `docs/releases/<version>.md` exists and is Release-page ready: repository links are absolute and pinned to `v<version>`; `release.yml` validates the file before building.
+- `pyproject.toml` `[project.urls]` keeps `Changelog` and `Releases` entries pointing at `CHANGELOG.md` and GitHub Releases.
 - CLI JSON envelope changes are documented.
 - `boss schema --format native` still describes the released capability surface.
 - `llms.txt` 的 `Current version` 与能力计数（顶层命令 / 一级招聘者子命令 / MCP 工具）已随本次发版更新；`tests/test_agent_docs.py` 会对照代码校验，漏改会直接失败。
@@ -120,16 +122,57 @@ uv run python scripts/verify_release.py --artifacts dist/release-check --tag vX.
 git push origin vX.Y.Z
 ```
 
-The release workflow runs tests, builds the package, creates a GitHub Release, and publishes to PyPI with:
+The tag workflow runs the preflight gates and builds the accepted artifacts first.
+Stable tags then publish to PyPI and push the versioned GHCR image in parallel;
+only after both channels succeed does the workflow create the public GitHub Release.
+A failed PyPI or GHCR run leaves no Release page advertising an unavailable install
+path. The Release is first created as a draft, both accepted distribution assets are
+uploaded, and a final explicit step publishes the draft; a rerun never exposes a
+prerelease with only one asset. The preflight handoff artifact uses
+`overwrite: true`, so retrying a run cannot fail on the fixed artifact name.
+
+PyPI publishing is idempotent across reruns:
 
 ```bash
-uv publish
+uv publish --trusted-publishing automatic --check-url https://pypi.org/simple dist/*.whl dist/*.tar.gz
 ```
+
+`--check-url` asks the simple index which files already exist and skips
+byte-identical uploads before publishing; after an upload error uv checks the index
+again. That makes a rerun after a partial upload continue with the missing files.
+A same-name file with different bytes is not silently replaced.
+While the `PYPI_API_TOKEN` secret is configured, `UV_PUBLISH_TOKEN` makes `uv` use
+token authentication and no OIDC attestations are produced. After the PyPI trusted
+publisher is configured, remove that secret to switch to OIDC; until then keep it,
+because deleting the only publication credential would break stable releases.
+
+Prerelease tags (`vX.Y.ZrcN` / `vX.Y.ZbN`) still run the full preflight and artifact
+checks, but do not publish to PyPI, do not push GHCR `latest`, and do not publish to
+the MCP Registry. Their GitHub Release is marked `prerelease` with
+`make_latest: false`. They still upload the accepted wheel/sdist for testing through
+the same draft-then-publish flow.
+
+The workflow verifies the `mcp-publisher` Linux amd64 archive against the pinned
+SHA-256 for v1.8.21 before installation and derives the OCI image address from
+`${GITHUB_REPOSITORY,,}` rather than a hard-coded owner. Registry publication remains
+non-blocking because it is a discovery channel; if it fails, the job writes a
+recovery notice to the workflow summary. Confirm the GHCR package is public, then
+rerun the failed `registry` job without republishing the other channels.
+
+The GitHub Release body comes from `docs/releases/<version>.md` via `body_path`
+while `generate_release_notes: true` keeps GitHub's generated PR list. The action
+prepends the tracked body to the generated list, and reruns regenerate both from
+the same tag. Release-note links that point inside this repository must use
+`https://github.com/can4hou6joeng4/boss-agent-cli/blob/v<version>/...`, not relative
+paths that break on the Release page.
 
 ## 6. Post-release
 
 - Confirm the GitHub Release exists.
+- Confirm the release body contains `docs/releases/<version>.md` followed by the generated PR list.
+- Confirm repository links in the release body use the `blob/v<version>/` prefix and resolve.
 - Confirm PyPI shows the new version.
+- Confirm the GitHub Release and PyPI badges only advance after the stable channels finish; a prerelease must not update the PyPI version/download badges or GHCR `latest`.
 - Confirm `uv tool install --upgrade boss-agent-cli` can install the release.
 - Verify the published version in a fresh temporary environment (replace `X.Y.Z`):
 

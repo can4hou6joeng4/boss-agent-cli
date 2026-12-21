@@ -6,25 +6,29 @@ The shortest path for an AI agent: discover capabilities first, then use fine-gr
 
 ## 1) Install and prepare the environment
 
+Install with `uv`, or use `pipx install boss-agent-cli` or `pip install boss-agent-cli` in your preferred environment.
+
 ```bash
-# Recommended options (pick one)
-uv tool install boss-agent-cli   # uv: fast, isolated
-pipx install boss-agent-cli      # pipx: isolated
-pip install boss-agent-cli       # pip
+uv tool install boss-agent-cli
+```
 
-# Install the browser kernel used during login: under uv tool / pipx, patchright
-# is not on PATH; boss doctor prints a runnable install command when it is missing
-boss doctor
+Discover capabilities offline before requesting an account or browser.
 
-# Run diagnostics and log in
-boss doctor
+```bash
+boss schema --format native
+boss --json platforms
+```
+
+Check for `"ok": true`, a command catalog in `data.commands`, and the default platform `zhipin` in `data.default`. MCP clients can call `boss_schema` with `{"format":"native"}` for the same catalog.
+
+For optional diagnostics, run `boss doctor` once. It checks site connectivity by default and prints a browser installation command if needed. Read `data.summary` and `data.checks`. A successful envelope only confirms that the diagnostic ran.
+
+For authenticated platform access, have the operator sign in from their terminal. Check the saved session locally with `boss status`. Use `boss status --live` only when an online read-only check is needed.
+
+```bash
 boss login
 boss status
 ```
-
-Success criteria:
-- `boss doctor` returning `ok=true` only means the diagnostic command ran successfully; completion also requires `data.summary == "healthy"` (handle `degraded` / `broken` via their `recovery_action` and rerun)
-- `boss status` returns layered local login health; use `boss status --live` only when you need an online read-only probe
 
 If you plan to wire the CLI into an agent host instead of running commands manually in a terminal, start with [Agent Host Examples](agent-hosts.en.md).
 

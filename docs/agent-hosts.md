@@ -37,6 +37,14 @@
 4. 用户提到福利要求时，优先把条件落到 `--welfare`。
 5. 长流程始终保存显式 `run_id`，用 status/resume/stop 管理，不扫描“最新任务”。
 
+## 宿主独立核对网页
+
+需要单独查看网页时，已安装 `ego-browser` 的宿主默认优先用 ego lite。先读 `ego-browser skill`，再按 [Codex 只读示例](integrations/codex.md#independent-browser-checks) 核对公开仓库。CLI 的 `--browser-source auto` 仍按 CDP → headless 选择浏览器通道。ego lite 登录不会自动同步 CLI 凭据。
+
+- 一个目标只用一个 TaskSpace。需要人工登录或验证时，调用 `task.handOff()` 后停止。用户主动接管时立即停止。仅在用户明确交还控制权后回到原空间。
+- 遇到风控、安全页或 `RATE_LIMITED`，停止并保留断点。禁止切换浏览器重试或自行清锁。限制解除后由用户显式恢复。遇到 `ACTION_UNCONFIRMED` 先核对原操作结果，禁止自动重放。
+- 仅在成功后另起一轮调用 `task.finish({ keep: [] })`，保留用户的页面。不要把页面内容或凭据写入日志。
+
 ## 相关文档
 
 - [推荐 AI 模型与入口](integrations/ai-models.md) — Claude 4.7 / GPT-5 / DeepSeek-V3 / Qwen3 等最新模型配置示例

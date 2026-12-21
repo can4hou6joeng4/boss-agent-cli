@@ -53,9 +53,9 @@ def test_init_with_template(tmp_path):
 	assert parsed["data"] == {"action": "init", "name": "myresume", "template": "default"}
 	assert parsed["hints"]["next_actions"] == [
 		_hint("resume show myresume", tmp_path),
-		_hint("resume edit myresume --field title --value <新标题>", tmp_path),
+		_hint("resume edit --help", tmp_path),
 		_hint("me", tmp_path),
-		_hint("resume import <path>", tmp_path),
+		_hint("resume import --help", tmp_path),
 	]
 
 
@@ -134,7 +134,7 @@ def test_show_existing(tmp_path):
 	assert parsed["data"]["personal_info"] == {"items": [], "layout": "inline"}
 	assert parsed["data"]["modules"] == []
 	assert parsed["hints"]["next_actions"] == [
-		_hint("resume edit showme --field title --value <新标题>", tmp_path),
+		_hint("resume edit --help", tmp_path),
 		_hint("resume export showme --format json", tmp_path),
 	]
 
@@ -267,7 +267,7 @@ def test_edit_name_field_points_to_clone(tmp_path):
 	assert result.exit_code == 1
 	parsed = json.loads(result.output)
 	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.edit')
-	assert parsed["hints"]["next_actions"] == [_hint("resume clone oldname <新名>", tmp_path)]
+	assert parsed["hints"]["next_actions"] == [_hint("resume clone --help", tmp_path)]
 	assert "clone" in parsed["error"]["recovery_action"]
 
 	shown = json.loads(_invoke(runner, tmp_path, ["show", "oldname"]).output)
@@ -503,7 +503,7 @@ def test_import_parse_failure_points_at_export_template(tmp_path):
 	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "UTF-8" in parsed["error"]["recovery_action"]
 	assert parsed["hints"]["next_actions"] == [
-		_hint("resume export <简历> --format json", tmp_path),
+		_hint("resume export --help", tmp_path),
 		_hint("resume list", tmp_path),
 	]
 
@@ -518,7 +518,7 @@ def test_import_malformed_structure_points_at_export_template(tmp_path):
 	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "解析失败" in parsed["error"]["message"]
 	assert parsed["hints"]["next_actions"] == [
-		_hint("resume export <简历> --format json", tmp_path),
+		_hint("resume export --help", tmp_path),
 		_hint("resume list", tmp_path),
 	]
 	assert "export" in parsed["error"]["recovery_action"]
@@ -566,7 +566,7 @@ def test_import_missing_file_points_at_import_flow(tmp_path):
 	_assert_error_envelope(parsed, "INVALID_PARAM", command='resume.import')
 	assert "不存在" in parsed["error"]["message"]
 	assert parsed["error"]["recovery_action"] == _hint("resume import <简历JSON路径>", tmp_path)
-	assert parsed["hints"]["next_actions"] == [_hint("resume import <file>", tmp_path), _hint("resume list", tmp_path)]
+	assert parsed["hints"]["next_actions"] == [_hint("resume import --help", tmp_path), _hint("resume list", tmp_path)]
 
 
 def test_import_non_utf8_file_returns_invalid_param(tmp_path):
@@ -764,7 +764,7 @@ def test_applications_empty_hints_point_to_link(tmp_path):
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert parsed["data"] == []
-	assert parsed["hints"]["next_actions"] == [_hint("resume link apptest <security_id> <job_id>", tmp_path)]
+	assert parsed["hints"]["next_actions"] == [_hint("resume link --help", tmp_path)]
 
 
 def test_relink_resume_keeps_title_company_and_tracking(tmp_path):

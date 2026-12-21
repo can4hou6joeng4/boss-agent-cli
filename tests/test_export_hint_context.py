@@ -85,6 +85,11 @@ def _replay(action, data_dir, **placeholders):
 	return json.loads(result.stdout)
 
 
+def _replay_help(action, data_dir):
+	result = CliRunner().invoke(cli, _hint_args(action, data_dir))
+	assert result.exit_code == 0, result.output
+
+
 def test_export_file_followups_keep_original_directory(export_context, tmp_path):
 	data_dir = export_context
 	result = _run(data_dir, "export", "Python", "-o", str(tmp_path / "jobs.csv"))
@@ -92,8 +97,9 @@ def test_export_file_followups_keep_original_directory(export_context, tmp_path)
 	actions = json.loads(result.stdout)["hints"]["next_actions"]
 	commands = [_hint_args(action, data_dir)[2] for action in actions]
 	assert commands == ["search", "recommend"]
-	# 登录态只在原目录：search 提示丢了目录就会在 AuthManager 处失败。
-	assert _replay(actions[0], data_dir)["ok"] is True
+	assert _hint_args(actions[0], data_dir)[2:] == ["search", "--help"]
+	# 登录态只在原目录：帮助命令也必须保留原目录前缀。
+	_replay_help(actions[0], data_dir)
 
 
 def test_export_stdout_followup_replays_in_original_directory(export_context, tmp_path):
@@ -102,7 +108,11 @@ def test_export_stdout_followup_replays_in_original_directory(export_context, tm
 	assert result.exit_code == 0, result.output
 	(action,) = json.loads(result.stdout)["hints"]["next_actions"]
 	output = tmp_path / "jobs.csv"
-	payload = _replay(action, data_dir, **{"file.csv": str(output)})
+	assert _hint_args(action, data_dir)[2:] == ["export", "--help"]
+	prefix = _hint_args(action, data_dir)[:2]
+	payload = json.loads(CliRunner().invoke(
+		cli, ["--json", *prefix, "export", "Python", "-o", str(output)]
+	).stdout)
 	assert payload["data"]["path"] == str(output)
 	assert output.exists()
 
@@ -113,7 +123,11 @@ def test_export_html_content_followup_replays_in_original_directory(export_conte
 	assert result.exit_code == 0, result.output
 	(action,) = json.loads(result.stdout)["hints"]["next_actions"]
 	output = tmp_path / "jobs.html"
-	payload = _replay(action, data_dir, **{"<path>": str(output)})
+	assert _hint_args(action, data_dir)[2:] == ["export", "--help"]
+	prefix = _hint_args(action, data_dir)[:2]
+	payload = json.loads(CliRunner().invoke(
+		cli, ["--json", *prefix, "export", "Python", "--format", "html", "-o", str(output)]
+	).stdout)
 	assert payload["data"]["format"] == "html"
 	assert output.exists()
 
@@ -124,8 +138,9 @@ def test_export_unparsable_url_retry_replays_in_original_directory(export_contex
 	assert result.exit_code == 1, result.output
 	parsed = json.loads(result.stdout)
 	(action,) = parsed["hints"]["next_actions"]
-	assert action in parsed["error"]["recovery_action"]
-	assert _replay(action, data_dir)["ok"] is True
+	assert _hint_args(action, data_dir)[2:] == ["export", "--help"]
+	_replay_help(action, data_dir)
+	assert "export <关键词>" in parsed["error"]["recovery_action"]
 
 
 @pytest.mark.parametrize(
@@ -149,6 +164,7 @@ def test_export_argument_errors_point_at_same_directory(export_context, args, me
 	assert parts.count("export") == 2
 	if has_next_action:
 		(action,) = parsed["hints"]["next_actions"]
-		assert _replay(action, data_dir)["ok"] is True
+		assert _hint_args(action, data_dir)[2:] == ["export", "--help"]
+		_replay_help(action, data_dir)
 	else:
 		assert parsed["hints"] is None

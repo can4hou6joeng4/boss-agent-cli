@@ -32,7 +32,7 @@ def test_resume_edit_hint_puts_options_before_the_separator(tmp_path):
 	runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "resume", "init", "--name=-draft"])
 	out = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "resume", "show", "--", "-draft"])
 	hints = json.loads(out.output)["hints"]["next_actions"]
-	assert any(h.endswith("resume edit --field title --value <新标题> -- -draft") for h in hints)
+	assert any(h.endswith("resume edit --help") for h in hints)
 
 
 def test_resume_link_hint_protects_both_ids(tmp_path):
@@ -129,4 +129,4 @@ def test_resume_hints_keep_positional_first_for_plain_names(tmp_path):
 	runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "resume", "init", "--name=plain"])
 	out = runner.invoke(cli, ["--data-dir", str(tmp_path), "--json", "resume", "show", "plain"])
 	hints = json.loads(out.output)["hints"]["next_actions"]
-	assert any(h.endswith("resume edit plain --field title --value <新标题>") for h in hints)
+	assert any(h.endswith("resume edit --help") for h in hints)
