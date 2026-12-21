@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [4.2.2] - 2026-12-21
+
+[4.2.2 发行说明 / Release notes](docs/releases/4.2.2.md)
+
+### Security
+
+- 写请求已派发后命中 HTTP 429 或业务码 9 时，招聘者 `hr collect` / `hr accept-resume` 与求职者 `boss greet` / `boss apply` / `boss exchange` / `boss mark` 现在返回 `ACTION_UNCONFIRMED` 并标记 `outcome_unknown=true` 与 `replay_safe=false`，避免 Agent 按可重试错误码重放已发出的写操作；经预约门禁的求职者写命令在结果未知时保留本地预约。平台原始码 9 与共享请求冷却保留；读取与写前只读预检命中限流仍返回可重试的 `RATE_LIMITED`，行为不变。
+
 ## [4.2.1] - 2026-12-21
 
 [4.2.1 发行说明 / Release notes](docs/releases/4.2.1.md)
