@@ -679,6 +679,20 @@ class _BaseHttpClient:
 					cancellable_sleep(cooldown or 0.0, check=self._check_cdp_risk_lock)
 				continue
 
+			# 写请求已派发，平台在响应体里回传 429 / code 9：服务端已收到请求，
+			# 结果未知，不能给「等待后重试」的可重试语义——Agent 据错误码重放就是
+			# 重复写入。保留平台原始码，另用 __cli_error_code__ 承载结果未知（与
+			# 聊天页 _page_rate_limit_failure、_unconfirmed_http_response 同口径）。
+			# 读请求 write_possible=False 不打标记，限流仍可重试（预检 / 只读读取）。
+			if limited and write_possible and isinstance(data, dict):
+				data["__cli_error_code__"] = "ACTION_UNCONFIRMED"
+				_details = data.get("__cli_error_details__")
+				_details = dict(_details) if isinstance(_details, dict) else {}
+				_details.setdefault("outcome_unknown", True)
+				_details.setdefault("replay_safe", False)
+				_details.setdefault("platform_code", self._CODE_RATE_LIMITED)
+				data["__cli_error_details__"] = _details
+
 			if self._ADD_ENDPOINT_HINT and isinstance(data, dict):
 				data.setdefault("__cli_endpoint_hint__", url)
 			return cast("dict[str, Any]", data)

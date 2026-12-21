@@ -60,11 +60,12 @@ class BossPlatform(Platform):
 			code = "TOKEN_REFRESH_FAILED" if classify_code_37(response) == "token_expired" else "ENVIRONMENT_RISK"
 			return code, response_message(response)
 		cli_code = response.get("__cli_error_code__")
-		if (
-			response.get("code") == -1
-			and isinstance(cli_code, str)
-			and cli_code in {"ACTION_UNCONFIRMED", "NETWORK_ERROR"}
-		):
+		# 客户端在传输层给「写请求已派发」的响应挂 __cli_error_code__（如写端点命中
+		# 429 / code 9 后结果未知）。这些响应保留平台原始 code（不再是 -1），旧门禁
+		# 只认 code==-1 会把它们退回可重试的 RATE_LIMITED，Agent 据错误码重放已发出的
+		# 写操作。与招聘者侧 zhipin_recruiter.parse_error 同口径：只认客户端明确标注
+		# 的结果状态码，读路径不打该标记，行为不变。
+		if isinstance(cli_code, str) and cli_code in {"ACTION_UNCONFIRMED", "NETWORK_ERROR"}:
 			return str(cli_code), response_message(response)
 		return self._classify_platform_error(response, _ERROR_CODE_MAP)
 

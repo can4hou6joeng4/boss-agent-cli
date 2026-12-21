@@ -430,6 +430,20 @@ class BrowserSession:
 							retry_after_seconds(limit.get("retry_after") if isinstance(limit, dict) else None) or 0.0,
 						)
 					)
+				# 写请求已派发，页面 fetch 命中 429 / code 9：服务端已收到请求，结果
+				# 未知，不能给「等待后重试」语义——Agent 据错误码重放就是重复写入。
+				# 与 httpx 通道 _request、聊天页 _page_rate_limit_failure 同口径：保留
+				# 平台原始码，另用 __cli_error_code__ 承载结果未知。读请求（含写前只读
+				# 预检）write_possible=False，不打标记，限流仍可重试。
+				_write_possible = endpoint is None or endpoint.effect != "read"
+				if _write_possible and result.get("code") in (rate_code, str(rate_code)):
+					result["__cli_error_code__"] = "ACTION_UNCONFIRMED"
+					_details = result.get("__cli_error_details__")
+					_details = dict(_details) if isinstance(_details, dict) else {}
+					_details.setdefault("outcome_unknown", True)
+					_details.setdefault("replay_safe", False)
+					_details.setdefault("platform_code", rate_code)
+					result["__cli_error_details__"] = _details
 				security = result.pop("__cli_security_response__", None)
 				if isinstance(security, dict):
 					page_risk = platform_risk_page_response(
