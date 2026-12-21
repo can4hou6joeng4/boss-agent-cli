@@ -924,7 +924,7 @@ class BossRecruiterClient(_BaseHttpClient):
 		expected_bits: list[str],
 		extra: dict[str, Any] | None = None,
 	) -> dict[str, Any]:
-		"""页面请求被限流：统一冷却已写入，动作结果保守返回未确认。"""
+		"""写脚本已派发，限流或未观察到发送帧都不能证明动作未生效。"""
 		path = rate_limit.get("path")
 		payload = self._chat_action_failure_data(
 			action=action,
@@ -946,11 +946,15 @@ class BossRecruiterClient(_BaseHttpClient):
 		response = self._chat_action_failure_response(
 			message=(
 				f"BOSS 直聘限流（页面请求 {path or '/wapi/'} 返回 HTTP 429 / code 9）；"
-				"统一请求冷却已记录，动作结果未确认，请冷却后先核对聊天记录"
+				"动作结果未确认，请冷却后先核对聊天记录，勿自动重试"
 			),
 			payload=payload,
+			error_code="ACTION_UNCONFIRMED",
 		)
 		response["code"] = ep.CODE_RATE_LIMITED
+		response["__cli_error_details__"].update(
+			platform_code=ep.CODE_RATE_LIMITED, outcome_unknown=True, replay_safe=False
+		)
 		response["__cli_rate_limit__"] = {"retry_after": rate_limit.get("retry_after", "")}
 		return response
 

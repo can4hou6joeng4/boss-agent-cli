@@ -1025,7 +1025,9 @@ def _unwrap(
 	# INTERNAL_ERROR 在平台响应路径上只由布尔 code 产生，文案即「无法判定操作
 	# 结果」，写步骤同样必须拦下（Issue #3225）。
 	replay_safe = not (code == "ACTION_UNCONFIRMED" or (code in {"UNKNOWN", "INTERNAL_ERROR"} and write))
-	if not replay_safe and context is not None:
+	if isinstance(details, dict) and details.get("replay_safe") is False:
+		replay_safe = False
+	if not replay_safe and context is not None and code not in RISK_ERROR_CONTRACTS:
 		recovery = _unconfirmed_write_recovery(context, check_command)
 	raise WorkflowActionError(
 		code,
