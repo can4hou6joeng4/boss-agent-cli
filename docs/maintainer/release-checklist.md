@@ -12,6 +12,7 @@ for feature batches and major versions for breaking changes.
 
 ## 1. Confirm scope
 
+- Release-note writing discipline: `docs/releases/<version>.md` is written once on release day and is never edited while the batch is still accumulating; during development, changes land in the `CHANGELOG.md` `[Unreleased]` section and only move into a dated version section (with its release note) when the batch ships. This keeps CHANGELOG, release notes and GitHub Releases from drifting into three competing records.
 - The release has a single coherent theme.
 - Breaking changes are called out in `CHANGELOG.md`.
 - `docs/releases/<version>.md` exists and is Release-page ready: repository links are absolute and pinned to `v<version>`; `release.yml` validates the file before building.

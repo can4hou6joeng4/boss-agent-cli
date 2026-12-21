@@ -10,6 +10,8 @@ Use [uv](https://docs.astral.sh/uv/getting-started/installation/) to install the
 uv tool install boss-agent-cli
 ```
 
+On Windows (PowerShell), or anywhere pipx is preferred, use `py -m pip install --user pipx`, then `pipx ensurepath` (reopen the terminal) and `pipx install boss-agent-cli`. On Chinese Windows consoles, set `$env:PYTHONUTF8='1'` first if console output is garbled. CI verifies console argument encoding on Windows (`tests/test_console_argv_809.py`).
+
 After installation, run these checks without an account, a browser, or a network connection.
 
 ```bash
