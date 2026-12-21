@@ -10,6 +10,8 @@
 uv tool install boss-agent-cli
 ```
 
+Windows（PowerShell）与未装 uv 的环境也可以用 pipx：`py -m pip install --user pipx` → `pipx ensurepath`（重开终端）→ `pipx install boss-agent-cli`。中文 Windows 控制台若出现中文乱码，先执行 `$env:PYTHONUTF8='1'`。CI 在 Windows 上验证控制台参数编码（`tests/test_console_argv_809.py`）。
+
 安装后可离线执行以下检查，无需登录或浏览器。
 
 ```bash
