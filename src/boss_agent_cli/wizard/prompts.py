@@ -13,6 +13,7 @@ import click
 
 from boss_agent_cli import display
 from boss_agent_cli.api.models import safe_text
+from boss_agent_cli.output import redact_sensitive_text
 from boss_agent_cli.wizard.catalog import GOALS, catalog_data
 from boss_agent_cli.wizard.models import WizardInput, WorkflowInputError, count_or_none
 from boss_agent_cli.wizard.runner import has_blocked_step
@@ -131,9 +132,13 @@ def _menu_text(value: Any) -> str:
 	兜底：控制字符与孤立代理项都会原样到达终端，后者在严格 UTF-8 下抛
 	``UnicodeEncodeError``。两种菜单驱动都从 ``_augment_menu_options`` 取选项，
 	在那里统一清洗。
+
+	平台自由文本里可能嵌有 ``token=`` / ``wt2=`` / ``__zp_stoken__=`` 等凭据
+	形态（WZ-LEAK），先脱敏再清洗，与 ``render_error`` / ``_terminal_text``
+	同口径；控制字符清洗行为不变。
 	"""
 	# 只替换换行 / 制表符：标签里的连续空格是对齐用的，不能折叠。
-	return display.literal_text(value).replace("\n", " ").replace("\t", " ")
+	return display.literal_text(redact_sensitive_text(safe_text(value))).replace("\n", " ").replace("\t", " ")
 
 
 def _sanitized_option(item: MenuOption) -> MenuOption:
