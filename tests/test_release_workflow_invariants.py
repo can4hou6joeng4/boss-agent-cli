@@ -142,6 +142,23 @@ def test_github_release_publishes_draft_only_after_assets_are_present():
 	assert 'jq -r .isDraft' in publish["run"]
 
 
+def test_github_release_verifies_downloaded_asset_digests_before_publishing():
+	"""公开草稿前必须逐个核对 GitHub 资产的 sha256，而不是只看数量与后缀。"""
+	release = _workflow()["jobs"]["release"]
+	publish = next(
+		step for step in release["steps"] if step.get("name") == "Publish verified GitHub Release draft"
+	)
+	run = publish["run"]
+
+	# 取回 GitHub 上实际存储的资产，并用独立回执逐项比对摘要。
+	assert 'gh release download "$GITHUB_REF_NAME"' in run
+	assert 'python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts "$assets_dir"' in run
+	# 摘要核对必须发生在把草稿改为公开（--draft=false）之前。
+	assert run.index("--artifacts \"$assets_dir\"") < run.index("--draft=false")
+	# run 内不展开 `${{ }}`（与仓库全局约束一致）。
+	assert "${{" not in run
+
+
 def test_registry_stays_non_blocking_and_stable_only():
 	registry = _workflow()["jobs"]["registry"]
 

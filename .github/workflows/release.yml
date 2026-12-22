@@ -254,6 +254,12 @@ jobs:
             (.assets | map(.name) | any(endswith(".tar.gz")))
           ' > /dev/null <<< "$state"
           test "$(jq -r .isPrerelease <<< "$state")" = "$PRERELEASE"
+          assets_dir="$(mktemp -d)"
+          trap 'rm -rf "$assets_dir"' EXIT
+          gh release download "$GITHUB_REF_NAME" --dir "$assets_dir"
+          # 数量与后缀对上不代表内容一致：公开前把 GitHub 上实际存储的每个资产
+          # 取回来重算 sha256，与独立回执逐项比对，任一不符即失败且草稿保持未公开。
+          python3 scripts/release_receipt.py "$GITHUB_REF_NAME" --artifacts "$assets_dir"
           if [[ "$(jq -r .isDraft <<< "$state")" == "true" ]]; then
             gh release edit "$GITHUB_REF_NAME" --draft=false
           fi
