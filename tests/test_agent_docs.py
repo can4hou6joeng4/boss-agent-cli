@@ -298,6 +298,65 @@ def test_readme_recruiter_sections_cover_every_schema_subcommand():
 		assert "collect" in sections["group"], f"{path} 的招聘者命令分组缺少 collect"
 
 
+# README 按工作流列出的命令组；顶层命令守卫只能确认组名出现过，发现不了二级
+# 子命令清单的漂移（`ai config` / `ai reply` / `ai suggest` 曾整组漏列）。
+_SUBCOMMAND_GROUP_SECTIONS = ("ai", "crawl", "agent", "favorites", "preset", "shortlist")
+
+
+def _documented_group_subcommands(content: str, group: str) -> set[str]:
+	"""从 README 的代码片段里收集某命令组已列出的二级子命令。
+
+	兼容两种现有写法：紧凑斜杠式（`` `preset add/list/remove` ``）与逐条式
+	（`` `ai analyze-jd` `ai polish` ... `` / `` `boss ai config` ``）。
+	逐行解析并跳过代码围栏，避免 shell 续行或代码块内的反引号打断行内代码配对。
+	"""
+	documented: set[str] = set()
+	in_fence = False
+	for line in content.splitlines():
+		if line.lstrip().startswith("```"):
+			in_fence = not in_fence
+			continue
+		if in_fence:
+			continue
+		for span in re.findall(r"`([^`]+)`", line):
+			span = span.strip()
+			prefix = f"{group} "
+			if span.startswith(prefix):
+				remainder = span[len(prefix) :]
+			elif span.startswith(f"boss {group} "):
+				remainder = span[len(f"boss {group} ") :]
+			else:
+				continue
+			for name in re.split(r"[/\s]+", remainder):
+				name = name.strip()
+				if name:
+					documented.add(name)
+	return documented
+
+
+@pytest.mark.parametrize("group", _SUBCOMMAND_GROUP_SECTIONS)
+def test_readme_lists_every_subcommand_of_group(group: str):
+	"""README 的中英命令分组必须列出每个命令组的全部二级子命令。
+
+	既有守卫只覆盖顶层命令与 `hr` 子命令；`ai` / `crawl` / `agent` /
+	`favorites` / `preset` / `shortlist` 的二级子命令长期没有守卫，
+	`ai config`、`ai reply`、`ai suggest` 曾整组漏列。这里从真实 Click 命令树
+	取子命令名，按 README 现有写法提取比对，防止同类漂移复发。
+	"""
+	import click
+
+	from boss_agent_cli.main import cli
+
+	command = cli.commands[group]
+	assert isinstance(command, click.Group), f"{group} 应是命令组"
+	expected = set(command.commands)
+
+	for path in ("README.md", "README.en.md"):
+		documented = _documented_group_subcommands(_read(path), group)
+		missing = expected - documented
+		assert not missing, f"{path} 的 {group} 命令组缺少子命令: {sorted(missing)}"
+
+
 def test_contributing_documents_current_schema_version():
 	"""贡献指南的输出版本示例必须跟随运行时信封版本。"""
 	from boss_agent_cli.services.operation_identity import SCHEMA_VERSION
