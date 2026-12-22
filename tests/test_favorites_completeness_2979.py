@@ -35,17 +35,29 @@ def _invoke(tmp_path, pages: list[dict], *, tty: bool = False):
 	return result, platform, output.getvalue()
 
 
-@pytest.mark.parametrize("has_more", [True, False, None])
+@pytest.mark.parametrize(
+	"has_more",
+	[True, False, None, "true", "missing"],
+	ids=["true", "false", "null", "string", "missing"],
+)
 def test_repeated_favorites_page_reports_only_explicit_remaining_pages(tmp_path, has_more):
-	result, platform, _ = _invoke(tmp_path, [_page("job_demo", True), _page("job_demo", has_more)])
+	second = _page("job_demo", True)
+	if has_more == "missing":
+		second["zpData"].pop("hasMore")
+	else:
+		second["zpData"]["hasMore"] = has_more
+	result, platform, _ = _invoke(tmp_path, [_page("job_demo", True), second])
 	assert result.exit_code == 0, result.output
 	payload = json.loads(result.stdout)
-	assert payload["data"]["truncated"] is (has_more is True)
+	# 只有平台明确 hasMore=False 才能证明列表结束；null / 类型漂移 / 缺失
+	# 都只能报告前缀（与 friend_list_pages 同口径，Issue #3233）。
+	expected_truncated = has_more is not False
+	assert payload["data"]["truncated"] is expected_truncated
 	assert payload["data"]["pages_scanned"] == 2
 	assert payload["data"]["imported_count"] == 1
 	assert payload["data"]["active_count"] == 1
 	assert platform.job_favorites.call_count == 2
-	if has_more is True:
+	if expected_truncated:
 		assert "不完整" in " ".join(payload["hints"]["warnings"])
 		assert "重复页" in " ".join(payload["hints"]["operator_actions"])
 		assert "页数上限" not in " ".join(payload["hints"]["warnings"])
