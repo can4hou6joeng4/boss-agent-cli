@@ -10,6 +10,7 @@ import pytest
 
 from boss_agent_cli.api import endpoints
 from boss_agent_cli.api.client import BossClient
+from boss_agent_cli.services.pagination import MAX_TRUSTED_PAGE
 
 
 class _StubAuth:
@@ -55,6 +56,38 @@ def test_search_jobs_with_page():
 	client.search_jobs("python", page=3)
 	call = client._browser_request.call_args
 	assert call.kwargs["data"]["page"] == 3
+
+
+@pytest.mark.parametrize(
+	("supplied", "expected"),
+	[
+		(0, 1),
+		(-3, 1),
+		(True, 1),
+		("9", 9),
+		("not-a-page", 1),
+		(10**30, MAX_TRUSTED_PAGE),
+	],
+	ids=["zero", "negative", "bool", "digit-string", "non-digit", "overflow"],
+)
+def test_search_jobs_clamps_page_to_trusted_range(supplied, expected):
+	"""嵌入调用不经过 Click ``IntRange``，client 层必须自己钳制页码。"""
+	client = _make_client()
+	client.search_jobs("python", page=supplied)
+	assert client._browser_request.call_args.kwargs["data"]["page"] == expected
+
+
+def test_search_jobs_clamps_page_size_and_raw_params_override():
+	client = _make_client()
+	client.search_jobs("python", page_size=0)
+	assert client._browser_request.call_args.kwargs["data"]["pageSize"] == 1
+
+	client = _make_client()
+	client.search_jobs("python", raw_params={"page": 10**30, "pageSize": -1})
+	data = client._browser_request.call_args.kwargs["data"]
+	# raw_params 最后并入，不能绕开 command 层的可信区间。
+	assert data["page"] == MAX_TRUSTED_PAGE
+	assert data["pageSize"] == 1
 
 
 def test_search_jobs_all_filter_codes_applied():
