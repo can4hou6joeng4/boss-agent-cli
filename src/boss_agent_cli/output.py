@@ -73,12 +73,59 @@ _SENSITIVE_TEXT_PATTERNS = tuple(
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>__zp_stoken__)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		# BOSS 主会话 Cookie 名是 wt2 / at，不含 cookie / token 关键词，通用规则
 		# 匹配不到；登录链路的底层异常会带 `wt2=...` / `at=...` 明文（Issue #2337）。
-		# `at` 要求键前是非字母数字边界，`cat=` / `format=` 不会误伤。
-		rf"{_ASCII_KEY_BOUNDARY}(?P<key>wt2|at)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
+		# `at` 只认「非字母数字下划线前导」：`_ASCII_KEY_BOUNDARY` 的小写→大写转折
+		# 分支会让 `created_at=` / `updated_at=` 的 `at` 段命中，时间戳被遮成
+		# `created_[REDACTED]`；`that=` / `format=` 等常用词同理。复合键不再命中，
+		# 独立的 `at=abc`（BOSS 主 Cookie）仍在行首 / 空白 / 分隔符后正常遮掉。
+		rf"{_ASCII_KEY_BOUNDARY}(?P<key>wt2)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
+		rf"(?<![A-Za-z0-9_])(?P<key>at)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>api[_-]?key|authorization|cookie|credential|password|passwd|secret|session(?:[_-]?id)?|stoken|token)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>bearer)(?P<quote>)(?P<sep>\s+)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 	)
 )
+
+#: 已知厂商密钥前缀的裸密钥兜底：上面的规则只认 ``key=value`` 形态，服务端
+#: 回显、dict repr、URL query 里的明文密钥（JWT、GitHub / Slack / AWS / Google /
+#: GitLab / OpenAI 项目键等）不带键名，一律漏过。这一层只匹配厂商唯一前缀
+#: （`AKIA` / `AIza` 这类固定骨架 + 固定长度字符集），零启发式、零误伤；
+#: 高熵裸密钥启发式不做——会误伤 git sha / UUID / MD5。
+#: 遮蔽口径与 ``ai/service.py`` 的 ``mask_secret_like`` 一致：带 `-` / `_`
+#: 前缀的只遮尾段（保留品牌前缀骨架），JWT 整段遮成 ``[REDACTED]``。
+#: 尾部字符集不含 `=`，query 位 `key=eyJ...==` 的 padding 自动留在匹配之外。
+_KNOWN_SECRET_PATTERNS = (
+	# JWT 三段：`eyJ<header>.<payload>.<signature>`，各段都是 base64url。
+	# 整段遮掉；两段短片段（`eyJhbGciOi`）长度不足，不算真密钥。
+	re.compile(r"(?P<jwt>eyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]{4,})"),
+	# OpenAI 项目键 / OpenRouter：前缀本身即骨架，遮尾段。
+	re.compile(r"(?<![A-Za-z0-9_-])(?P<prefix>sk-proj-|rk-proj-|ak-proj-|sk-or-v1-)(?P<tail>[\w.-]+)"),
+	# legacy `sk-` / `ak-` / `rk-`：尾段至少 20 位，避免吃掉普通连字符词。
+	re.compile(r"(?P<prefix>(?<![A-Za-z0-9_-])(?:sk|ak|rk)-)(?P<tail>[\w.-]{20,})"),
+	# GitHub token（classic / oauth / user-to-server / server / refresh）。
+	re.compile(r"(?<![A-Za-z0-9_-])(?P<prefix>ghp_|gho_|ghu_|ghs_|ghr_)(?P<tail>[\w]{20,})"),
+	# Slack token（bot / app / user / legacy）：`-` 之后 10 位以上。
+	re.compile(r"(?<![A-Za-z0-9_-])(?P<prefix>xox[baprs]-)(?P<tail>[\w-]{10,})"),
+	# AWS Access Key ID：`AKIA` + 16 位大写字母数字。
+	re.compile(r"(?P<secret>AKIA[A-Z0-9]{16})(?![A-Z0-9])"),
+	# Google OAuth access token：`ya29.` + 尾段。
+	re.compile(r"(?P<secret>ya29\.[\w.-]+)"),
+	# GitLab PAT：`glpat-` + 20 位。
+	re.compile(r"(?<![A-Za-z0-9_-])(?P<prefix>glpat-)(?P<tail>[\w-]{20,})"),
+	# Google API key：`AIza` + 30 位以上 base64url 字符（常见形态共 39 位）。
+	re.compile(r"(?P<secret>AIza[\w-]{30,})(?![\w-])"),
+)
+
+
+def _mask_known_secret(match: re.Match[str]) -> str:
+	prefix = match.groupdict().get("prefix")
+	if prefix:
+		return f"{prefix}***"
+	return _REDACTED
+
+
+def _redact_known_secrets(text: str) -> str:
+	for pattern in _KNOWN_SECRET_PATTERNS:
+		text = pattern.sub(_mask_known_secret, text)
+	return text
 
 #: ``--token SECRET`` 这类空格分隔的命令行参数不满足 ``key=value`` 形态，
 #: 上面的通用规则匹配不到；恢复命令和向导 next_action 可以原样照抄，真实密钥
@@ -255,7 +302,8 @@ def redact_sensitive_text(message: str) -> str:
 	redacted = _URL_TOKEN_USERINFO.sub(_redact_token_userinfo, redacted)
 	for pattern in _SENSITIVE_TEXT_PATTERNS:
 		redacted = pattern.sub(r"\g<key>\g<quote>\g<sep>[REDACTED]", redacted)
-	return _redact_cli_secret_arguments(redacted)
+	redacted = _redact_cli_secret_arguments(redacted)
+	return _redact_known_secrets(redacted)
 
 
 #: ``json.dumps`` 对整数做十进制转换时受 ``sys.get_int_max_str_digits()`` 限制
