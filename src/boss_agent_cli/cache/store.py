@@ -2304,30 +2304,62 @@ class CacheStore:
 		旧的 greet_records / apply_records 仍然参与判断（历史去重不能丢），
 		命中时返回 ``sent``；并发进程已经抢到 pending 时返回 ``pending``，
 		调用方必须按结果未知处理，不能再发。
+
+		greet 与 apply 在平台层落到**同一个写端点** ``friend/add.json``（建会话
+		即打招呼；apply 的请求体是 greet 去掉 greeting 的子集，不含简历/附件），
+		因此同一 ``(account, job_id)`` 上二者是「同一次平台写」，不能各发一条。
+		物理预约键仍是 ``(account, job_id, action)``，但预约时在同一写事务内检查
+		同 job 的跨动作记录：任一动作已有 pending / sent 即视为同一物理写，
+		本次不再发送（已有 sent 返回 ``sent``，仍在 pending 返回 ``pending``），
+		并撤销本次多写的 pending，避免留下一条从未发送的 phantom 预约。若将来
+		apply 改为带简历的独立业务动作（请求体不再等于 greet），这条跨动作阻断
+		必须随平台语义一起放开，不能一概禁止合法投递。
 		"""
 		if not job_id.strip():
 			# 旧智能体依赖 claim 返回值判断；缺 ID 条目统一按「结果未知」拒绝，
 			# 由调用方如实报告跳过，不能当成普通可重试失败（Issue #1645）。
 			return "pending"
-		legacy_seen = (
-			self.is_greeted(security_id, job_id=job_id, account=account)
-			if action == "greet"
-			else self.is_applied(security_id, job_id, account=account)
-		)
+		if action == "greet":
+			# apply 成功后已建立会话（也写 greet_records），此时再 greet 是同一次
+			# 平台写；历史记录跨动作一并拦截。
+			legacy_seen = self.is_greeted(security_id, job_id=job_id, account=account) or self.is_applied(
+				security_id, job_id, account=account
+			)
+		else:
+			legacy_seen = self.is_applied(security_id, job_id, account=account)
 		if legacy_seen:
 			return "sent"
+		account_key = _text_key(account)
+		job_key = _text_key(job_id)
+		other_action = "apply" if action == "greet" else "greet"
 		with self._conn:
 			cursor = self._conn.execute(
 				"INSERT OR IGNORE INTO candidate_action_claims "
 				"(account, job_id, action, security_id, status, updated_at, recovery_id) "
 				"VALUES (?, ?, ?, ?, 'pending', ?, ?)",
-				(_text_key(account), _text_key(job_id), action, _text_key(security_id), time.time(), secrets.token_hex(16)),
+				(account_key, job_key, action, _text_key(security_id), time.time(), secrets.token_hex(16)),
 			)
 			if cursor.rowcount:
+				# 本次新建了本动作的 pending：同一物理写端点上的另一动作若已有
+				# pending / sent，本次不能再发。写事务已持写锁，跨动作行不会并发改写。
+				cross = self._conn.execute(
+					"SELECT status FROM candidate_action_claims WHERE account = ? AND job_id = ? AND action = ?",
+					(account_key, job_key, other_action),
+				).fetchone()
+				if cross is not None:
+					# 撤销本次刚建的 pending，不留下从未发送、却会永久挡住合法重试的
+					# phantom 预约。
+					self._conn.execute(
+						"DELETE FROM candidate_action_claims "
+						"WHERE account = ? AND job_id = ? AND action = ? AND status = 'pending'",
+						(account_key, job_key, action),
+					)
+					# 另一动作仍 pending → 本次结果未知；已 sent → 同一物理写已完成。
+					return "pending" if str(cross[0]) != "sent" else "sent"
 				return None
 			row = self._conn.execute(
 				"SELECT status FROM candidate_action_claims WHERE account = ? AND job_id = ? AND action = ?",
-				(_text_key(account), _text_key(job_id), action),
+				(account_key, job_key, action),
 			).fetchone()
 		# 冲突行只可能来自已提交的另一个进程；读不到时按 pending 保守处理。
 		return str(row[0]) if row is not None else "pending"
