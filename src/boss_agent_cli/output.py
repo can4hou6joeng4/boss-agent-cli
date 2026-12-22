@@ -63,10 +63,18 @@ _SENSITIVE_TEXT_PATTERNS = tuple(
 	for pattern in (
 		# Authorization 的方案名（Basic / Token / Digest / Bearer）属于凭据的一部分，
 		# 只替换键后的值时会把真正的密钥留在文本里（Issue #1663）。
+		# 标准 `Set-Cookie` / `Set-Cookie2` 只遮第一个 cookie-pair（段内含 `=`），
+		# 后续 `Path=/` / `Domain=...` / `HttpOnly` / `Secure` / `Max-Age=...` /
+		# `SameSite=...` / `Expires=...` 这类属性即使含 `=` 也保留可读。单列一条
+		# 并排在下面的通用 cookie 规则之前，否则通用规则的多段续段会连属性一起吞掉。
+		rf"{_ASCII_KEY_BOUNDARY}(?P<key>set-cookie2?)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^\s,;{_TEXT_VALUE_TERMINATORS}]*=[^\s,;{_TEXT_VALUE_TERMINATORS}]*)",
 		# Cookie 头是多段 `a=b; c=d`：停在第一个分号会把后续段落的明文留在
-		# 文本里（Issue #1899）。空格后的 `key=value` 不当作 cookie 续段——
-		# 那通常是另一个独立字段，由通用规则分别脱敏。
-		rf"{_ASCII_KEY_BOUNDARY}(?P<key>cookie)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^\s,;{_TEXT_VALUE_TERMINATORS}]+(?:\s*[;,]\s*[^\s,;{_TEXT_VALUE_TERMINATORS}]+)*)",
+		# 文本里（Issue #1899）。续段只接受 `name=value`（要求含 `=`）：`cookie=…;
+		# <key>: <value>` 里 ASCII 冒号的键名 `x-api-key:` 不再被当作 cookie 段吞掉、
+		# 让后续真实值成为无键孤儿漏遮；`; Path=/` 这类 Set-Cookie 属性也不进入。
+		# 空格后的 `key=value` 同样不当作续段——那通常是另一个独立字段，由通用规则
+		# 分别脱敏。
+		rf"{_ASCII_KEY_BOUNDARY}(?P<key>cookie)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^\s,;={_TEXT_VALUE_TERMINATORS}]+=[^\s,;{_TEXT_VALUE_TERMINATORS}]*(?:\s*[;,]\s*[^\s,;={_TEXT_VALUE_TERMINATORS}]+=[^\s,;{_TEXT_VALUE_TERMINATORS}]*)*)",
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>authorization)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<scheme>(?:bearer|basic|digest|token)\s+)?(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		# BOSS 的 stoken 查询参数名是 `__zp_stoken__`：通用 `stoken` 规则要求键后
 		# 直接是分隔符，双下划线让它整个漏过（Issue #2157）。单列一条，键名原样回填。
