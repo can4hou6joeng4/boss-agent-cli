@@ -1414,9 +1414,8 @@ def test_interview_lead_records_colloquial_time_verbatim(tmp_path: Path) -> None
 def test_action_result_separates_unsent_page_errors_from_interrupted_actions() -> None:
 	"""页面错误必须区分「确定没发出」与「可能已发出」（Issue #990）。
 
-	``handleExChange`` 抛错现在标记 ``action_interrupted``，信封带
-	``ACTION_UNCONFIRMED``，自动化据此停轮而不是重发；组件找不到之类在任何
-	请求之前就失败的确定性错误仍按 ``blocked`` 处理，不会被误判成结果未知。
+	``ACTION_UNCONFIRMED`` 信封（中断或非中断的 ok=false 都带）自动化据此停轮
+	而不是重发；只有明确不带该标记的失败才按 ``blocked`` 处理。
 	"""
 	from boss_agent_cli.automation.boss_adapter import _action_result
 
@@ -1427,11 +1426,19 @@ def test_action_result_separates_unsent_page_errors_from_interrupted_actions() -
 	})
 	assert interrupted.status == "unconfirmed"
 
-	deterministic = _action_result({
+	plain_failure = _action_result({
 		"code": -1,
-		"message": "交换联系方式请求失败: ExchangeWx Vue component not found",
+		"message": "交换联系方式请求失败: some deterministic platform rejection",
 	})
-	assert deterministic.status == "blocked"
+	assert plain_failure.status == "blocked"
+
+	# 修复后页面 ok=false 信封一律带 ACTION_UNCONFIRMED，不能再退化成 blocked。
+	unconfirmed_exchange = _action_result({
+		"code": -1,
+		"message": "交换联系方式请求未确认: ExchangeWx Vue component not found",
+		"__cli_error_code__": "ACTION_UNCONFIRMED",
+	})
+	assert unconfirmed_exchange.status == "unconfirmed"
 
 
 @pytest.mark.parametrize(

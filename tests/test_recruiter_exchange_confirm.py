@@ -289,10 +289,44 @@ def test_cli_envelope_carries_action_unconfirmed_and_details():
 def test_page_failure_still_surfaces_real_error_in_details():
 	client, _ = _client(page={"ok": False, "error": "ExchangeWx Vue component not found", "log": ["geekClick called"]})
 	result = client.exchange_request_by_friend(FRIEND_ID, exchange_type=2)
-	assert result["message"] == "交换联系方式请求失败: ExchangeWx Vue component not found"
-	assert "__cli_error_code__" not in result
+	# 页面 ok=false 无法证明动作没发出：信封必须带 ACTION_UNCONFIRMED（不可重放），
+	# 同时保留真实页面错误在 details 里，不能再退化成 UNKNOWN 被 automation 重发。
+	assert result["message"] == (
+		f"交换联系方式请求未确认: ExchangeWx Vue component not found；{rc._ACTION_UNCONFIRMED_HINT.format(friend_id=FRIEND_ID)}"
+	)
+	assert result["__cli_error_code__"] == "ACTION_UNCONFIRMED"
 	assert result["__cli_error_details__"]["log"] == ["geekClick called"]
-	assert BossRecruiterPlatform(client).parse_error(result)[0] == "UNKNOWN"
+	assert BossRecruiterPlatform(client).parse_error(result)[0] == "ACTION_UNCONFIRMED"
+	assert ERROR_CODES["ACTION_UNCONFIRMED"]["recoverable"] is False
+	client.close()
+
+
+def test_unconfirmed_exchange_envelope_is_not_replayed_by_automation(tmp_path):
+	"""非中断 ok=false 的 exchange 信封端到端：automation 不得回 pending 重发。
+
+	旧实现只在 action_interrupted 时标 ACTION_UNCONFIRMED，「Vue component not
+	found」这类非中断失败被 _action_result 判 blocked、队列行回 pending，下一轮
+	agent run 自动重发已派发的写。修复后同一信封必须走 unconfirmed →
+	verification-required，退出 pending 队列。
+	"""
+	from boss_agent_cli.automation.boss_adapter import BossRecruiterAutomationPlatform, _action_result
+	from boss_agent_cli.automation.execution import _next_pending_status
+	from boss_agent_cli.automation.models import EventStatus
+
+	client, _ = _client(page={"ok": False, "error": "ExchangeWx Vue component not found", "log": []})
+	envelope = client.exchange_request_by_friend(FRIEND_ID, exchange_type=2)
+	result = _action_result(envelope)
+	assert result.status == "unconfirmed"
+	assert _next_pending_status(EventStatus.PLATFORM_VERIFICATION_REQUIRED) == "verification-required"
+
+	platform = BossRecruiterPlatform(client)
+	adapter = BossRecruiterAutomationPlatform(platform)
+	from boss_agent_cli.automation.models import ConversationRef, PlatformAction
+
+	action = adapter.execute_action(
+		PlatformAction.EXCHANGE_CONTACT, "", ConversationRef(id=str(FRIEND_ID), tab="未读")
+	)
+	assert action.status == "unconfirmed"
 	client.close()
 
 
