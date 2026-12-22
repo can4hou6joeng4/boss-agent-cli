@@ -146,7 +146,28 @@ def test_csv_leading_control_char_before_plain_text_unchanged(lead: str) -> None
 	assert sanitize_csv_cell(f"{lead}普通文本") == f"{lead}普通文本"
 
 
-def test_csv_formula_after_leading_space_still_not_a_formula() -> None:
-	# 空格不是表格软件忽略的前导控制字符，保持既有语义。
-	assert sanitize_csv_cell(" =cmd") == " =cmd"
+def test_csv_formula_after_leading_space_is_prefix_defended() -> None:
+	# 前导空白（含空格 / Tab）会被表格软件忽略，随后的公式前缀同样危险：
+	# Tab 先归一成空格，空格也纳入忽略集，两者都触发单引号防护。
+	assert sanitize_csv_cell(" =cmd") == "' =cmd"
 	assert sanitize_csv_cell("普通\n文本") == "普通\n文本"
+
+
+@pytest.mark.parametrize(
+	"value",
+	["\t=cmd|'x'!A0", "  =1+1", "\t-2", "\t@SUM(1)", "\t+1", "\t \t=1"],
+)
+def test_csv_leading_whitespace_before_formula_gets_prefix(value: str) -> None:
+	# 前导 Tab / 空格逃逸回归：这些单元格必须与 "=1" 得到同等的单引号防护。
+	result = sanitize_csv_cell(value)
+	assert result.startswith("'"), result
+	assert result[1:] == value.replace("\t", " ").replace("\r", "")
+
+
+@pytest.mark.parametrize(
+	"value",
+	["\t普通文本", "a\tb", "  hello", "\t-"],
+)
+def test_csv_leading_whitespace_on_safe_values_not_prefixed(value: str) -> None:
+	# 非公式的安全值（普通文本 / 内部 Tab / 占位短横）不因前导空白被误加前缀。
+	assert sanitize_csv_cell(value) == value.replace("\t", " ").replace("\r", "")

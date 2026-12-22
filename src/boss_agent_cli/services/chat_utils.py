@@ -346,8 +346,10 @@ def contact_identity(item: dict[str, Any]) -> str:
 #: 会被 Excel / openpyxl 当成公式开头的字符。
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
 
-#: 表格软件可能忽略的前导控制字符；紧随其后的公式前缀同样危险（Issue #2459）。
-_CSV_IGNORED_LEADING = "\n\x0b\x0c\x00﻿"
+#: 表格软件可能忽略的前导空白与控制字符；紧随其后的公式前缀同样危险
+#: （Issue #2459）。Tab 先被 normalize 成空格，空格也必须纳入忽略集，
+#: 否则 "\t=cmd" 归一成 " =cmd" 后会逃过公式前缀检查。
+_CSV_IGNORED_LEADING = " \n\x0b\x0c\x00﻿"
 
 
 def sanitize_csv_cell(value: str) -> str:
