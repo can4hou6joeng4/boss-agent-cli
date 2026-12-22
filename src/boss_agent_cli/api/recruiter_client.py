@@ -1039,10 +1039,22 @@ class BossRecruiterClient(_BaseHttpClient):
 
 	@staticmethod
 	def _page_error_message(result: Any) -> str:
-		"""从前端代劳返回中提取错误串（reply / exchange 失败信封共用）。"""
+		"""从前端代劳返回中提取错误串（reply / exchange 失败信封共用）。
+
+		只读取白名单里的标量字段：平台响应可能带 token、手机号或大对象，
+		``{result!r}`` 会把它们原样写进错误消息与日志。未知结构只给固定文案。
+		"""
 		if isinstance(result, dict):
-			return str(result.get("error") or "页面未返回可用的结果")
-		return f"页面返回了非预期结果: {result!r}"
+			for key in ("error", "message", "msg"):
+				value = result.get(key)
+				if isinstance(value, str) and value.strip():
+					return value.strip()[:300]
+			for key in ("code", "status"):
+				value = result.get(key)
+				if isinstance(value, (str, int)) and not isinstance(value, bool):
+					return f"{key}={str(value)[:300]}"
+			return "页面未返回可用的结果"
+		return "页面返回了非预期结果"
 
 	@staticmethod
 	def _chat_action_failure_response(
