@@ -7,6 +7,7 @@ from boss_agent_cli.api.request_budget import RequestBudgetExceeded
 from boss_agent_cli.auth.manager import AuthManager, AuthRequired, TokenRefreshFailed
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
+from boss_agent_cli.commands._text_guard import reject_unencodable_params
 from boss_agent_cli.commands.recruiter._hints import hint_command
 from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
 from boss_agent_cli.display import (
@@ -56,6 +57,12 @@ def reply_cmd(ctx: click.Context, friend_id: int, message: str) -> None:
 			recovery_action=f"补上回复内容后重试；对话上下文可用 {chat_cmd} 查看",
 			hints={"next_actions": [chat_cmd]},
 		)
+		return
+
+	# 正文会进平台请求：孤立代理项要到编码阶段才抛 UnicodeEncodeError，会被兜底
+	# 误判成 ACTION_UNCONFIRMED（请求其实从未发出）。入口先按参数错误拒绝，
+	# 与 hr greet 同口径（Issue #2596）。
+	if reject_unencodable_params(ctx, "recruiter-reply", message=message):
 		return
 
 	data_dir = ctx.obj["data_dir"]

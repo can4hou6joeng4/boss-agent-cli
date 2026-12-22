@@ -836,6 +836,32 @@ def test_recruiter_reply_rejects_blank_message(mock_auth_cls, mock_platform_cls)
 	mock_platform.send_message_by_friend.assert_not_called()
 
 
+@patch("boss_agent_cli.commands.recruiter.reply.get_recruiter_platform_instance")
+@patch("boss_agent_cli.commands.recruiter.reply.AuthManager")
+def test_recruiter_reply_rejects_unencodable_message(mock_auth_cls, mock_platform_cls):
+	"""孤立代理项作为正文：入口按 INVALID_PARAM 拒绝，绝不构造平台调用（Issue #2596）。"""
+	mock_platform = _ctx_mock(mock_platform_cls)
+	result = _invoke("hr", "reply", "1", "\ud800")
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert "UTF-8" in parsed["error"]["message"]
+	# 请求从未发出：既不调用发送，也不降级到浏览器通道被误判 ACTION_UNCONFIRMED。
+	mock_platform.send_message_by_friend.assert_not_called()
+	mock_auth_cls.assert_not_called()
+
+
+@patch("boss_agent_cli.commands.recruiter.reply.get_recruiter_platform_instance")
+@patch("boss_agent_cli.commands.recruiter.reply.AuthManager")
+def test_recruiter_reply_allows_normal_multibyte_message(mock_auth_cls, mock_platform_cls):
+	"""正常中文 / emoji 正文照常发出，孤立代理守卫不误伤。"""
+	mock_platform = _ctx_mock(mock_platform_cls)
+	mock_platform.send_message_by_friend.return_value = {"code": 0, "zpData": {"friendId": 1}}
+	result = _invoke("hr", "reply", "1", "你好🙂")
+	assert result.exit_code == 0
+	mock_platform.send_message_by_friend.assert_called_once_with(1, "你好🙂")
+
+
 @patch("boss_agent_cli.commands.recruiter.jobs.get_recruiter_platform_instance")
 @patch("boss_agent_cli.commands.recruiter.jobs.AuthManager")
 def test_recruiter_jobs_offline_rejects_blank_job_id(mock_auth_cls, mock_platform_cls):
