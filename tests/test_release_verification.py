@@ -33,6 +33,12 @@ def probe_module(monkeypatch):
 	return importlib.import_module("_release_probe")
 
 
+@pytest.fixture
+def capture_module(monkeypatch):
+	monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+	return importlib.import_module("capture_request_identity")
+
+
 def metadata(version=VERSION, extra=""):
 	return f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n{extra}\n".encode()
 
@@ -257,6 +263,49 @@ def test_sdist_completeness_truncates_missing_list(verifier):
 	assert "其余 5 个已截断" in message
 
 
+def test_sdist_completeness_rejects_smuggled_release_receipt(verifier):
+	"""sdist 误含发布回执时，正向补集为空也必须判失败（反向校验）。"""
+	tracked = {"README.md", "release-receipts/v4.2.7.toml"}
+	with pytest.raises(verifier.VerificationError, match="误含"):
+		verifier.check_sdist_completeness(
+			sdist_members("README.md", "release-receipts/v4.2.7.toml"),
+			tracked,
+			version=VERSION,
+		)
+
+
+def test_sdist_completeness_rejects_smuggled_demo_media(verifier):
+	"""sdist 误含 demo 媒体时同样必须判失败，并列出命中的路径。"""
+	tracked = {"README.md", "demo/demo-en.gif"}
+	with pytest.raises(verifier.VerificationError) as error:
+		verifier.check_sdist_completeness(
+			sdist_members("README.md", "demo/demo-en.gif"),
+			tracked,
+			version=VERSION,
+		)
+	assert "demo/demo-en.gif" in str(error.value)
+
+
+def test_sdist_completeness_real_427_artifacts_still_ok(verifier):
+	"""真实 4.2.7 产物（未含回执/demo 媒体）不受反向校验影响。"""
+	tracked = {
+		"README.md",
+		"release-receipts/v4.2.7.toml",
+		"release-receipts/v4.2.7.constraints",
+		"demo/demo-en.gif",
+		"demo/showcase/boss-agent-cli-showcase.mp4",
+		"src/boss_agent_cli/__init__.py",
+	}
+	result = verifier.check_sdist_completeness(
+		sdist_members("README.md", "src/boss_agent_cli/__init__.py"),
+		tracked,
+		version=VERSION,
+	)
+	assert result["ok"] is True
+	assert result["forbidden_count"] == 0
+	assert result["forbidden_present"] == []
+
+
 def test_artifact_check_reads_the_tracked_file_list(verifier, tmp_path, monkeypatch):
 	"""`root` 给出时必须真的去问 git，而不是只做形状检查。"""
 	make_artifacts(
@@ -304,6 +353,32 @@ def test_environment_isolated_and_platform_aware(verifier, monkeypatch, tmp_path
 	assert env["PATH"].startswith(str(python.parent))
 	assert not {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "BOSS_DATA_DIR", "UV_TARGET", "PIP_TARGET"} & env.keys()
 	assert env["PYTHONUTF8"] == "1"
+
+
+def test_environment_strips_inherited_credentials_but_keeps_path(verifier, monkeypatch, tmp_path):
+	"""安装/探针子进程不能继承 token/secret 等凭据，但 PATH/HOME 必须保留。"""
+	secrets = {
+		"GITHUB_TOKEN": "gh" + "p_" + "leak",
+		"PYPI_API_TOKEN": "pypi_" + "leak",
+		"AWS_SECRET_ACCESS_KEY": "aws_" + "leak",
+		"STRIPE_API_KEY": "s" + "k_" + "leak",
+		"SESSION_COOKIE": "cookie_" + "leak",
+		"DB_PASSWORD": "db_" + "leak",
+		"GOOGLE_APPLICATION_CREDENTIALS": "/tmp/sa.json",
+	}
+	for key, value in secrets.items():
+		monkeypatch.setenv(key, value)
+	monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin:/bin")
+	monkeypatch.setenv("HOME", "/home/tester")
+	monkeypatch.setenv("LANG", "en_US.UTF-8")
+
+	_, env = verifier.environment(tmp_path, windows=False)
+
+	assert not secrets.keys() & env.keys()
+	assert env["PATH"].startswith(str(tmp_path / "bin"))
+	assert "/usr/local/bin" in env["PATH"]
+	assert env["HOME"] == "/home/tester"
+	assert env["LANG"] == "en_US.UTF-8"
 
 
 def test_git_clean_and_tag_checks(verifier, monkeypatch, tmp_path):
@@ -708,7 +783,7 @@ def test_bare_userinfo_query_credentials_and_bearer_are_redacted(verifier, monke
 	process.communicate.return_value = (
 		"",
 		"index user:hunter2@pypi.example/simple?token=abc123&page=2\n"
-		"Authorization: Bearer ghp_abcdefghijklmnop\n"
+		"Authorization: Bearer " + "gh" + "p_" + "abcdefghijklmnop" + "\n"
 		"note: expected Bearer token\n",
 	)
 	monkeypatch.setattr(verifier.subprocess, "Popen", lambda *a, **kw: process)
@@ -721,9 +796,39 @@ def test_bare_userinfo_query_credentials_and_bearer_are_redacted(verifier, monke
 	assert "token=[REDACTED]" in message
 	assert "hunter2" not in message
 	assert "abc123" not in message
-	assert "ghp_abcdefghijklmnop" not in message
+	assert "gh" + "p_" + "abcdefghijklmnop" not in message
 	assert "page=2" in message
 	assert "expected Bearer token" in message
+
+
+@pytest.mark.parametrize(
+	("line", "secret"),
+	[
+		("UV_PUBLISH_TOKEN=" + "pypi" + "-abc123", "pypi" + "-abc123"),
+		("PYPI_API_TOKEN=" + "pypi" + "-def456", "pypi" + "-def456"),
+		("GITHUB_TOKEN=" + "gh" + "p_" + "abcdefghijklmnop", "gh" + "p_" + "abcdefghijklmnop"),
+		("AWS_SECRET_ACCESS_KEY=" + "aws" + "-secret-value", "aws" + "-secret-value"),
+		("Authorization: Basic " + "dXNl" + "cjpw" + "YXNz" + "d29y" + "ZA==", "dXNl" + "cjpw" + "YXNz" + "d29y" + "ZA=="),
+		("Cookie: session=" + "session" + "-secret; uid=42", "session" + "-secret"),
+		("Set-Cookie: token=" + "cookie" + "-secret; Path=/", "cookie" + "-secret"),
+	],
+)
+def test_redact_credentials_covers_env_tokens_auth_basic_and_cookies(verifier, line, secret):
+	redacted = verifier._redact_credentials(line)
+	assert secret not in redacted
+	assert "[REDACTED]" in redacted
+
+
+@pytest.mark.parametrize(
+	"line",
+	[
+		"the token appears in a sentence",
+		"tokenizer=bert-base-chinese",
+		"created_at=2026-12-18T00:00:00Z",
+	],
+)
+def test_redact_credentials_does_not_touch_ordinary_text(verifier, line):
+	assert verifier._redact_credentials(line) == line
 
 
 def test_failed_command_without_output_keeps_the_plain_message(verifier, monkeypatch, tmp_path):
@@ -748,3 +853,53 @@ def test_probe_timeout_is_a_failed_json_report(probe_module, monkeypatch, capsys
 	result = json.loads(capsys.readouterr().out)
 	assert result["ok"] is False
 	assert result["error"] == "TimeoutError"
+
+
+def _fake_system_temp(monkeypatch, capture_module, tmp_path):
+	sys_temp = tmp_path / "sys-temp"
+	sys_temp.mkdir()
+	monkeypatch.setattr(capture_module.tempfile, "gettempdir", lambda: str(sys_temp))
+	return sys_temp
+
+
+def test_capture_output_allows_dot_capture_and_temp(capture_module, monkeypatch, tmp_path):
+	sys_temp = _fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	assert capture_module._validate_output_path(".capture/request-identity.json") == (
+		tmp_path / ".capture/request-identity.json"
+	).resolve()
+	temp_output = sys_temp / "capture-test.json"
+	assert capture_module._validate_output_path(str(temp_output)) == temp_output.resolve()
+
+
+def test_capture_output_rejects_tracked_path(capture_module, monkeypatch, tmp_path):
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	repo = _git_repository(tmp_path)
+	monkeypatch.chdir(repo)
+	with pytest.raises(capture_module.OutputPathRejected):
+		capture_module._validate_output_path("identity.json")
+
+
+def test_capture_output_allows_gitignored_path(capture_module, monkeypatch, tmp_path):
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	repo = _git_repository(tmp_path)
+	(repo / ".gitignore").write_text("identity.json\n", encoding="utf-8")
+	monkeypatch.chdir(repo)
+	assert capture_module._validate_output_path("identity.json") == (repo / "identity.json").resolve()
+
+
+def test_capture_writes_private_file_mode(capture_module, monkeypatch, tmp_path):
+	"""抓包产物含完整 Cookie/响应体，必须只允许属主读写。"""
+	import sys
+
+	sys_temp = _fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	target = tmp_path / ".capture" / "request-identity.json"
+	monkeypatch.setattr(
+		capture_module,
+		"_capture",
+		lambda **kwargs: {"record_count": 0, "records": [], "final_url": "https://example.com/"},
+	)
+	monkeypatch.setattr(sys, "argv", ["capture_request_identity.py", "--output", str(target)])
+	assert capture_module.main([]) == 0
+	assert (target.stat().st_mode & 0o777) == 0o600

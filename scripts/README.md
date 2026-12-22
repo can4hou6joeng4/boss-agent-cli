@@ -80,12 +80,13 @@ Windows PowerShell 等价入口：
 记录 BOSS 直聘页面实际发出的请求身份（完整请求头、请求体、状态码），用来核对 httpx 通道与浏览器通道是否一致——是证据采集，不是平台风控绕过。需要在本地可信环境启动带远程调试端口的 Chrome，并手动完成登录。
 
 ```bash
-uv run python scripts/capture_request_identity.py --cdp-url http://localhost:9222 --output identity.json
+uv run python scripts/capture_request_identity.py --cdp-url http://localhost:9222 --output .capture/identity.json
 # 或直接指定页面
 uv run python scripts/capture_request_identity.py --cdp-url http://localhost:9222 --url "https://www.zhipin.com/web/geek/job?query=Python"
 ```
 
 `--settle-seconds` 控制页面停留时长，`--max-body-bytes` 限制记录的响应体大小。
+`--output` 必须位于 `.capture/`、系统临时目录，或被 `.gitignore` 覆盖；否则以 `INVALID_PARAM` 拒绝。
 
 ## package_portable.py
 
