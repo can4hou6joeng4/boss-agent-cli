@@ -7,13 +7,18 @@
 # 数据目录：容器内 HOME=/data，因此 CLI 默认的 `~/.boss-agent` 会解析为
 # /data/.boss-agent —— 无论走 boss-mcp 还是 `--entrypoint boss` 都一致。
 
-ARG PYTHON_VERSION=3.12
-
 ARG PROJECT_STAGE=source
 
-FROM python:${PYTHON_VERSION}-slim AS deps
+# 基础镜像与工具镜像一律按 manifest digest 钉死：可变 tag（`3.12-slim`、`0.11`）
+# 随时可能被上游改指到别的层，发布到 GHCR 的 MCP Registry OCI 条目就会跟着漂移。
+# 每个引用上方单独一行 `# tag` 注明来源；换版本时需同时更新 digest 与那行注释。
+# digest 取自多架构 OCI index（arm64/amd64 共用），可用
+# `docker buildx imagetools inspect <ref>` 取当前值。
+# python:3.12-slim
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS deps
 
-COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
+# ghcr.io/astral-sh/uv:0.11
+COPY --from=ghcr.io/astral-sh/uv:0.11@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
 	UV_LINK_MODE=copy \
@@ -38,7 +43,8 @@ RUN uv pip install --no-index --no-deps --python /app/.venv/bin/python /tmp/whee
 
 FROM ${PROJECT_STAGE} AS builder
 
-FROM python:${PYTHON_VERSION}-slim AS runtime
+# python:3.12-slim
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS runtime
 
 LABEL org.opencontainers.image.title="boss-agent-cli" \
 	org.opencontainers.image.description="MCP server and read-only CLI surface for boss-agent-cli" \

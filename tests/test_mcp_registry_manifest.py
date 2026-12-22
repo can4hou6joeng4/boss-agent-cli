@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 
 import yaml
 
@@ -35,6 +36,30 @@ def test_server_manifest_matches_project_version_and_image():
 def test_dockerfile_carries_registry_ownership_label():
 	manifest = json.loads(_read("server.json"))
 	assert f'io.modelcontextprotocol.server.name="{manifest["name"]}"' in _read("Dockerfile")
+
+
+def test_dockerfile_pins_base_and_tool_images_by_digest():
+	"""基础镜像与 uv 工具镜像必须按 digest 钉死，不吃可变 tag。
+
+	发布工作流用该 Dockerfile 构建并推 GHCR（MCP Registry OCI 条目）；`python:3.12-slim`
+	或 `uv:0.11` 这类 tag 可被上游改指到任意层，镜像内容会悄悄漂移。每个镜像引用
+	都要带 `@sha256:<64位>`，并在上方相邻行用 `# <tag>` 注明来源。
+	"""
+	content = _read("Dockerfile")
+	stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", content, re.MULTILINE | re.IGNORECASE))
+	refs: list[str] = []
+	for line in content.splitlines():
+		match = re.match(r"^(?:FROM\s+(\S+)|COPY\s+--from=(\S+))", line.strip(), re.IGNORECASE)
+		if match is None:
+			continue
+		ref = match.group(1) or match.group(2)
+		# 内部阶段、ARG 占位与命名 build context（signed_dist）不是外部镜像。
+		if ref.startswith("$") or ref in stages or ref == "signed_dist":
+			continue
+		refs.append(ref)
+	assert len(refs) >= 3, "Dockerfile 应引用 python 基础镜像（两阶段）与 uv 工具镜像"
+	for ref in refs:
+		assert re.search(r"@sha256:[0-9a-f]{64}$", ref), f"镜像未按 digest 钉死: {ref}"
 
 
 def test_readmes_carry_pypi_mcp_name_marker():
