@@ -783,7 +783,7 @@ def render_run(
 	table.add_row("状态", f"[bold]{status_label(status)}[/bold]")
 	run_id_text = _safe_text(run.get("run_id"))
 	if run_id_text:
-		table.add_row("任务编号", f"[dim]{display.escape_markup(run_id_text)}[/dim]")
+		table.add_row("任务编号", f"[dim]{_terminal_text(run_id_text)}[/dim]")
 	params = run.get("params") if isinstance(run.get("params"), Mapping) else {}
 	inputs = params.get("inputs") if isinstance(params, Mapping) else {}
 	if isinstance(inputs, Mapping) and inputs:
@@ -1158,7 +1158,7 @@ def _render_management_result(
 				label = _first_safe_text(item, ("title", "jobName", "name"), "—")
 				company = _company_text(item)
 				text = f"{label}" + (f" · {company}" if company else "")
-				preview.add_row(kind, display.escape_markup(text))
+				preview.add_row(kind, _terminal_text(text))
 		parts: list[Any] = [headline, Text(""), meta]
 		if preview.row_count:
 			parts.extend([Text(""), Text("明细预览", style="bold"), preview])
@@ -1209,14 +1209,14 @@ def _render_management_result(
 				failed = entry.get("error")
 				failed_text = _safe_text(failed)
 				batch.add_row(
-					display.escape_markup(_safe_text(entry.get("name")) or "—"),
+					_terminal_text(_safe_text(entry.get("name")) or "—"),
 					"—" if failed else display.escape_markup(_count_text(entry.get("new_count"))),
 					_terminal_text(failed_text) if failed_text else ("失败" if failed else "完成"),
 				)
 			display.console.print(Panel(batch, title=f"批量监控结果（{len(data['watches'])} 条）", border_style="cyan"))
 			skipped = data.get("skipped")
 			if isinstance(skipped, list) and skipped:
-				names = "、".join(display.escape_markup(_safe_text(item) or "未命名") for item in skipped)
+				names = "、".join(_terminal_text(_safe_text(item) or "未命名") for item in skipped)
 				display.console.print(f"[yellow]以下监控的参数已损坏、本次未执行：[/yellow]{names}")
 			return True
 		action = _safe_text(data.get("action"))
@@ -1227,9 +1227,9 @@ def _render_management_result(
 			table.add_column("v", style="bold")
 			table.add_row("事项", goal_label(run.get("role"), goal))
 			if action:
-				table.add_row("操作", display.escape_markup(action))
+				table.add_row("操作", _terminal_text(action))
 			if name:
-				table.add_row("名称", display.escape_markup(name))
+				table.add_row("名称", _terminal_text(name))
 			removed = data.get("removed")
 			if isinstance(removed, bool):
 				table.add_row("已删除", "是" if removed else "否")
@@ -1621,7 +1621,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		if jobs_seen is not None:
 			headline.append(f"  ·  已有 {jobs_seen_text} 个职位", style="bold")
 
-	query = display.literal_text(_safe_text(data.get("query")))
+	query = _terminal_literal_text(data.get("query"))
 	city = display.literal_text(_city_display(data.get("city_code")))
 	pages = data.get("pages_completed")
 	pages_text = display.literal_text(_safe_text(pages))
@@ -1669,7 +1669,7 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 		row("已完成页", f"[bold]{esc(pages_text)}[/bold]")
 	next_page_text = _safe_text(data.get("next_page"))
 	if next_page_text and str(crawl_status) != "completed":
-		row("下一页", f"[bold]{esc(next_page_text)}[/bold]")
+		row("下一页", f"[bold]{_terminal_text(next_page_text)}[/bold]")
 	pending = data.get("details_pending")
 	done = data.get("details_completed")
 	if pending is not None or done is not None:
@@ -1709,10 +1709,10 @@ def _render_crawl_summary(run: Mapping[str, Any], *, with_preview: bool = True) 
 	id_bits = []
 	run_id_text = _safe_text(run.get("run_id"))
 	if run_id_text:
-		id_bits.append(f"向导 {display.escape_markup(run_id_text)}")
+		id_bits.append(f"向导 {_terminal_text(run_id_text)}")
 	inner = _safe_text(data.get("run_id")) or _safe_text(last.get("run_id"))
 	if inner:
-		id_bits.append(f"采集 {display.escape_markup(inner)}")
+		id_bits.append(f"采集 {_terminal_text(inner)}")
 	if id_bits:
 		row("编号", f"[dim]{'  ·  '.join(str(bit) for bit in id_bits)}[/dim]")
 
