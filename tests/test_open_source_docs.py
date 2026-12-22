@@ -661,6 +661,18 @@ def test_update_contributors_runs_on_master_push():
 	assert "workflow_dispatch" in triggers
 
 
+def test_every_workflow_declares_explicit_minimal_permissions():
+	"""每个工作流都显式声明顶层 permissions，不靠仓库默认的宽权限。
+
+	未声明时继承仓库级默认令牌，随设置漂移可能从只读变成可写；最小化从「显式」
+	开始：顶层给最小集合或 `{}`，写权限只在需要的 job 单独申请。
+	"""
+	for path in WORKFLOW_PATHS:
+		workflow = load_yaml(path)
+		assert "permissions" in workflow, f"{path} 缺少顶层 permissions"
+		assert isinstance(workflow["permissions"], dict), f"{path} 的 permissions 必须是映射"
+
+
 WORKFLOW_PATHS = sorted(
 	f".github/workflows/{path.name}"
 	for pattern in ("*.yml", "*.yaml")

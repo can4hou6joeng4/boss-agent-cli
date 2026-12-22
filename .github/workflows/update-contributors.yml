@@ -7,6 +7,9 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# 未声明时默认继承仓库级较宽的令牌；写权限只在下面对需要的 job 显式申请。
+permissions: {}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
