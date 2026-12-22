@@ -15,7 +15,7 @@
 [![PyPI Downloads](https://img.shields.io/pypi/dm/boss-agent-cli?style=flat-square)](https://pypi.org/project/boss-agent-cli/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/can4hou6joeng4/boss-agent-cli/pulls)
 
-[快速上手](docs/getting-started.md) · [架构](docs/architecture.md) · [Agent 集成](#-agent-集成) · [命令](#-命令) · [排障](docs/troubleshooting.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md) · **中文** | [English](README.en.md)
+[快速上手](docs/getting-started.md) · [全部文档](docs/README.md) · [架构](docs/architecture.md) · [Agent 集成](#-agent-集成) · [命令](#-命令) · [排障](docs/troubleshooting.md) · [更新日志](CHANGELOG.md) · [路线图](ROADMAP.md) · **中文** | [English](README.en.md)
 
 <a href="demo/showcase/boss-agent-cli-showcase.mp4" title="观看 48 秒产品发布会动画">
   <img src="demo/showcase/boss-agent-cli-showcase.gif?v=keynote-20261008" alt="boss-agent-cli 极光发布会动画：福利筛选、双角色工作流与 Agent 接入" width="100%">
@@ -55,7 +55,7 @@ boss --json platforms
 - **Agent 开发者**可阅读 [Agent Quickstart](docs/agent-quickstart.md)，或复制 [MCP 配置](#-agent-集成)。
 - **贡献者**可运行[离线 fixture 评测](evals/README.md)检查预置轨迹和评分规则。详见[贡献指南](CONTRIBUTING.md)。
 
-**升级前**请先确认宿主支持[信封 2.0](docs/maintainer/envelope-command-migration.md)。`--cdp-url` 只接受本机回环地址。各版本说明见 [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases)。
+**升级前**请先确认宿主支持[信封 2.0](docs/agent-quickstart.md)。`--cdp-url` 只接受本机回环地址。各版本说明见 [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases)。
 
 ## ⚠️ 运行边界
 
@@ -68,7 +68,7 @@ boss --json platforms
 - **HR 活跃度筛选**：`--active 3d` 只留最近活跃的 HR，避免把投递次数浪费在长期不上线的岗位上；`online` 只看列表、请求量与普通搜索相同，其余档位可能要逐个查职位详情，更慢、风控风险更高，低风险场景建议用 `--active online` —— `search --active`
 - **纯终端向导**：直接运行 `boss` 或 `boss wizard`，选择角色、平台和目标；同一 workflow 也可用 `--input-json`、run ID 或 MCP 推进和恢复
 - **本地候选池与统计**：查看详情后本地保存、读取带有效状态的网页职位收藏并仅同步有效项 / 用标签和备注复盘候选岗位、离线对比、查看漏斗统计 —— `shortlist` `stats` `watch` `preset` `favorites`
-- **AI 求职增强 + 本地模型**：JD 分析、简历润色、定向优化、关键词建议、候选池匹配、模拟面试、沟通指导；本地模型权重外置，支持 Ollama/vLLM OpenAI 兼容接口 —— `ai analyze-jd` `ai suggest-keywords` `ai resume-optimize` `ai interview-prep` `ai chat-coach` `ai local configure` `ai local smoke`
+- **AI 求职增强 + 本地模型**：JD 分析、简历润色、定向优化、关键词建议、候选池匹配、模拟面试、沟通指导、回复建议；本地模型权重外置，支持 Ollama/vLLM OpenAI 兼容接口 —— `ai config` `ai analyze-jd` `ai polish` `ai optimize` `ai suggest` `ai fit` `ai reply` `ai interview-prep` `ai chat-coach` `ai suggest-keywords` `ai resume-optimize` `ai cover-letter` `ai local`
 - **Schema 驱动 + JSON 信封**：stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封，`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK；MCP server 提供 92 个已实现工具
 - **招聘者完整链路**：先确认招聘者身份，再进入候选人搜索、推荐牛人、收藏推荐候选人、首次招呼、工作地点、附件简历接收与下载、简历、聊天/最近消息、回复和职位管理 —— `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **平台抽象**：`Platform` / `RecruiterPlatform` 双注册表 + `--platform` 全局选项；当前注册平台为 `zhipin`（BOSS 直聘）
@@ -161,9 +161,9 @@ print(list_platforms())
 
 - **认证**：`login` · `logout` · `status` · `doctor`
 - **职位发现**：`search` · `recommend` · `detail` · `show` · `cities` · `history`
-- **本地整理**：`watch` · `preset` · `shortlist` · `stats` · `favorites`
+- **本地整理**：`watch` · `preset add/list/remove` · `shortlist add/list/annotate/compare/remove` · `favorites list/sync` · `stats`
 - **可恢复采集**：`crawl configure/run/start/status/results/resume/stop/shortlist`
-- **简历 / AI**：`resume` · `me` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai fit` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
+- **简历 / AI**：`resume` · `me` · `ai config` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai suggest` · `ai fit` · `ai reply` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
 - **系统 / workflow**：`wizard` · `schema` · `platforms` · `export` · `config` · `clean`
 - **候选者动作**：`greet` · `batch-greet` · `apply` · `exchange` · `chat` · `chatmsg` · `chat-summary` · `mark` · `interviews` · `pipeline` · `digest` · `follow-up`
 - **招聘自动化**：`agent run` · `agent train` · `agent review list/approve/reject` · `agent pending list` · `agent stats` · `agent history` · `agent control` · `agent stop` · `agent crawl`
@@ -194,7 +194,7 @@ boss doctor --live-probe
 
 错误信封统一携带 `code` + `recoverable` + `recovery_action`，可程序化恢复。`boss doctor` 检查 CDP 可达性并汇总 `browser_channel` 状态。`chat` / `chatmsg` 在默认 `auto` 来源下使用本地凭据的 httpx；显式选择 `--browser-source existing-browser` 才会通过 CDP 复用已有目标页，且不读取 CLI 保存的 Cookie。现有浏览器候选耗尽返回 `BROWSER_SESSION_NOT_FOUND` + `boss doctor`，普通未登录路径仍返回 `AUTH_REQUIRED` + `boss login`。所有来源命中平台风控时都停止当前 workflow 并保存 checkpoint；适配器必须有限运行、脱敏、可停止，并只在风险状态解除后显式恢复。
 
-**v3.0.0 迁移：Browser Bridge daemon、Chrome 扩展与 `[bridge]` 安装 extra 已移除。升级 CLI 不会停止旧 daemon，也不会卸载旧扩展，需要在 `chrome://extensions` 手动禁用或移除；默认浏览器降级链为 CDP → headless，只复用已有会话时用 `--browser-source existing-browser`，不新建页面也不注入 Cookie。**
+**从 v3.0.0 升级**：Browser Bridge daemon、Chrome 扩展与 `[bridge]` extra 已移除，需手动清理旧 daemon 与扩展，步骤见 [诊断与排障](docs/troubleshooting.md#v300从-browser-bridge-迁移)。
 
 完整迁移步骤、CDP 启动示例、错误码与检查项见 **[诊断与排障](docs/troubleshooting.md)**；涉及 Cookie / CDP / patchright / 请求频率 / 接口漂移的问题先读 [平台风险边界](docs/platform-risk.md)。
 

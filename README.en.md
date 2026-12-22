@@ -15,7 +15,7 @@
 [![PyPI Downloads](https://img.shields.io/pypi/dm/boss-agent-cli?style=flat-square)](https://pypi.org/project/boss-agent-cli/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://github.com/can4hou6joeng4/boss-agent-cli/pulls)
 
-[Getting Started](docs/getting-started.en.md) · [Architecture](docs/architecture.en.md) · [Agent Integration](#-agent-integration) · [Commands](#-commands) · [Troubleshooting](docs/troubleshooting.en.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.en.md) · [中文](README.md) | **English**
+[Getting Started](docs/getting-started.en.md) · [All Docs](docs/README.en.md) · [Architecture](docs/architecture.en.md) · [Agent Integration](#-agent-integration) · [Commands](#-commands) · [Troubleshooting](docs/troubleshooting.en.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.en.md) · [中文](README.md) | **English**
 
 <a href="demo/showcase/boss-agent-cli-showcase.mp4" title="Watch the 48-second product keynote">
   <img src="demo/showcase/boss-agent-cli-showcase.gif?v=keynote-20261008" alt="boss-agent-cli Aurora Keynote: welfare filtering, dual-role workflows and agent integration" width="100%">
@@ -55,7 +55,7 @@ Both return JSON with `"ok": true`. The first lists available commands in `data.
 - **Agent developers** can follow the [Agent Quickstart](docs/agent-quickstart.en.md) or copy the [MCP configuration](#-agent-integration).
 - **Contributors** can run the [offline fixture eval](evals/README.en.md) to check prerecorded traces and scoring rules. See the [contribution guide](CONTRIBUTING.en.md).
 
-**Upgrading** — Check that your host supports [envelope 2.0](docs/maintainer/envelope-command-migration.en.md) before upgrading the CLI. `--cdp-url` accepts only loopback endpoints. See [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases) for release notes.
+**Upgrading** — Check that your host supports [envelope 2.0](docs/agent-quickstart.en.md) before upgrading the CLI. `--cdp-url` accepts only loopback endpoints. See [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases) for release notes.
 
 ## ⚠️ Runtime Boundary
 
@@ -68,7 +68,7 @@ Historical `operating_mode=assisted|research` configuration remains compatible, 
 - **HR activity filter**: `--active 3d` keeps only jobs whose recruiter was active recently, so you don't spend applications on recruiters who never log in; `online` is list-only with the same request volume as a plain search, while other levels may fetch per-job details and are slower and riskier — prefer `--active online` for low-risk use — `search --active`
 - **Terminal wizard**: run `boss` or `boss wizard`, select a role, platform, and goal, then resume the same workflow through JSON, run IDs, or MCP
 - **Local shortlist & stats**: inspect details, read web favorited jobs with validity status and sync only active entries, organize candidates with local tags and notes, compare jobs offline, and see funnel stats — `shortlist` `stats` `watch` `preset` `favorites`
-- **AI job-hunting assist + local models**: JD analysis, resume polish, role-targeted optimization, keyword suggestions, resume optimization, shortlist fit reports, interview prep, chat coaching; local weights stay outside the Python package via Ollama/vLLM OpenAI-compatible endpoints — `ai analyze-jd` `ai suggest-keywords` `ai resume-optimize` `ai interview-prep` `ai chat-coach` `ai local configure` `ai local smoke`
+- **AI job-hunting assist + local models**: JD analysis, resume polish, role-targeted optimization, keyword suggestions, shortlist fit reports, interview prep, chat coaching, reply suggestions; local weights stay outside the Python package via Ollama/vLLM OpenAI-compatible endpoints — `ai config` `ai analyze-jd` `ai polish` `ai optimize` `ai suggest` `ai fit` `ai reply` `ai interview-prep` `ai chat-coach` `ai suggest-keywords` `ai resume-optimize` `ai cover-letter` `ai local`
 - **Schema-first + JSON envelope**: stdout is a JSON-only `{ok, schema_version, command, data, pagination, error, hints}` seven-key envelope, `boss schema` is the capability source of truth, and an **MCP server with 92 tools** exposes the implemented tool capabilities
 - **Recruiter workflow**: confirm recruiter identity, then candidate search, recommendations, collecting a recommended candidate, first contact (without changing read status), resumes, chats, replies, and job management — `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **Platform layer**: live `Platform` / `RecruiterPlatform` registries behind the global `--platform` option; `zhipin` (BOSS Zhipin) is the only registered platform
@@ -161,9 +161,9 @@ print(list_platforms())
 
 - **Auth**: `login` · `logout` · `status` · `doctor`
 - **Discover**: `search` · `recommend` · `detail` · `show` · `cities` · `history`
-- **Organize**: `watch` · `preset` · `shortlist` · `stats` · `favorites`
+- **Organize**: `watch` · `preset add/list/remove` · `shortlist add/list/annotate/compare/remove` · `favorites list/sync` · `stats`
 - **Resumable crawl**: `crawl configure/run/start/status/results/resume/stop/shortlist`
-- **Resume / AI**: `resume` · `me` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai fit` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
+- **Resume / AI**: `resume` · `me` · `ai config` · `ai analyze-jd` · `ai polish` · `ai optimize` · `ai suggest` · `ai fit` · `ai reply` · `ai suggest-keywords` · `ai resume-optimize` · `ai cover-letter` · `ai interview-prep` · `ai chat-coach` · `ai local`
 - **Utility / workflow**: `wizard` · `schema` · `platforms` · `export` · `config` · `clean`
 - **Candidate actions**: `greet` · `batch-greet` · `apply` · `exchange` · `chat` · `chatmsg` · `chat-summary` · `mark` · `interviews` · `pipeline` · `digest` · `follow-up`
 - **Recruiter automation**: `agent run` · `agent train` · `agent review list/approve/reject` · `agent pending list` · `agent stats` · `agent history` · `agent control` · `agent stop` · `agent crawl`
@@ -194,7 +194,7 @@ boss doctor --live-probe
 
 Every error envelope carries `code` + `recoverable` + `recovery_action`, so agents can react programmatically. `boss doctor` checks CDP reachability and reports the `browser_channel` summary. With the default `auto` source, `chat` and `chatmsg` use httpx with stored credentials; explicitly selecting `--browser-source existing-browser` reuses an existing target-site tab through CDP without reading CLI-stored cookies. Exhausted existing-browser candidates return `BROWSER_SESSION_NOT_FOUND` plus `boss doctor`, while the ordinary unauthenticated path still returns `AUTH_REQUIRED` plus `boss login`. Every source stops on platform risk-control blocks and checkpoints the workflow; declared adapters must remain bounded, redacted, stoppable, and explicitly resumed only after the risk condition is resolved.
 
-**v3.0.0 migration: the Browser Bridge daemon, Chrome extension, and `[bridge]` installation extra have been removed. Upgrading the CLI does not stop an old daemon or uninstall the old extension; disable or remove it in `chrome://extensions`. The default browser fallback chain is CDP → headless, and `--browser-source existing-browser` only reuses an existing session without creating pages or injecting cookies.**
+**Upgrading from v3.0.0**: the Browser Bridge daemon, Chrome extension, and `[bridge]` extra have been removed; manually clean up the old daemon and extension, see [Troubleshooting](docs/troubleshooting.en.md#migrating-from-browser-bridge-in-v300).
 
 Full migration steps, CDP launch examples, error codes, and checks: **[Troubleshooting](docs/troubleshooting.en.md)**. For Cookie / CDP / patchright / request-rate / drift issues, read [Platform Risk Boundaries](docs/platform-risk.en.md) first.
 
