@@ -4,6 +4,47 @@
 
 ## [Unreleased]
 
+## [4.2.8] - 2026-12-23
+
+[4.2.8 发行说明 / Release notes](docs/releases/4.2.8.md)
+
+### Security
+
+- 缓存库权限收紧到与 `ai/`、`auth/`、`resumes/` 同口径：`cache/` 目录新建时收紧到 `0700`，SQLite 库文件与 `-wal` / `-shm` 连接后尽力收紧到 `0600`。缓存库装候选池姓名 / 公司、简历关联、搜索响应与 claim 记录，此前裸 `mkdir` 在宽松 umask 下会落成 `0755`、库文件 `0644`，当 `--data-dir` 落在世界可遍历目录时同机其他用户能 `listdir` 读到候选人 PII（Issue #3556）。
+- 职位导出的脱敏键新增 `boss_title`：平台的 `bossTitle` 常带真实姓名 / 联系方式（如「招聘HR·张三 138xxxx」），此前只遮 `boss_name` 等于绕过一半，现在与 `boss_name` 一并遮蔽（Issue #3556）。
+- 自动化执行门控在 `risk_flags` 与置信度阈值之前先检查决策的 `requires_human` 硬信号：任何置位该标记的决策一律跳过，不再自动派发，即使 `risk_flags` 为空、置信度又高，避免高置信决策直发候选人（Issue #3557）。
+- CSV 公式注入防护把前导空白纳入忽略集：Tab 归一成空格后，`"\t=cmd"` 会变成 `" =cmd"` 逃过公式前缀检查，现在空格与换行等控制字符一样先剥离再判定（Issue #3558，Issue #2459 同族）。
+- `recruiter reply` 的正文在入口按参数错误拒绝孤立代理项：此前要到平台请求编码阶段才抛 `UnicodeEncodeError`，会被兜底误判成 `ACTION_UNCONFIRMED`（请求其实从未发出），现在与 `hr greet` 同口径（Issue #3558，Issue #2596 同族）。
+- 交换联系方式失败信封无条件带 `ACTION_UNCONFIRMED`：页面在 `ok=false` 时无法证明动作没发出（`handleExChange` 抛错、组件派发后异常、confirm 阶段失败都可能发生在请求已发出之后），此前只有 `action_interrupted` 才标记，automation 可能回 pending 重发已派发的写（Issue #3560，Issue #990 同族）。
+- 通用出口脱敏修复 cookie 续段吞 ASCII 冒号键名：`cookie=…; <key>: <value>` 里 `x-api-key:` 这类键名不再被当作 cookie 段吞掉、让后续真实值成为无键孤儿漏遮；`Set-Cookie` / `Set-Cookie2` 只遮第一个 cookie-pair，`Path=/`、`HttpOnly` 等属性保留可读（Issue #3565，Issue #1899 同族）。
+- 通用出口兜底已知前缀裸密钥：JWT 三段、OpenAI / OpenRouter `sk-proj-` / `sk-or-v1-`、legacy `sk-` / `ak-` / `rk-`、GitHub `ghp_` 等、Slack `xox[baprs]-`、AWS `AKIA`、Google `ya29.` / `AIza`、GitLab `glpat-` 这类不带键名的明文密钥（服务端回显、dict repr、URL query）一律遮蔽；同时修复 `at` 键过度匹配：`created_at=` / `that=` 等复合键不再被遮成 `created_[REDACTED]`，独立的 `at=abc`（BOSS 主 Cookie）仍正常遮蔽（Issue #3559，Issue #2337 同族）。
+- 通用出口按值形态遮蔽邮箱与大陆手机号 PII：错误 details、自由文本和 Logger 里嵌入的 `local@domain.tld` 与 11 位 `1[3-9]` 手机号（可带 `+86` 与分组分隔符）不再原样带出。`git@github.com` 这类 VCS 远端账号保留原样，版本号点段、`@2x` 视网膜资源与更长数字串不误伤（Issue #3567，Issue #3563 同族）。
+- 交互向导的菜单选项与渲染面板统一先脱敏再渲染：平台自由文本里嵌入的 `token=` / `wt2=` / `__zp_stoken__=` 等凭据形态不再出现在终端、截图与会话日志里，与 `render_error` / `_terminal_text` 同口径（Issue #3561）。
+- `me` 命令 user 段的姓名 / 邮箱 / 手机号 / 头像统一输出 `[REDACTED]`（JSON 与终端一致）：出口脱敏只按凭据类键名匹配，`name` / `phone` / `email` 这类正常业务字段此前会原样回显个人资料；`identity` 平台身份枚举保留，空值保持空串不伪装（Issue #3564）。收藏聚合的截断判定同步收紧：只有平台明确 `hasMore=False` 才算列表结束，缺失 / null / 类型漂移都标记不完整（Issue #2956 / #3233 同族）；`search` 的 `page` / `pageSize` 在 client 层再钳制一次，`raw_params` 不能绕开可信区间（Issue #2550 同族）。
+
+### Fixed
+
+- 同一职位的 greet 与 apply 不再重复写平台端点：二者在平台层落到同一个写端点 `friend/add.json`（建会话即打招呼；apply 请求体是 greet 去掉 greeting 的子集），同一 `(account, job_id)` 上二者是同一次平台写。预约时在同一写事务内检查跨动作记录：任一动作已有 pending / sent 即视为同一物理写，本次不再发送，并撤销本次多写的 pending，避免留下从未发送的 phantom 预约（Issue #3568）。
+- 招聘者分页错误不再回显原始响应对象：`_page_error_message` 只读取白名单里的标量字段（`error` / `message` / `msg`，或 `code` / `status`），平台响应可能带 token、手机号或大对象，此前 `{result!r}` 会把它们原样写进错误消息与日志；未知结构只给固定文案（Issue #3569）。
+- `boss clean` 的释放字节显示统一为 GB 进位：清理大缓存（≥ 1 GB）时，信封 `total_bytes_freed_display` 与逐行展示同为 GB，而不是上千 MB（Issue #3577）。
+- 缓存事务内连接级 commit 守卫真正生效：`_GuardedConnection` 的事务深度列表此前只挂在 store 上，连接对象的 `commit()` 用 `getattr` 探测不到、事务内仍会提交，批量导入中途的部分写入可能提前落库。现在深度列表同步挂到连接上，事务内连接级 commit 降级为 no-op，提交由最外层统一执行（Issue #3579 / #3574）。
+- `hr collect` 在写请求已派发后命中限流（HTTP 429 / 业务码 9）时按结果未知收口：服务端可能已收到收藏请求，`RATE_LIMITED` 的可重试语义会诱导 Agent 重放即重复写入。现在与传输层写派发收口同口径，返回 `ACTION_UNCONFIRMED` 并指引先到官方页核对收藏星标（Issue #3580 / #3573）。
+
+### Changed
+
+- 发布门禁加固：`verify_release.py` 的 sdist 完整性校验增加反向校验（不得混入本应排除的文件），报告与错误输出的凭据脱敏扩展到 `Authorization: Basic`、`Cookie` / `Set-Cookie` 头与环境变量式敏感键；发布工作流在公开 GitHub Release 前把已上传资产取回重算 SHA-256，与独立回执逐项比对，任一不符草稿保持未公开（Issue #3566 / #3571）。
+- 回执演练门禁不再空转：`rehearse-receipt.yml` 拉全历史、从本 PR 实际变更的回执文件名推导 tag，并断言与 `pyproject.toml` 版本一致，不一致直接失败并给出修法；`check_receipt_tags.py` 把推导逻辑收敛成可测的纯函数（Issue #3563）。
+
+### Documentation
+
+- README 双语整理结构并补全 AI 子命令清单（Issue #3562）；离线测试规模数字更新到 1.3 万项（Issue #3572）。
+- 发版清单增补「一律问脚本」判定原则与「对话确认 vs 无人值守」双通道授权语义（Issue #3575）；CONTRIBUTING 双语新增按改动面分层的本地检查矩阵（Issue #3576）。
+- 新增待授权推广素材草稿（`docs/marketing/promotion-pack.md`），不随本版对外发布（Issue #3570）。
+
+### Added
+
+- 新增分层架构守卫测试：离线断言模块分层依赖方向（命令 / 服务 / API 不得反向依赖），防止后续改动悄悄打破既有分层边界（Issue #3578）。
+
 ## [4.2.7] - 2026-12-21
 
 [4.2.7 发行说明 / Release notes](docs/releases/4.2.7.md)
