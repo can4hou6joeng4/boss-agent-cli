@@ -7,6 +7,7 @@ from boss_agent_cli.auth.browser import (
 	HOME_URL,
 	LOGIN_PAGE_URL,
 	IncompleteCDPSessionError,
+	_browser_diag,
 	_NAV_TIMEOUT_MS,
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
@@ -949,3 +950,20 @@ def test_login_via_browser_rejects_empty_final_cookie_read(mock_sleep):
 			login_via_browser(timeout=2, platform="zhipin")
 
 	mock_browser.close.assert_called_once()
+
+
+def test_browser_diag_redacts_credential_like_values(monkeypatch, capsys):
+	"""_browser_diag 输出经统一脱敏：token/zp_token 值被 [REDACTED] 替换后再进 stderr。"""
+	monkeypatch.setenv("BOSS_BROWSER_VERBOSE", "1")
+	_browser_diag("导航失败 token=abc123 zp_token=xyz789")
+	err = capsys.readouterr().err
+	assert "abc123" not in err
+	assert "xyz789" not in err
+	assert "[REDACTED]" in err
+
+
+def test_browser_diag_preserves_message_when_verbose_off(monkeypatch, capsys):
+	"""BOSS_BROWSER_VERBOSE 关闭时不写 stderr，保持现有诊断行为。"""
+	monkeypatch.delenv("BOSS_BROWSER_VERBOSE", raising=False)
+	_browser_diag("导航失败 token=abc123")
+	assert capsys.readouterr().err == ""

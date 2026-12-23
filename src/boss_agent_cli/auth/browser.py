@@ -28,6 +28,7 @@ from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
+from boss_agent_cli.output import redact_sensitive_text
 
 if TYPE_CHECKING:
 	from boss_agent_cli.api.client import PlatformRiskError
@@ -180,7 +181,7 @@ def _probe_reused_session(page: Any, *, platform: str) -> str:
 	except PlatformRiskError:
 		raise
 	except Exception as exc:  # evaluate 本身失败（页面被关等）：无法验证，不阻断
-		_logger.debug("复用登录态探测 evaluate 失败: %s", exc)
+		_logger.debug("复用登录态探测 evaluate 失败: %s", redact_sensitive_text(str(exc)))
 		# evaluate 失败也可能是页面刚被重定向到安全验证页（执行上下文销毁）。风控是
 		# 硬边界：先复查当前页面，再按 unverified 收口（Issue #2301）。
 		try:
@@ -271,6 +272,9 @@ def _account_fingerprint(cookie_value: str) -> str:
 
 def _browser_diag(message: str) -> None:
 	"""Diagnostic browser messages: debug by default; stderr only when BOSS_BROWSER_VERBOSE=1."""
+	# 诊断文本先过统一脱敏边界，再进 stdlib logger 与 stderr：即使未来有人把
+	# 凭据形态的值拼进诊断，也不会绕过全项目一致的 redact_sensitive_text 口径。
+	message = redact_sensitive_text(message)
 	_logger.debug(message)
 	if os.environ.get("BOSS_BROWSER_VERBOSE", "").strip() in {"1", "true", "yes", "on"}:
 		print(message, file=sys.stderr)
@@ -952,7 +956,7 @@ def _capture_identity_from_probe_page(ctx: Any, home_url: str, *, existing: Any 
 				raise
 			except Exception:
 				pass
-		_logger.info("未能采集页面身份头（token/zp_token）：%s", exc)
+		_logger.info("未能采集页面身份头（token/zp_token）：%s", redact_sensitive_text(str(exc)))
 		return {}
 	finally:
 		if capture is not None:
