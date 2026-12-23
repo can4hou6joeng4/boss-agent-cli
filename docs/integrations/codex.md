@@ -36,7 +36,7 @@ boss shortlist add <security_id> <job_id>
 
 ## Independent browser checks
 
-Prefer ego lite by default when Codex needs a separate browser and `ego-browser` is installed. Read `ego-browser skill` before a browser task. Signing in to ego lite does not automatically sync CLI credentials. The CLI still uses CDP → headless for `--browser-source auto`.
+Prefer ego lite by default when Codex needs a separate browser and `ego-browser` is installed. Read `ego-browser skill` before a browser task. Signing in to ego lite does not automatically sync CLI credentials. The CLI still uses CDP → headless for `--browser-source auto`. See [ego-browser usage boundaries](../maintainer/ego-browser-usage.md) for scenarios and hard limits.
 
 For example, check whether this public repository links to its README. Use one TaskSpace per goal, set a deadline for each shell call, and keep raw browser output out of logs.
 
