@@ -33,6 +33,7 @@ from boss_agent_cli.crawler.controls import (
 from boss_agent_cli.crawler.hooks import HookInjection, HookRegistrationError, inject_hook_profile
 from boss_agent_cli.display import risk_error_message
 from boss_agent_cli.services.file_lock import exclusive_file_lock
+from boss_agent_cli.services.private_files import ensure_private_directory
 from boss_agent_cli.services.install_extras import EXTRA_MODULES, extras_requirement, module_available
 
 # 兼容 search / pc 等变体；监听只作主路径，失败时退到页面内同源请求（不走 httpx）。
@@ -282,7 +283,12 @@ class DrissionCrawlerSession:
 		options = ChromiumOptions()
 		try:
 			self._profile_path = self._profile_path.resolve()
-			self._profile_path.mkdir(parents=True, exist_ok=True)
+			# chrome-profile 承载 boss login 播种的登录态（Default/Cookies 里的 wt2 /
+			# bst / zp_at 等加密 token）。新建的各级目录（含父链 crawl/）走
+			# ensure_private_directory 收紧到 0700，别让同机其他用户读到采集登录态
+			# （Issue #3601）。只收紧本次新建的目录；已存在的 profile 保持原样，避免
+			# 破坏调用方显式锁定的权限。Chrome 以当前用户运行，0700 属主可读写不受影响。
+			ensure_private_directory(self._profile_path)
 		except (OSError, RuntimeError, ValueError) as exc:
 			# 路径被同名文件占用或不可写（OSError）、符号链接环（3.11 / 3.12 的
 			# Path.resolve 抛 RuntimeError，3.13+ 不再抛），或含 NUL 等控制

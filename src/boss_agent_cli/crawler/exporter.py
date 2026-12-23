@@ -15,6 +15,7 @@ from boss_agent_cli.api.models import safe_text
 from boss_agent_cli.crawler.controls import CrawlExportError, CrawlRuntimeUnavailable
 from boss_agent_cli.services.chat_utils import sanitize_csv_cell
 from boss_agent_cli.services.json_files import strict_json_text
+from boss_agent_cli.services.private_files import ensure_private_directory
 
 FIELDS = (
 	"query", "page", "rank", "title", "salary", "city", "district", "business_district",
@@ -118,7 +119,11 @@ def write_run_outputs(output_dir: Path, rows: list[dict[str, Any]]) -> dict[str,
 		# mkdir 也必须在 try 内：输出目录被同名文件占用时 FileExistsError /
 		# NotADirectoryError 会原样上抛，被 _run 兜成 ok:true 的 stopped 并提示
 		# resume（Issue #1409）。
-		output_dir.mkdir(parents=True, exist_ok=True)
+		# 采集产物目录承载公司、薪资、地址、职位描述等 PII：新建的各级目录（含父链
+		# crawl/、crawl/runs/）走 ensure_private_directory 收紧到 0700，与 cache/、
+		# resumes/ 同口径，别让同机其他用户枚举到采集轨迹（Issue #3601）。只收紧
+		# 本次新建的目录，不动调用方已存在的输出目录。
+		ensure_private_directory(output_dir)
 		# 产物目标直接 lstat：is_file() 会跟随符号链接，把链接移到备份再删掉，
 		# 静默破坏用户的链接布局；FIFO / 设备则会被 os.replace 替换掉（Issue #1755）。
 		# 输出目录本身是链接时也会让三份产物落到数据目录之外。
