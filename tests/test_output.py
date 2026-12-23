@@ -980,7 +980,7 @@ def test_redaction_masks_url_userinfo_password(text, expected):
 
 @pytest.mark.parametrize(
 	"text",
-	["http://host:8080/a@b", "https://example.com/users/@me", "mailto:someone@example.com", "http://[::1]:9222/json", "邮箱 a:b@c 不是 URL"],
+	["http://host:8080/a@b", "https://example.com/users/@me", "https://cdn.example.com/assets/logo@2x.png", "http://[::1]:9222/json", "邮箱 a:b@c 不是 URL"],
 )
 def test_redaction_leaves_urls_without_userinfo_password(text):
 	assert redact_sensitive_text(text) == text

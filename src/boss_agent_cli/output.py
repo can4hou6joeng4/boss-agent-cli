@@ -157,6 +157,52 @@ def _redact_cli_secret_arguments(text: str) -> str:
 	return _CLI_SECRET_ARGUMENT.sub(mask, text)
 
 
+#: 通用出口的 PII 兜底：邮箱与大陆手机号不在 ``_SENSITIVE_KEY_PARTS`` 里，
+#: 错误 details、自由文本和 Logger 都会原样带出（Issue #3563）。这里只按值
+#: 形态匹配，不依赖键名，避免把 ``name`` / ``email`` 这类正常业务键加进
+#: 凭据列表后误伤职位、联系人等字段。
+#:
+#: 邮箱：``local@domain.tld``，域名至少含一个点，且每个标签以字母开头、TLD
+#: 为 2–24 位字母。三条约束分别挡掉 ``user@host``（SSH/git 无点主机）、
+#: ``package@1.2.3`` / ``node@v18.0.0``（版本号点段以数字或非字母 TLD 结尾）
+#: 和 ``bundle@2x.png``（``@2x`` 视网膜资源，标签以数字开头）。``git@github.com``
+#: 这类 VCS 远端账号不是个人邮箱，保留原样；同形态的个人邮箱仍会遮蔽。
+#: 边界排除 ``/`` / ``@`` / 邮箱字符，避免从路径或更长 token 中间截一段。
+_EMAIL_ADDRESS = re.compile(
+	r"(?<![A-Za-z0-9._%+\-@/])"
+	r"[A-Za-z0-9._%+\-]+"
+	r"@"
+	r"(?:[A-Za-z][A-Za-z0-9\-]{0,62}\.)+"
+	r"[A-Za-z]{2,24}"
+	r"(?![A-Za-z0-9\-@])"
+)
+#: VCS 服务账号的 scp/ssh 远端（``git@github.com:org/repo``）不是个人邮箱。
+_VCS_REMOTE_LOCAL_PARTS = frozenset({"git", "hg", "svn"})
+#: 大陆手机号：11 位 ``1[3-9]`` 开头，可带 ``+86`` 与空格/连字符分组。
+#: 前后都要求非数字或字母边界：``1[3-9]\d{9}`` 只是更长数字串的一段时
+#: （13 位毫秒时间戳、订单号、hash）不命中；10 位秒级时间戳也不满足位数。
+#: 分隔符含半角/全角空格与常见连字符，避免中文排版下漏遮。
+_CN_MOBILE = re.compile(
+	r"(?<![0-9A-Za-z])"
+	r"(?:\+?86[ \t\u00a0\u3000\-\u2010-\u2015]?)?"
+	r"1[3-9][0-9]"
+	r"(?:[ \t\u00a0\u3000\-\u2010-\u2015]?[0-9]{4}){2}"
+	r"(?![0-9])"
+)
+
+
+def _redact_personal_data(text: str) -> str:
+	"""Mask email addresses and mainland mobile numbers in free-form text."""
+
+	def mask_email(match: re.Match[str]) -> str:
+		local_part = match.group(0).split("@", 1)[0].lower()
+		if local_part in _VCS_REMOTE_LOCAL_PARTS:
+			return match.group(0)
+		return _REDACTED
+
+	return _CN_MOBILE.sub(_REDACTED, _EMAIL_ADDRESS.sub(mask_email, text))
+
+
 def _is_error_code_metadata(value: Any, path: SchemaPath = ()) -> bool:
 	"""Schema error-code metadata is public even when the code contains TOKEN.
 
@@ -310,7 +356,12 @@ def redact_sensitive_text(message: str) -> str:
 	redacted = _URL_TOKEN_USERINFO.sub(_redact_token_userinfo, redacted)
 	for pattern in _SENSITIVE_TEXT_PATTERNS:
 		redacted = pattern.sub(r"\g<key>\g<quote>\g<sep>[REDACTED]", redacted)
+	# PII 兜底放在凭据规则之后：``xxx@host`` 若已作为 URL userinfo 口令被遮蔽，
+	# 这里看到的是 ``[REDACTED]``，不会把遮蔽结果再当邮箱重遮。之后再做命令行
+	# 凭据参数脱敏，覆盖 ``--token`` 这类裸空格形态。
+	redacted = _redact_personal_data(redacted)
 	redacted = _redact_cli_secret_arguments(redacted)
+	# 已知密钥形态（JWT / OpenAI / GitHub 等）放最后兜底，覆盖前两步遗留的裸密钥。
 	return _redact_known_secrets(redacted)
 
 
