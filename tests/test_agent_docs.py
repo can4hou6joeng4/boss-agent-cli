@@ -715,6 +715,10 @@ _CAPABILITY_COUNT_EXEMPT_DOCS = frozenset({
 	"docs/marketing/awesome-submissions.md",
 	"docs/marketing/en-launch-story.md",
 	"docs/marketing/zh-launch-story.md",
+	# 小红书推广草稿里的「不要沿用的旧口径」对照表按定义记录历史数字
+	# （如「77 个 MCP 工具 → 当前 92」），与 CHANGELOG 同性质，不该跟随当前值。
+	"docs/marketing/xiaohongshu/promotion-material.md",
+	"docs/marketing/xiaohongshu/publish-copy.md",
 })
 
 

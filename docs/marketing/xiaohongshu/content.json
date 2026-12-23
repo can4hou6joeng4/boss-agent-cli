@@ -1,0 +1,107 @@
+{
+  "type": "social-cards",
+  "lang": "cn",
+  "brief": {
+    "audience": "正在用 AI Agent 或终端整理求职流程的开发者、技术求职者与招聘者",
+    "job": "用可核实的项目事实，把 boss-agent-cli 讲成真人与 Agent 共用的招聘 CLI，并引导安装与试用",
+    "template": "social-cards",
+    "formats": ["html", "pdf", "png"],
+    "page_target": 8,
+    "narrative": "先给定位与真实终端证据，再讲福利筛选、双角色、Agent 契约、风控边界、本地优先与安装 CTA",
+    "required_facts": [
+      "boss-agent-cli 4.2.7",
+      "39 个顶层命令",
+      "16 个一级招聘者子命令",
+      "92 个 MCP 工具",
+      "BOSS 直聘为当前唯一注册平台",
+      "七键 JSON 信封",
+      "风险命中后停止并保存 checkpoint"
+    ],
+    "required_assets": [
+      "assets/kaku-schema-cover.png",
+      "assets/kaku-schema-shot.png"
+    ],
+    "acceptance_checks": [
+      "8 张 1242×1660 小红书卡片，一套只用一个 paper",
+      "封面标题与发布标题逐字一致，封面使用真实 Kaku 终端截图",
+      "所有版本、数量、平台与能力陈述可回溯到当前仓库",
+      "每张正文卡只讲一件事，列表卡为 3–5 条",
+      "构建与逐页视觉检查通过"
+    ],
+    "preserve": [],
+    "explicit_deviations": []
+  },
+  "content": {
+    "title": "把求职 CLI 接进 AI Agent",
+    "cards": [
+      {
+        "image": "assets/kaku-schema-cover.png"
+      },
+      {
+        "heading": "一个 CLI，四条入口",
+        "paragraphs": [
+          "真人跑终端向导；Agent 读 schema、走七键 JSON 信封，也能用 MCP 或 Python 调用同一套 workflow。"
+        ],
+        "image": "assets/kaku-schema-shot.png"
+      },
+      {
+        "heading": "福利筛选，做真实匹配",
+        "items": [
+          "--welfare \"双休,五险一金\"：先查福利标签，缺失时补查职位描述，按 AND 逻辑全部命中才保留。",
+          "每条结果带 welfare_match，明确来自标签还是描述；不用标题里的词猜。",
+          "加 --with-score 看匹配分和原因；--sort score 可按本地分数排序。",
+          "标签已命中就不再多查详情；只有标签未命中或需要活跃度时，才在请求预算内补查职位详情。"
+        ]
+      },
+      {
+        "heading": "双角色，共用一套工作流",
+        "items": [
+          "求职者：搜索、福利与活跃度筛选、详情、候选池、简历与 AI、沟通跟进，一条链路走完。",
+          "招聘者：身份确认、候选人搜索与推荐、简历、聊天、回复、附件简历和职位上下线。",
+          "四种入口：boss、--json、boss-mcp、Python API 复用同一套能力。",
+          "当前平台仅注册 BOSS 直聘（zhipin）；未实现能力明确返回 NOT_SUPPORTED。",
+          "终端向导和 --input-json 共用可恢复 workflow；扫码等真人动作会明确交接。"
+        ]
+      },
+      {
+        "heading": "Agent 需要的是可执行契约",
+        "items": [
+          "boss schema 是能力真源：当前 39 个顶层命令、16 个一级招聘者子命令。",
+          "stdout 只输出七键 JSON 信封；错误带 code、recoverable、recovery_action，便于程序化恢复。",
+          "92 个 MCP 工具可直接被发现和调用；也支持 OpenAI / Anthropic 工具定义与 Python API。",
+          "hints.next_actions 交给 Agent，operator_actions 交给真人；扫码、确认等动作边界清楚。",
+          "4.2.7 使用信封 2.0，按 schema_version 选择解析器；写操作不因超时就盲目重放。"
+        ]
+      },
+      {
+        "heading": "长流程，有边界也能停",
+        "items": [
+          "可恢复采集把 timeout、retry、请求预算、SQLite checkpoint 和 stop 放在同一条流程里。",
+          "crawl status 查进度，crawl stop 在安全点停止；中断后可按 checkpoint 继续。",
+          "命中 ACCOUNT_RISK、ENVIRONMENT_RISK 或安全页时，立即停止并保存 checkpoint。",
+          "风险解除后由用户显式恢复，不做无界重试，也不绕过平台风控。"
+        ]
+      },
+      {
+        "heading": "数据默认留在本机",
+        "items": [
+          "登录态、搜索缓存、候选池、本地简历和 AI 配置都在 ~/.boss-agent/。",
+          "登录态用 Fernet + PBKDF2 机器绑定密钥；换机器不能直接解密。",
+          "不引入运行时遥测或埋点；除用户显式 API 调用和本地模型下载，数据不离开本机。",
+          "AI 可以接云端，也可以接 Ollama / vLLM 兼容接口；模型权重不进 Python 包。",
+          "平台协议和隐私要求仍要遵守，批量触达与候选人数据必须设数量、超时和停止条件。"
+        ]
+      },
+      {
+        "heading": "重复交给工具，选择留给你",
+        "items": [
+          "安装：uv tool install boss-agent-cli，要求 Python ≥ 3.11。",
+          "先核验：boss schema --format native，无需登录，也不会请求招聘平台。",
+          "接入 MCP：uvx --from \"boss-agent-cli[mcp]\" boss-mcp。",
+          "GitHub：can4hou6joeng4/boss-agent-cli；MIT 开源，当前版本 4.2.7。",
+          "真人与 Agent 共用一套 workflow；登录由你在官方页面完成，之后按自己的条件开始。"
+        ]
+      }
+    ]
+  }
+}
