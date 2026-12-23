@@ -13,7 +13,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 - [能力矩阵](capability-matrix.md) — CLI / JSON / MCP / Python API 的能力对照
 - [架构](architecture.md) — 模块分层、平台抽象、workflow 与状态
 - [平台抽象](platform-abstraction.md) — Platform / RecruiterPlatform 双注册表
-- 发布说明 — 各版本变更与迁移细节：[4.0.0](releases/4.0.0.md) · [4.1.0](releases/4.1.0.md) · [4.2.0](releases/4.2.0.md) · [4.2.1](releases/4.2.1.md) · [4.2.2](releases/4.2.2.md) · [4.2.3](releases/4.2.3.md) · [4.2.4](releases/4.2.4.md) · [4.2.5](releases/4.2.5.md) · [4.2.6](releases/4.2.6.md) · [4.2.7](releases/4.2.7.md) · [4.2.8](releases/4.2.8.md) · [4.2.9](releases/4.2.9.md) · [4.2.10](releases/4.2.10.md)
+- 发布说明 — 各版本变更与迁移细节：[4.0.0](releases/4.0.0.md) · [4.1.0](releases/4.1.0.md) · [4.2.0](releases/4.2.0.md) · [4.2.1](releases/4.2.1.md) · [4.2.2](releases/4.2.2.md) · [4.2.3](releases/4.2.3.md) · [4.2.4](releases/4.2.4.md) · [4.2.5](releases/4.2.5.md) · [4.2.6](releases/4.2.6.md) · [4.2.7](releases/4.2.7.md) · [4.2.8](releases/4.2.8.md) · [4.2.9](releases/4.2.9.md) · [4.2.10](releases/4.2.10.md) · [4.2.11](releases/4.2.11.md)
 
 ## Agent 接入
 

@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [4.2.11] - 2026-12-23
+
+[4.2.11 发行说明 / Release notes](docs/releases/4.2.11.md)
+
+### Security
+
+- 通用出口脱敏名单补上 BOSS 招聘者会话 Cookie 键名 `bst` / `wbg` / `zp_at`：三者不含 `cookie` / `token` 关键词，通用规则匹配不到，而招聘者登录链路的底层异常会带出三者明文，使登录错误回显把会话凭据泄露到终端、日志与会话记录；`zp_at` 沿用 camelCase 键边界避免 `at` 规则误遮成 `zp_[REDACTED]`，`bst` / `wbg` 改用全 ASCII 边界避免 `boost=` / `debug=` / `weight=` / `best=` 等常用词误伤（Issue #3594，PR #3596）。
+- `auth/browser.py` 的 `_browser_diag` 与两处 `_logger` 异常消息（复用登录态探测 evaluate 失败、页面身份头采集失败）统一先过 `redact_sensitive_text` 再进 stdlib logger 与 stderr，即使未来有人把凭据形态的值拼进诊断也不会绕过全项目一致的脱敏口径，属纵深防御收口（PR #3595）。
+
 ## [4.2.10] - 2026-12-23
 
 [4.2.10 发行说明 / Release notes](docs/releases/4.2.10.md)
