@@ -65,6 +65,7 @@ def decide_action(
 	if status.has_follow_up:
 		if status.candidate_after_follow_up:
 			return _scored_decision(
+				config,
 				PlatformAction.EXCHANGE_CONTACT,
 				"",
 				"candidate replied after follow-up",
@@ -75,6 +76,7 @@ def decide_action(
 	if status.has_questionnaire:
 		if status.candidate_after_questionnaire:
 			return _scored_decision(
+				config,
 				PlatformAction.SEND_FOLLOW_UP,
 				config.follow_up_message,
 				"candidate replied after questionnaire",
@@ -85,6 +87,7 @@ def decide_action(
 	if not conversation.incoming_messages:
 		return _skip(candidate_key, "no incoming candidate message", matching)
 	return _scored_decision(
+		config,
 		PlatformAction.SEND_QUESTIONNAIRE,
 		config.questionnaire_message,
 		"new candidate needs questionnaire",
@@ -140,6 +143,7 @@ def snapshot_from_conversation(conversation: Conversation) -> CandidateSnapshot:
 
 
 def _scored_decision(
+	config: AutomationConfig,
 	action: PlatformAction,
 	message: str,
 	reason: str,
@@ -153,7 +157,16 @@ def _scored_decision(
 		reason=f"{reason}; candidate score {matching.score}",
 		candidate_key=candidate_key,
 		message=message,
-		requires_human=confidence < 0.82,
+		# requires_human 的置信度门跟随操作者配置的 auto_execute_threshold，
+		# 不再硬编码默认值 0.82：否则操作者显式调低阈值（config 明确允许，
+		# 只做 [0,1] 与 human_review_threshold<=auto_execute_threshold 校验）
+		# 对问卷 / 跟进 / 交换联系方式这三个动作静默失效，而同 confidence 下
+		# 由 decide_action 直接构造的 CREATE_INTERVIEW_LEAD 却照常自动执行——
+		# 同一 confidence、不同动作、不同结果的配置契约不一致（Issue #3600）。
+		# 保留 #3557 的纵深防御语义：requires_human 仍是决策层「必须人工」的硬
+		# 信号，_common_gate 依旧优先于 risk_flags / 置信度拦截它；这里只是把它的
+		# 阈值来源从硬编码常量改成配置，让「必须人工」与操作者的自动执行意图对齐。
+		requires_human=confidence < config.auto_execute_threshold,
 		matching=matching,
 		risk_flags=matching.risk_flags,
 	)
