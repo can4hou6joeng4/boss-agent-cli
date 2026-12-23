@@ -220,3 +220,96 @@ def test_render_run_fallback_keeps_plain_chinese_text(rendered: io.StringIO) -> 
 	assert "字节跳动" in output
 	assert "30-50K" in output
 	assert "[REDACTED]" not in output
+
+
+def test_action_success_panel_redacts_platform_identifier_credentials(rendered: io.StringIO) -> None:
+	# apply / greet / mark / exchange 等写操作成功面板：security_id 可能取自
+	# 平台 friend 响应，若其中嵌入 ``token=`` / ``wt2=`` 等凭据形态，不能透出。
+	renderer.render_run(
+		{
+			"status": "completed",
+			"role": "candidate",
+			"goal": "mark",
+			"last_result": {
+				"data": {
+					"security_id": "abc123 token=SECRET_SID",
+					"job_id": "mp-99887766",
+					"friend_id": "123456789",
+					"label": "沟通中",
+					"status": "completed",
+				}
+			},
+		}
+	)
+
+	output = rendered.getvalue()
+	assert "SECRET_SID" not in output
+	assert "[REDACTED]" in output
+	# 正常标识符不被过度遮蔽：非凭据形态的 job_id / friend_id / label 原样保留。
+	assert "mp-99887766" in output
+	assert "123456789" in output
+	assert "沟通中" in output
+
+
+def test_action_success_panel_keeps_local_identifiers_intact(rendered: io.StringIO) -> None:
+	# run_id 由本地 ``wrn_`` 生成、label 经本地白名单校验：都是纯本地标识符，
+	# 不含凭据形态，脱敏不应改动，避免影响可用性。
+	renderer.render_run(
+		{
+			"status": "completed",
+			"role": "candidate",
+			"goal": "apply",
+			"last_result": {
+				"data": {
+					"security_id": "AbCdEf123456",
+					"job_id": "Z2-abcDEF_-xyz",
+					"label": "已约面",
+					"run_id": "wrn_GxYz1234567890",
+					"status": "completed",
+				}
+			},
+		}
+	)
+
+	output = rendered.getvalue()
+	assert "[REDACTED]" not in output
+	assert "AbCdEf123456" in output
+	assert "Z2-abcDEF_-xyz" in output
+	assert "已约面" in output
+	assert "wrn_GxYz1234567890" in output
+
+
+def test_action_success_panel_clips_long_plain_security_id(rendered: io.StringIO) -> None:
+	# 无凭据形态的超长 security_id 仍按原阈值截断防撑版面，且不产生误遮。
+	long_id = "ABCDEF1234567890XYZ"
+	renderer.render_run(
+		{
+			"status": "completed",
+			"role": "candidate",
+			"goal": "greet",
+			"last_result": {"data": {"security_id": long_id, "job_id": "mp-1", "status": "completed"}},
+		}
+	)
+
+	output = rendered.getvalue()
+	assert "[REDACTED]" not in output
+	# 截断保留前 12 位 + 省略号，完整超长串不再透出。
+	assert long_id[:12] in output
+	assert "…" in output
+	assert long_id not in output
+
+
+def test_action_success_panel_redacts_wt2_cookie_in_identifier(rendered: io.StringIO) -> None:
+	# BOSS 主会话 Cookie（wt2）嵌进平台来源字段时同样要遮，与 #3561 同口径。
+	renderer.render_run(
+		{
+			"status": "completed",
+			"role": "recruiter",
+			"goal": "reply",
+			"last_result": {"data": {"friend_id": "12345 wt2=SECRET_WT2", "status": "completed"}},
+		}
+	)
+
+	output = rendered.getvalue()
+	assert "SECRET_WT2" not in output
+	assert "[REDACTED]" in output
