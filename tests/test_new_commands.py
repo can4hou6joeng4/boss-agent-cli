@@ -678,7 +678,9 @@ def test_me_basic(mock_auth_cls, mock_client_cls, tmp_path):
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert "测试用户" in str(parsed["data"])
+	# 姓名属于个人信息：JSON 信封与终端一样只输出掩码（Issue #3562）。
+	assert parsed["data"]["user"]["name"] == "[REDACTED]"
+	assert "测试用户" not in result.output
 	# 查全部 section 时顶层混有四段载荷，不能把投递列表的页码说成整体页码。
 	assert parsed["pagination"] is None
 	assert not any("--deliver-page" in action for action in parsed["hints"]["next_actions"])
@@ -794,7 +796,10 @@ def test_me_user_section_supports_data_envelope(mock_auth_cls, mock_client_cls):
 	assert result.exit_code == 0
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
-	assert parsed["data"]["user"]["name"] == "示例用户"
+	assert parsed["data"]["user"]["name"] == "[REDACTED]"
+	assert parsed["data"]["user"]["email"] == "[REDACTED]"
+	assert "示例用户" not in result.output
+	assert "z@demo.dev" not in result.output
 	assert parsed["pagination"] is None
 	mock_client.deliver_list.assert_not_called()
 

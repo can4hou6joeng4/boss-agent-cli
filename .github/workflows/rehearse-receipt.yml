@@ -15,13 +15,30 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # 需要完整历史：用 merge-base 与 base 分支比较，才能列出本 PR 实际变更的回执。
+          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.12'
           enable-cache: false
-      - name: Rebuild against independent acceptance (no upload)
+      - name: Derive tag from changed release receipts
+        # 触发条件是 `release-receipts/*.toml` 变更，但重建必须用「被变更的回执」
+        # 的版本，而不是 pyproject 版本——否则新增回执却没 bump 版本时，演练会重建
+        # 旧版本、让新回执逃过校验。这里从变更文件名推导 tag，并断言它与 pyproject
+        # 版本一致；不一致直接失败并给出清晰修法。
+        id: receipt-tag
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          tag=$(python3 -c 'import tomllib; print("v" + tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          bash scripts/build_accepted_dist.sh "$tag" "$RUNNER_TEMP/dist"
+          changed="$RUNNER_TEMP/changed-receipts.txt"
+          git diff --name-only --diff-filter=ACMR "$BASE_SHA"...HEAD > "$changed"
+          tag="$(python3 scripts/check_receipt_tags.py --changed-files "$changed" --pyproject pyproject.toml --print-only)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Rebuild against independent acceptance (no upload)
+        env:
+          TAG: ${{ steps.receipt-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          bash scripts/build_accepted_dist.sh "$TAG" "$RUNNER_TEMP/dist"

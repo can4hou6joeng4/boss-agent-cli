@@ -180,8 +180,12 @@ def collect_favorites_page(
 		if any(identities):
 			signature = tuple(identities)
 			if signature in seen_signatures:
-				# 与沟通聚合同口径：保留早停，但平台明确有后续时只能报告前缀。
-				truncated = platform_data.get("hasMore") is True
+				# 与沟通聚合同口径：只有平台明确 ``hasMore=False`` 才能证明列表结束；
+				# 缺失 / null / 类型漂移都是「无法证明完整」。保留早停避免重复请求，
+				# 但结果只是前缀，必须标记不完整（Issue #2956 / #3233 的
+				# friend_list_pages 口径）。
+				if platform_data.get("hasMore") is not False:
+					truncated = True
 				break
 			seen_signatures.add(signature)
 		# 整页签名只挡「整页重复」：翻页期间收藏列表前移时，上一页末尾的卡片会在

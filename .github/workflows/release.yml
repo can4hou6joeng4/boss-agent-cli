@@ -115,6 +115,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # 仅为 PyPI trusted publishing（OIDC）迁移预留；当前仍用 PYPI_API_TOKEN 发布，
+      # 不产生 OIDC attestations，此权限处于闲置状态，迁移时再真正用到。
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -5,6 +5,7 @@ from boss_agent_cli.api import endpoints
 from boss_agent_cli.api._base_client import RequestTextEncodingError, _BaseHttpClient, parameter_status_code
 from boss_agent_cli.api.httpx_helpers import make_client_registry
 from boss_agent_cli.api.zhipin_errors import classify_code_37, is_platform_success_code, normalize_risk_code
+from boss_agent_cli.services.pagination import clamp_trusted
 
 # atexit safeguard: close any BossClient instances not explicitly closed
 _OPEN_CLIENTS, _close_open_clients = make_client_registry()
@@ -24,6 +25,22 @@ def _job_card_empty_success(response: Any) -> bool:
 		return False
 	data = response.get("zpData")
 	return not (isinstance(data, dict) and bool(data.get("jobCard")))
+
+
+def _trusted_page(value: Any, *, default: int) -> int:
+	"""页码 / 单页数量进入表单前的可信值（``[1, MAX_TRUSTED_PAGE]``）。
+
+	数字字符串先转回整数：``raw_params`` 来自 URL / 向导 JSON，形如 ``"3"``
+	的合法页码不能被 ``clamp_trusted`` 当成类型漂移压成 1。非数字字符串、
+	布尔与容器按 ``clamp_trusted`` 的口径回落到 1；超长数字串的 ``int()``
+	会抛 ``ValueError``，同样回落。
+	"""
+	if isinstance(value, str):
+		try:
+			value = int(value)
+		except ValueError:
+			value = None
+	return clamp_trusted(default if value is None else value)
 
 
 class AuthError(Exception):
@@ -204,10 +221,14 @@ class BossClient(_BaseHttpClient):
 	def search_jobs(self, query: str, **filters: Any) -> dict[str, Any]:
 		# 真机是 POST + application/x-www-form-urlencoded，字段集合与顺序按 2026-10-29
 		# 抓包对齐（docs/research/zhipin-request-identity-2026-10-29.md）。缺省项留空串，
-		# 不用省略——页面自己也是把这些字段全部发出去的。
+		# 不用省略——页面自己也是把这些字段全部发出去的。页码与单页数量在 client
+		# 层再钳制一次：嵌入调用与向导输入不经过按命令的 ``IntRange``，超长整数
+		# 会在序列化 / ``page + 1`` 提示时撞上 Python 的整数转字符串上限。
+		page = _trusted_page(filters.get("page"), default=1)
+		page_size = _trusted_page(filters.get("page_size"), default=15)
 		data: dict[str, Any] = {
-			"page": filters.get("page", 1),
-			"pageSize": filters.get("page_size", 15),
+			"page": page,
+			"pageSize": page_size,
 			"city": "",
 			"query": query,
 			"expectInfo": "",
@@ -226,6 +247,10 @@ class BossClient(_BaseHttpClient):
 		}
 		if raw_params := filters.get("raw_params"):
 			data.update(raw_params)
+			# ``raw_params`` 是最后并入的一层，可能带 page / pageSize；与命令层
+			# 同口径钳制，不能让它绕开上面的可信区间。
+			data["page"] = _trusted_page(data.get("page"), default=1)
+			data["pageSize"] = _trusted_page(data.get("pageSize"), default=15)
 		if city := filters.get("city"):
 			code = endpoints.CITY_CODES.get(city)
 			if code is None:

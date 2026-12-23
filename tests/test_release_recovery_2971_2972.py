@@ -210,17 +210,22 @@ def test_clean_pending_claims_deletes_only_pending_rows(tmp_path: Path) -> None:
 def test_clean_reference_does_not_release_other_actions_or_accounts(tmp_path: Path) -> None:
 	reference = _seed_claims(tmp_path)
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
-		cache.claim_candidate_action("sec-pending", "job-pending", "apply")
-		cache.claim_candidate_action("sec-pending", "job-pending", "greet", account="other-account")
+		# 同一职位的 greet 与 apply 在平台层是同一物理写（friend/add.json），
+		# 跨动作互斥，不能在 job-pending 上并存。用不同职位分别建立 apply 与
+		# 另一账号的 greet，验证 clean 只清理目标引用对应的那一行。
+		cache.claim_candidate_action("sec-pending", "job-pending-apply", "apply")
+		cache.claim_candidate_action("sec-pending", "job-pending-greet", "greet", account="other-account")
 
 	result = _invoke(tmp_path, "clean", "--pending-claims", reference)
 
 	assert result.exit_code == 0, result.output
 	assert _claims_entry(json.loads(result.stdout)["data"])["cleaned"] == 1
 	assert _claim_state(tmp_path, "job-other") == "pending"
+	# 目标引用对应的 job-pending greet 被清理，可重新预约。
+	assert _claim_state(tmp_path, "job-pending") is None
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
-		assert cache.claim_candidate_action("sec-pending", "job-pending", "apply") == "pending"
-		assert cache.claim_candidate_action("sec-pending", "job-pending", "greet", account="other-account") == "pending"
+		assert cache.claim_candidate_action("sec-pending", "job-pending-apply", "apply") == "pending"
+		assert cache.claim_candidate_action("sec-pending", "job-pending-greet", "greet", account="other-account") == "pending"
 
 
 def test_old_recovery_reference_cannot_clear_new_claim(tmp_path: Path) -> None:

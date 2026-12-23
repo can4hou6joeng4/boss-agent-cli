@@ -803,3 +803,58 @@ def test_page_risk_failure_keeps_token_expired_distinct_from_environment_risk():
 	assert "risk_lock" not in response["__cli_error_details__"]
 	assert response["zpData"]["page_risk"]["code"] == 37
 	client.close()
+
+
+def test_page_error_message_never_echoes_sensitive_fields():
+	"""分页错误只取白名单标量，token / 手机号 / 大字段不得进入错误消息。"""
+	token = "tok_" + "live_" + "5f3c9a2e"
+	phone = "138" + "0013" + "8000"
+	large = "x" * 5000
+	result = {
+		"ok": False,
+		"error": "component missing",
+		"token": token,
+		"phone": phone,
+		"payload": large,
+		"nested": {"secret": token},
+	}
+
+	message = BossRecruiterClient._page_error_message(result)
+
+	assert message == "component missing"
+	for leaked in (token, phone, large, "payload", "nested"):
+		assert leaked not in message
+
+
+def test_page_error_message_ignores_non_scalar_safe_fields():
+	"""白名单字段不是标量时也不得回显，退化为固定文案。"""
+	token = "tok_" + "live_" + "5f3c9a2e"
+	result = {"error": {"message": "boom", "token": token}, "token": token}
+
+	message = BossRecruiterClient._page_error_message(result)
+
+	assert message == "页面未返回可用的结果"
+	assert token not in message
+	assert "boom" not in message
+
+
+def test_page_error_message_unknown_structure_uses_fixed_text():
+	"""非 dict 的原始对象不得用 repr 回显。"""
+
+	class OpaquePageResult:
+		def __repr__(self) -> str:
+			return "OpaquePageResult(token='" + "tok_" + "live_" + "5f3c9a2e" + "', phone='138" + "0013" + "8000')"
+
+	message = BossRecruiterClient._page_error_message(OpaquePageResult())
+
+	assert message == "页面返回了非预期结果"
+	assert "tok_" + "live_" + "5f3c9a2e" not in message
+	assert "138" + "0013" + "8000" not in message
+
+
+def test_page_error_message_truncates_oversized_error_text():
+	"""白名单字段过长时截断，避免把大对象整段写进日志。"""
+	message = BossRecruiterClient._page_error_message({"error": "E" * 5000})
+
+	assert len(message) == 300
+	assert message == "E" * 300
