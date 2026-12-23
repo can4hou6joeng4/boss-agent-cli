@@ -9,6 +9,7 @@ This directory records the decisions that shape boss-agent-cli's public contract
 | [0003](0003-browser-channel-policy-table.md) | Browser Channel Selection via a Frozen Policy Table | Accepted |
 | [0004](0004-envelope-and-error-contract.md) | The Seven-Key Envelope and Registry-Driven Error Contract | Accepted |
 | [0005](0005-mcp-server-as-cli-subprocess.md) | MCP Server as a Thin Subprocess Adapter over the CLI | Accepted |
+| [0006](0006-agent-admission-mandate-model.md) | Agent Admission and Mandate Model for Proactive Operations | Accepted (design only) |
 
 ## Adding a record
 
