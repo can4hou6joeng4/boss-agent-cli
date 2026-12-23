@@ -165,3 +165,31 @@ All three tool formats use the shared runtime catalog of 92 MCP tools, with matc
 Further reading:
 - [Agent Host Examples](agent-hosts.en.md)
 - [Capability Matrix](capability-matrix.en.md)
+
+## 5) Agent output conventions (attention budget)
+
+This section is a documentation convention; it does not change any command's runtime behavior. It has one goal: make each output consume as little host-agent and operator attention as possible — the envelope should carry only what genuinely needs to be read or executed, and leave the rest to humans. The four rules below map one-to-one to the hints generation logic in `src/boss_agent_cli/display.py` and can be checked against the implementation.
+
+### 5.1 Give one next step, and only when action is required
+
+`hints.next_actions` is the channel for the host agent to run directly; it appears only when "the agent must act, or can put this result to use". Give one most-direct next step at a time, never a pile of candidates. Human-facing natural-language guidance goes to `hints.operator_actions`; a TTY renders only the latter, so command output does not gain noise.
+
+Example: `CONTACT_NOT_FOUND` is a deterministic result, and the envelope's `next_actions` gives a single command to refresh the chat list (candidates use `boss chat`, recruiters `boss hr chatmsg <friend_id>`) rather than replaying the original command or listing multiple alternatives — see `platform_error_contract`; `executable_next_actions` also strips natural-language text from `next_actions`, keeping only directly runnable commands.
+
+### 5.2 Errors state "what to do now" first, then the reason
+
+An `ok=false` envelope puts the "next action" first and the reason after it; do not let the agent retry a `recoverable=false` error.
+
+Example: a write with an unknown outcome returns `ACTION_UNCONFIRMED`, whose envelope message opens with "the action may already have taken effect: verify the platform record with `boss chat` / `boss hr chatmsg <friend_id>` first, do not retry automatically" — the verification action first, the reason implied after; the error-code registry unifies it with `recoverable=false` and `replay_safe=false`, so the agent must not resend it automatically. See `unconfirmed_write_contract_for_ctx`.
+
+### 5.3 Long workflows stop by impact, not by effort
+
+For long-running flows such as `crawl` and recruiter automation, the stop semantics are "halt and save the checkpoint on risk", not "keep trying until success". On a risk code, stop the current workflow and save the checkpoint; do not retry without bounds, and let a human decide recovery explicitly.
+
+Example: when the `crawl` executor hits a risk, it lands the task in `risk_stopped`, saving a checkpoint with `next_page` and `resume_command` (`src/boss_agent_cli/crawler/service.py`); a shared `data_dir` risk lock blocks new crawls and resumes before browser construction. Clearing the lock and resuming belong to `operator_actions`; agents must not clear it themselves. Handle the budget before resuming `budget_stopped`, and after waiting, continue `throttle_stopped` from the checkpoint with `boss crawl resume <run_id>` — none of the three recreates a task or retries in a loop.
+
+### 5.4 Suggestion outputs default to record-only, never auto-run writes
+
+Record-only: AI suggestions, matches, and diagnostics default to producing an envelope and recording it, without automatically triggering any platform write; whether to act is confirmed by a human.
+
+Example: `boss ai suggest` and `boss ai polish` are scoped to "suggestion only, does not modify the resume" (the command docstrings in `src/boss_agent_cli/commands/ai_cmd.py`), and their returned `next_actions` point at local commands (such as `boss ai optimize` / `boss resume show`) rather than `boss apply` / `boss greet`; combined with the [Agent authorization boundary](#agent-authorization-boundary) above, a general "I want to find work" never triggers a platform write.

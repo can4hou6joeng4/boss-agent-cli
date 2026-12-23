@@ -169,3 +169,31 @@ boss schema --format mcp-tools        # Model Context Protocol Tools
 延伸阅读：
 - [Agent Host Examples](agent-hosts.md)
 - [Capability Matrix](capability-matrix.md)
+
+## 5) Agent 输出约定（注意力预算）
+
+本节是文档约定，不改变任何命令的运行时行为。目标只有一个：让一次输出尽量少占用宿主 Agent 与真人的注意力——信封里只放真正需要被读、被执行的内容，其余留给人。以下四条与 `src/boss_agent_cli/display.py` 的 hints 生成逻辑一一对应，可直接对照实现。
+
+### 5.1 下一步只给一个，且只在需要行动时出现
+
+`hints.next_actions` 是给宿主 Agent 直接执行的通道，只在「Agent 必须行动，或能用上这条结果」时才出现；一次只给一个最直接的下一步，不堆砌候选。面向真人的自然语言说明走 `hints.operator_actions`，TTY 下只渲染后者，避免给每条命令的输出加噪音。
+
+例子：`CONTACT_NOT_FOUND` 是确定性结果，信封的 `next_actions` 只给一条刷新沟通列表的命令（求职者 `boss chat`、招聘者 `boss hr chatmsg <friend_id>`），而不是让 Agent 重放原命令或列出多条备选，见 `platform_error_contract`；`executable_next_actions` 还会把非命令的自然语言从 `next_actions` 里剔除，只保留可直接执行的命令。
+
+### 5.2 错误先说「现在该做什么」，再给原因
+
+`ok=false` 的信封把「下一步动作」放在前面、原因放在后面；`recoverable=false` 的错误不要让 Agent 重试。
+
+例子：结果未知的写操作返回 `ACTION_UNCONFIRMED`，信封 message 以「动作可能已生效：先用 `boss chat` / `boss hr chatmsg <friend_id>` 核对平台记录，不要自动重试」开头——先给核对动作，再隐含原因；它由错误码登记表统一补 `recoverable=false` 与 `replay_safe=false`，所以 Agent 不能自动重发，见 `unconfirmed_write_contract_for_ctx`。
+
+### 5.3 长流程按影响停止，不按努力停止
+
+`crawl` 与招聘自动化这类长流程的停止语义是「命中风险即停并保存断点」，而不是「多试几次直到成功」。命中风险码就停止当前 workflow、保存 checkpoint，不做无界重试；恢复由真人显式决定。
+
+例子：`crawl` 执行器命中风险时把任务落成 `risk_stopped`，checkpoint 保存 `next_page` 与 `resume_command`（`src/boss_agent_cli/crawler/service.py`），同 `data_dir` 的风险锁会在浏览器构造前阻断新采集与恢复；清锁与恢复属于 `operator_actions`，Agent 不自行清锁。`budget_stopped` 处理完预算再恢复，`throttle_stopped` 等待后用 `boss crawl resume <run_id>` 从断点继续——三者都不重新建任务、不循环重试。
+
+### 5.4 建议类输出默认只记录，不自动执行写动作
+
+record-only：AI 建议、匹配、诊断这类输出默认只产信封、只记录，不自动触发任何平台写操作；是否落地由真人确认。
+
+例子：`boss ai suggest` 与 `boss ai polish` 的职责就是「仅建议，不修改简历」（`src/boss_agent_cli/commands/ai_cmd.py` 命令说明），返回的 `next_actions` 指向本地命令（如 `boss ai optimize` / `boss resume show`）而非 `boss apply` / `boss greet`；结合上面的 [Agent 授权边界](#agent-授权边界)，泛泛的「想找工作」不会触发任何平台写操作。
