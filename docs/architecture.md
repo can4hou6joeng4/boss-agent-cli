@@ -2,6 +2,33 @@
 
 本文面向第一次读源码的贡献者与需要理解契约的 Agent 宿主，说明 boss-agent-cli 由哪些层组成、一次调用如何流动、以及哪些约束不能破坏。命令与参数细节见 [命令参考](commands.md)，能力真源始终是 `boss schema`。
 
+## 一图看懂
+
+一句话定位：四条入口收敛到同一套命令与本地状态，仅在用户显式发起时经节流与风控守卫访问 BOSS 直聘。
+
+```text
+四条入口   boss(TTY 向导) · boss --json · boss-mcp · Python API
+    |
+    v
+commands/ 命令层  +  wizard/ workflow runner
+    |     参数校验 -> 七键 JSON 信封(stdout) -> 渲染(stderr)
+    |
+    +--> ~/.boss-agent/ 本地状态
+    |      加密登录态 · SQLite 缓存 · 候选池 · 简历 · crawl 断点
+    v
+platforms/ 平台注册表：zhipin / zhipin-recruiter
+    |
+    v
+api/ 客户端：高斯节流 + 请求预算 + 风控码守卫
+    |
+    v
+BOSS 直聘 平台
+
+旁路 automation/ · crawler/ 均受五重约束：
+        timeout / retry / 预算 / checkpoint / stop。
+安全边界：除用户显式发起的平台请求外，数据不离开本机；命中风控即停。
+```
+
 ## 设计目标
 
 - **同一套能力，四种入口**：真人终端向导、JSON 信封（管道 / 脚本）、MCP server、Python API 调用的是同一批命令与同一份本地状态。

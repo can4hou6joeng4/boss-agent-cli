@@ -2,6 +2,34 @@
 
 This document is for contributors reading the source for the first time, and for agent hosts that need to understand the contract. It explains the layers, how a call flows, and which constraints must not be broken. Command and parameter details live in the [Command Reference](commands.en.md); the capability source of truth is always `boss schema`.
 
+## At a Glance
+
+One-line positioning: four entry points converge on the same commands and local state, and reach BOSS Zhipin only when the user explicitly triggers a platform request, through throttling and risk guards.
+
+```text
+Entry points  boss (TTY wizard) | boss --json | boss-mcp | Python API
+    |
+    v
+commands/     command layer + wizard/ workflow runner
+    |     validate args -> seven-key JSON envelope (stdout) -> render (stderr)
+    |
+    +--> ~/.boss-agent/  local state
+    |     encrypted login | SQLite cache | shortlist | resumes | checkpoints
+    v
+platforms/    registries: zhipin / zhipin-recruiter
+    |
+    v
+api/          clients: Gaussian throttling + request budget + risk codes
+    |
+    v
+BOSS Zhipin platform
+
+Side paths: automation/ and crawler/ are both bounded by timeout / retry /
+budget / checkpoint / stop.
+Security boundary: apart from platform requests the user explicitly triggers,
+data does not leave this machine; a risk hit stops the run.
+```
+
 ## Design Goals
 
 - **One capability set, four entry points**: the terminal wizard, the JSON envelope (pipes / scripts), the MCP server and the Python API all use the same commands and the same local state.
