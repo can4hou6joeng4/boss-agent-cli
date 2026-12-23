@@ -186,6 +186,14 @@ def collect_cmd(ctx: click.Context, geek_id: str, security_id: str, yes: bool, d
 			except Exception:
 				# 仅用于补充结果未知标记；解析异常仍由下面的统一错误出口处理。
 				error_code = None
+			if error_code == "RATE_LIMITED":
+				# 写请求已派发后命中限流（HTTP 429 / 业务码 9）：服务端可能已收到收藏
+				# 请求，结果未知。RATE_LIMITED 本身可重试，但把它交给统一错误出口就会
+				# 落成「等待后重试」，Agent 据可重试语义重放即重复写入。与传输层
+				# 写派发收口（ACTION_UNCONFIRMED + outcome_unknown/replay_safe=false）
+				# 同口径，按结果未知出口，指引先到官方页核对收藏星标。
+				_emit_collect_unconfirmed(ctx, data)
+				return
 			if error_code in {"ACCOUNT_RISK", "ENVIRONMENT_RISK", "UNKNOWN"}:
 				# 风控和未识别响应没有证明收藏动作未生效。即使错误码本身不可重试，
 				# 也要在 details 中明确结果未知，避免调用方按 collected=false 解释。
