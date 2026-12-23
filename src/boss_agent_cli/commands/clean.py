@@ -460,7 +460,11 @@ def _render_clean(data: dict[str, Any], next_steps: list[str]) -> None:
 
 
 def _human_bytes(value: int) -> str:
-	"""字节数转人类可读；与信封里的 total_bytes_freed_display 口径一致。"""
+	"""字节数转人类可读（B / KB / MB / GB 逐级进位）。
+
+信封里的 ``total_bytes_freed_display`` 与本函数同口径（``_format_size`` 即委托
+到此）：清理大缓存（≥ 1 GB）时，两处都显示为 GB，而不是上千 MB。
+"""
 	size = float(value)
 	for unit in ("B", "KB", "MB", "GB"):
 		if size < 1024 or unit == "GB":
@@ -1150,10 +1154,5 @@ def _clean_table(data_dir: Path, table: str, *, dry_run: bool) -> tuple[int, int
 
 
 def _format_size(size_bytes: int) -> str:
-	"""格式化字节数为可读字符串。"""
-	if size_bytes < 1024:
-		return f"{size_bytes} B"
-	elif size_bytes < 1024 * 1024:
-		return f"{size_bytes / 1024:.1f} KB"
-	else:
-		return f"{size_bytes / (1024 * 1024):.1f} MB"
+	"""格式化字节数为可读字符串；与逐行展示的 ``_human_bytes`` 保持同一口径。"""
+	return _human_bytes(size_bytes)

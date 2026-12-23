@@ -9,6 +9,7 @@ import time
 import pytest
 from click.testing import CliRunner
 
+from boss_agent_cli.commands.clean import _format_size, _human_bytes
 from boss_agent_cli.main import cli
 
 
@@ -421,3 +422,41 @@ def test_clean_corrupt_database_returns_envelope_before_deleting(tmp_path):
 	assert parsed["ok"] is False
 	assert parsed["error"]["code"] == "CACHE_DATABASE_INVALID"
 	assert session.exists()
+
+
+# ── 释放字节数的显示口径 ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+	"value, expected",
+	[
+		(0, "0 B"),
+		(512, "512 B"),
+		(1023, "1023 B"),
+		(1024, "1.0 KB"),
+		(1536, "1.5 KB"),
+		(1048575, "1024.0 KB"),
+		(1048576, "1.0 MB"),
+		(5242880, "5.0 MB"),
+		(1073741824, "1.0 GB"),
+		(1610612736, "1.5 GB"),
+		(5368709120, "5.0 GB"),
+	],
+	ids=["zero", "bytes", "below-kb", "kb", "kb-fraction", "kb-overflow", "mb", "mb-fraction", "gb", "gb-fraction", "gb-large"],
+)
+def test_format_size_uses_the_same_units_as_human_bytes(value, expected):
+	"""信封 display 字段与逐行展示同口径：≥ 1 GB 进位到 GB，不再显示上千 MB。"""
+	assert _format_size(value) == expected
+	assert _human_bytes(value) == expected
+
+
+def test_clean_display_field_matches_per_row_units(tmp_path):
+	"""合计释放的 display 与逐行释放使用同一进位口径（_format_size == _human_bytes）。"""
+	_setup_db(tmp_path, expired_search=3)
+	code, parsed = _invoke("clean", tmp_path=tmp_path)
+
+	assert code == 0
+	total = parsed["data"]["total_bytes_freed"]
+	display = parsed["data"]["total_bytes_freed_display"]
+	assert display == _format_size(total)
+	assert display == _human_bytes(total)
