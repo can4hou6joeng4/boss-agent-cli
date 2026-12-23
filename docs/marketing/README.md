@@ -8,6 +8,7 @@
 - `awesome-submissions.md` — 历史投稿记录与模板（含历史快照说明，计数以 `boss schema` 为准）。
 - `zh-launch-story.md` / `en-launch-story.md` — 中文 / 英文发布博客草稿。
 - `promotion-article.md` — 中文推广长文草稿。
+- `xiaohongshu/` — 小红书配图素材草稿（Kami Social Cards 8 卡 + PDF/PNG + 发布文案）。**内部草稿、未发布**：发布到小红书或任何外部平台前需用户逐次授权；版本口径以 README release badge / GitHub Releases 为准。
 
 ## 授权边界（必须遵守）
 
