@@ -65,6 +65,20 @@ uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
 git diff --check
 ```
 
+## 分层检查矩阵
+
+本地只跑与改动面相关的检查，全量交给 CI。CI 会在每个 PR 上跑 ruff / mypy / pre-commit 与 Python 3.11 / 3.12 / 3.13 / 3.14 的完整离线测试矩阵，并按改动路径追加专用门禁（见 `docs/maintainer/branch-protection.md` 与 `.github/workflows/`）。因此本地不必默认全量、也不重复已经通过的检查：先判断改了哪一面，按下表选最小相关集合，剩下的全量与多版本由 CI 兜底。
+
+| 改动面 | 本地相关检查 | 全量归 CI |
+|---|---|---|
+| 契约 / 输出层（`output.py`、`display.py`、`schema/`） | `uv run pytest tests/test_cli_invariants.py tests/test_schema_contract.py tests/test_schema_formats.py tests/test_output.py tests/test_display.py -q`，再 `uv run python scripts/quality_baseline.py` | 全量离线测试 + ruff / mypy / pre-commit |
+| 命令面（`commands/`、`register.py`、`mcp_tools.py`、`mcp_args.py`） | `BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py` + `uv run pytest tests/test_commands.py tests/test_recruiter_commands.py tests/test_new_commands.py -q`；暴露到 MCP 时加 `uv run pytest tests/test_mcp_server_protocol.py tests/test_mcp_handler_registration.py -q` | 全量离线测试 + Windows console argv 用例 |
+| 文档（`README*`、`CONTRIBUTING*`、`docs/`、`llms.txt`） | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `git diff --check` | 全量离线测试（含文档计数断言） |
+| 发布 / CI（`.github/workflows/`、`release-receipts/*.toml`、`scripts/verify_release.py`、`check_receipt_tags.py`） | `uv run pytest tests/test_workflow_receipt_gate.py tests/test_release_verification.py tests/test_release_workflow_invariants.py tests/test_release_receipt.py -q`；回执改动另跑 `uv run python scripts/check_receipt_tags.py --changed-files <(git diff --name-only --diff-filter=ACMR origin/master...HEAD) --print-only` | `rehearse-receipt`（仅 `release-receipts/*.toml` 变更触发）与 `verify_release.py` 的产物 / 全新安装校验 |
+| 依赖（`pyproject.toml`、`uv.lock`、`release-receipts/*.constraints`） | `uv lock --check` + 全新安装验证：`uv build --out-dir dist/check-matrix && uv run python scripts/verify_release.py --artifacts dist/check-matrix --fresh-install --python 3.11 --json` | `MCP fresh-install guard`（仅 `pyproject.toml` / `uv.lock` / `*.constraints` / `verify_release.py` 变更触发） |
+
+原则：本地跑相关检查即可，全量归 CI；不默认全量，也不重复已经通过的检查。一次改动只覆盖其命中的行，跨多面时取并集。发布前由维护者在干净 worktree 上按 `docs/maintainer/release-checklist.md` 跑完整门禁，本地全量与 CI 全量是两回事，不要相互替代。
+
 ## 采用度量与遥测原则
 
 项目采用度只参考两个被动来源：PyPI 下载量和 GitHub Insights（star / clone / traffic）。

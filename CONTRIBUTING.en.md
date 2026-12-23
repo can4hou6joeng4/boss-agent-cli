@@ -65,6 +65,20 @@ uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
 git diff --check
 ```
 
+## Layered Check Matrix
+
+Run only the checks relevant to what you changed locally and leave the full run to CI. CI runs ruff / mypy / pre-commit and the full offline test matrix on Python 3.11 / 3.12 / 3.13 / 3.14 on every PR, plus path-triggered dedicated gates (see `docs/maintainer/branch-protection.md` and `.github/workflows/`). So don't default to a full local run and don't repeat checks that already passed: figure out which surface you touched, pick the smallest relevant set from the table below, and let CI cover the rest — the full suite and the multi-version matrix.
+
+| Change surface | Local relevant checks | Full run left to CI |
+|---|---|---|
+| Contract / output layer (`output.py`, `display.py`, `schema/`) | `uv run pytest tests/test_cli_invariants.py tests/test_schema_contract.py tests/test_schema_formats.py tests/test_output.py tests/test_display.py -q`, then `uv run python scripts/quality_baseline.py` | Full offline suite + ruff / mypy / pre-commit |
+| Command surface (`commands/`, `register.py`, `mcp_tools.py`, `mcp_args.py`) | `BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py` + `uv run pytest tests/test_commands.py tests/test_recruiter_commands.py tests/test_new_commands.py -q`; add `uv run pytest tests/test_mcp_server_protocol.py tests/test_mcp_handler_registration.py -q` when exposed via MCP | Full offline suite + Windows console argv case |
+| Docs (`README*`, `CONTRIBUTING*`, `docs/`, `llms.txt`) | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `git diff --check` | Full offline suite (including doc-count assertions) |
+| Release / CI (`.github/workflows/`, `release-receipts/*.toml`, `scripts/verify_release.py`, `check_receipt_tags.py`) | `uv run pytest tests/test_workflow_receipt_gate.py tests/test_release_verification.py tests/test_release_workflow_invariants.py tests/test_release_receipt.py -q`; for receipt changes also run `uv run python scripts/check_receipt_tags.py --changed-files <(git diff --name-only --diff-filter=ACMR origin/master...HEAD) --print-only` | `rehearse-receipt` (triggered only by `release-receipts/*.toml` changes) and `verify_release.py` artifact / fresh-install verification |
+| Dependencies (`pyproject.toml`, `uv.lock`, `release-receipts/*.constraints`) | `uv lock --check` + fresh-install check: `uv build --out-dir dist/check-matrix && uv run python scripts/verify_release.py --artifacts dist/check-matrix --fresh-install --python 3.11 --json` | `MCP fresh-install guard` (triggered only by `pyproject.toml` / `uv.lock` / `*.constraints` / `verify_release.py` changes) |
+
+Principle: run the relevant checks locally and leave the full run to CI; don't default to a full run and don't repeat checks that already passed. A single change covers only the rows it hits; take the union when it spans several surfaces. Before release, maintainers run the full gate on a clean worktree per `docs/maintainer/release-checklist.md` — the local full run and the CI full run are different things and do not replace each other.
+
 ## Adoption Metrics & Telemetry
 
 Project adoption is measured only through two passive sources: PyPI downloads and GitHub Insights (stars / clones / traffic).
