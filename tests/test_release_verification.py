@@ -892,7 +892,7 @@ def test_capture_writes_private_file_mode(capture_module, monkeypatch, tmp_path)
 	"""抓包产物含完整 Cookie/响应体，必须只允许属主读写。"""
 	import sys
 
-	sys_temp = _fake_system_temp(monkeypatch, capture_module, tmp_path)
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
 	monkeypatch.chdir(tmp_path)
 	target = tmp_path / ".capture" / "request-identity.json"
 	monkeypatch.setattr(
