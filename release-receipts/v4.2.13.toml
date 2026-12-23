@@ -1,0 +1,5 @@
+source_date_epoch = 1797984000
+
+[sha256]
+"boss_agent_cli-4.2.13-py3-none-any.whl" = "4fa1201cb57de1e14264b8e1dbe56d88bd75d11d40a3f197c6547a3ace4e223d"
+"boss_agent_cli-4.2.13.tar.gz" = "d5d24f7d3cfb79cc69d186a05a23bcfb716474b86d7e86fc86eef47ec4c05114"
