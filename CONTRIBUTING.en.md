@@ -111,6 +111,7 @@ Maintainers will `squash merge`, so the squash title must follow the commit conv
 - [Smoke Testing](docs/maintainer/smoke-testing.md)
 - [README Badge Policy](docs/maintainer/readme-badge-policy.md)
 - [Architecture Decisions](docs/adr/README.md)
+- [Decision Notes](docs/notes/README.md)
 
 ## Adding a New Command
 

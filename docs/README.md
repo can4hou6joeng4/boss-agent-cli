@@ -38,6 +38,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 ## 架构决策（ADR）
 
 - [ADR 索引](adr/README.md) — 已记录的关键架构决策
+- [局部决策笔记](notes/README.md) — ADR 之外的实现取舍留痕，按日期命名
 
 ## 维护者
 

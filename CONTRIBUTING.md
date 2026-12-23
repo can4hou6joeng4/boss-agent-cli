@@ -152,6 +152,7 @@ uv run python evals/run_eval.py --mode fixture
 - [Smoke Testing](docs/maintainer/smoke-testing.md)
 - [README Badge Policy](docs/maintainer/readme-badge-policy.md)
 - [Architecture Decisions](docs/adr/README.md)
+- [Decision Notes](docs/notes/README.md)
 
 ## 添加新命令
 
