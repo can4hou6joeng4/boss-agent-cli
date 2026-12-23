@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -244,7 +245,11 @@ def changed_files(repo: Path, base: str | None, include_untracked: bool = True) 
 	"""
 	paths: set[str] = set()
 	if base:
+		# merge-base 结果带尾部换行，必须 strip：否则 ``git diff --name-only "<sha>\n"``
+		# 会 rc=128（fatal: ambiguous argument），循环随即退化到三点 diff，而三点 diff
+		# 只比较提交、忽略工作区未提交改动，导致「已保存未提交」的改动被漏检（Issue #3589 根因 B）。
 		merge_base = _git_output(repo, ("merge-base", base, "HEAD"))
+		merge_base = merge_base.strip() if merge_base else None
 		spec = merge_base or f"{base}...HEAD"
 		for ref in (f"{spec}", f"{base}...HEAD"):
 			out = _git_output(repo, ("diff", "--name-only", ref))
@@ -256,19 +261,38 @@ def changed_files(repo: Path, base: str | None, include_untracked: bool = True) 
 		if out is not None:
 			paths.update(line for line in out.splitlines() if line.strip())
 	if include_untracked:
+		# ``-z`` 让路径原样输出、以 NUL 分隔，天然免去空格 / 非 ASCII 的引号与 C 转义；
 		# ``-uall`` 展开未跟踪目录，逐个文件列出而非只报顶层目录。
-		status = _git_output(repo, ("status", "--porcelain", "-uall"))
+		status = _git_output(repo, ("status", "--porcelain", "-z", "-uall"))
 		if status is not None:
-			for line in status.splitlines():
-				if not line.strip():
-					continue
-				flag, _, path = line.partition(" ")
-				if flag.strip() == "??":
-					paths.add(path.strip().strip('"'))
-				else:
-					# 形如 " M path" / "A  path"：取状态码之后的路径。
-					paths.add(path.split(" -> ", 1)[-1].strip().strip('"'))
+			paths.update(_parse_status_z(status))
 	return sorted(paths)
+
+
+def _parse_status_z(status: str) -> set[str]:
+	"""解析 ``git status --porcelain -z -uall`` 的输出，抽取每条目的路径。
+
+	``-z`` 下每条记录形如 ``XY<空格>路径`` 后跟 NUL；重命名 / 复制是两条记录：
+	``XY<空格>新路径`` 后跟 ``旧路径``（无 XY 前缀）。这里只取工作区侧路径（新路径），
+	跳过被重命名的旧路径。
+	"""
+	paths: set[str] = set()
+	records = status.split("\x00")
+	skip_next = False
+	for raw in records:
+		if skip_next:
+			# 上一条是重命名 / 复制，本条是其源路径（旧路径），跳过。
+			skip_next = False
+			continue
+		if not raw.strip():
+			continue
+		entry = raw[3:]  # 去掉固定的 "XY "（两列状态码 + 一个空格）。
+		if entry:
+			paths.add(entry)
+		# 状态码含 R（rename）或 C（copy）时，其后紧跟一条被重命名 / 复制的旧路径。
+		if raw[0] in ("R", "C") or (len(raw) > 1 and raw[1] in ("R", "C")):
+			skip_next = True
+	return paths
 
 
 def _git_output(repo: Path, args: Sequence[str]) -> str | None:
@@ -351,20 +375,38 @@ def run_check(check: Check, repo: Path, base: str | None) -> tuple[bool, str, st
 			check=False,
 		)
 	elif check.kind == "receipt":
-		# 回执 tag 校验：把发布相关改动文件喂给 --changed-files（此处传全部改动面）。
+		# 回执 tag 校验：check_receipt_tags.py 的 --changed-files 契约是「一个文件、每行一个路径」，
+		# 因此把过滤出的回执路径写进临时文件再传路径，而非把路径列表当值传入（Issue #3590）。
 		changed = changed_files(repo, base, include_untracked=True)
 		filtered = [p for p in changed if re.match(r"release-receipts/[^/]+\.toml$", p)]
-		proc = subprocess.run(
-			_resolve_command(
-				("python", "scripts/check_receipt_tags.py", "--changed-files", ",".join(filtered), "--print-only")
-			),
-			cwd=repo,
-			env=env,
-			text=True,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			check=False,
-		)
+		with tempfile.NamedTemporaryFile(
+			"w", suffix=".txt", delete=False, encoding="utf-8"
+		) as listing:
+			listing.write("\n".join(filtered))
+			listing_path = listing.name
+		try:
+			proc = subprocess.run(
+				_resolve_command(
+					(
+						"python",
+						"scripts/check_receipt_tags.py",
+						"--changed-files",
+						listing_path,
+						"--print-only",
+					)
+				),
+				cwd=repo,
+				env=env,
+				text=True,
+				stdout=subprocess.PIPE,
+				stderr=subprocess.PIPE,
+				check=False,
+			)
+		finally:
+			try:
+				os.unlink(listing_path)
+			except OSError:
+				pass
 	else:  # pragma: no cover - 防御性分支
 		return False, "", f"unknown check kind: {check.kind}"
 	return proc.returncode == 0, proc.stdout, proc.stderr
