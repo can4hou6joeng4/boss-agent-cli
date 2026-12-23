@@ -409,3 +409,81 @@ def test_http_503_uses_status_error_path_and_marks_outcome_unknown(tmp_path: Pat
 	assert seen[0].url.path == "/wapi/zprelation/userMark/add"
 	_assert_unconfirmed(json.loads(result.output))
 	assert "security-1" not in result.output
+
+
+@pytest.mark.parametrize("code", [9, "9"], ids=["int", "str"])
+def test_post_dispatch_rate_limit_is_unconfirmed_not_retryable(tmp_path: Path, code: int | str) -> None:
+	"""写派发后命中限流（Issue #3573）：即使响应没带传输层标记，也不能报成可重试。
+
+	业务码 9（整数 / 字符串形态）经 parse_error 落成 RATE_LIMITED。收藏是已派发的
+	写请求：服务端可能已收到收藏请求，命令层必须按结果未知收口（ACTION_UNCONFIRMED
+	+ outcome_unknown / replay_safe=false），不能给出「等待后重试」诱导 Agent 重放。
+	"""
+	platform = _failing_platform({"code": code, "message": "操作过于频繁，请稍后重试"})
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	_assert_unconfirmed(json.loads(result.output))
+	assert platform.collect_geek.call_count == 1
+	assert "security-1" not in result.output
+
+
+@pytest.mark.parametrize("status", [200, 429], ids=["body", "http"])
+def test_real_client_rate_limit_after_dispatch_is_unconfirmed(tmp_path: Path, status: int) -> None:
+	"""真实 BossRecruiterClient 链路：收藏写派发后命中限流，信封按结果未知收口。
+
+	HTTP 429 与响应体业务码 9 都算派发后限流；两种形态下平台侧都可能已收到收藏
+	请求，不能报成可重试的 RATE_LIMITED（Issue #3573 / #3541 同口径）。
+	"""
+	from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+
+	seen: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(request)
+		return httpx.Response(status, json={"code": 9, "message": "操作过于频繁", "zpData": {}})
+
+	auth = MagicMock()
+	auth.get_token.return_value = {"cookies": {}, "stoken": "s", "user_agent": "UA"}
+	auth.data_dir = None
+	client = BossRecruiterClient(auth, delay=(0, 0))
+	client._throttle.wait = lambda: None  # type: ignore[method-assign]
+	client._throttle.mark = lambda: None  # type: ignore[method-assign]
+	http_client = httpx.Client(
+		transport=httpx.MockTransport(handler),
+		base_url="https://www.zhipin.com",
+	)
+	client._get_client = lambda: http_client  # type: ignore[method-assign]
+	try:
+		result = _collect(tmp_path, BossRecruiterPlatform(client))
+	finally:
+		http_client.close()
+
+	assert result.exit_code == 1, result.output
+	assert len(seen) == 1
+	assert seen[0].method == "POST"
+	assert seen[0].url.path == "/wapi/zprelation/userMark/add"
+	_assert_unconfirmed(json.loads(result.output))
+	assert "security-1" not in result.output
+
+
+@pytest.mark.parametrize(
+	("code", "expected_code"),
+	[(31, "ENVIRONMENT_RISK"), (36, "ACCOUNT_RISK"), (999, "UNKNOWN")],
+	ids=["env", "account", "unknown"],
+)
+def test_rate_limit_guard_does_not_disturb_risk_and_unknown_outcomes(
+	tmp_path: Path, code: int, expected_code: str
+) -> None:
+	"""限流收口分支不能破坏风控 / 未识别响应的既有结果未知路径（Issue #3573）。"""
+	platform = _failing_platform({"code": code, "message": "平台响应"})
+	result = _collect(tmp_path, platform)
+
+	assert result.exit_code == 1, result.output
+	error = json.loads(result.output)["error"]
+	assert error["code"] == expected_code
+	assert error["recoverable"] is False
+	assert error["details"]["collected"] is None
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
+	assert platform.collect_geek.call_count == 1
