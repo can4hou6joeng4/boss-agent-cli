@@ -224,6 +224,207 @@ def _repo(tmp_path: Path) -> Path:
 	return tmp_path
 
 
+def test_changed_files_detects_uncommitted_tracked_changes_with_base(tmp_path: Path) -> None:
+	"""Issue #3589：默认 base 模式下，已保存未提交的跟踪改动必须命中对应检查面。
+
+	两个叠加根因任一存在都会漏检：merge-base 未 strip 使 diff 退化到忽略工作区的三点
+	diff；status 脏路径使 match_rules 命中为空。此仓库让 origin/master 落后 HEAD 一个
+	提交、并制造未提交改动，两个根因同时暴露，断言两面都被命中。
+	"""
+	module = _load_module()
+	repo = _repo(tmp_path)
+	(tmp_path / "src" / "boss_agent_cli").mkdir(parents=True)
+	(tmp_path / "docs").mkdir()
+	(tmp_path / "src" / "boss_agent_cli" / "output.py").write_text("old\n", encoding="utf-8")
+	(tmp_path / "README.md").write_text("# base\n", encoding="utf-8")
+	_git(repo, "add", "-A")
+	_git(repo, "commit", "-q", "-m", "seed")
+	# origin/master 落后 HEAD 一个提交，令 merge-base = HEAD，三点 diff 会忽略未提交改动。
+	_git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	_git(repo, "commit", "--allow-empty", "-q", "-m", "advance")
+	# 制造已保存、未提交的改动（工作区相对 HEAD 有差异）。
+	(tmp_path / "src" / "boss_agent_cli" / "output.py").write_text("new\n", encoding="utf-8")
+	(tmp_path / "README.md").write_text("# changed\n", encoding="utf-8")
+
+	changed = module.changed_files(repo, base="origin/master", include_untracked=True)
+	assert "src/boss_agent_cli/output.py" in changed
+	assert "README.md" in changed
+	hits = module.match_rules(changed)
+	assert "contract" in hits, hits
+	assert "docs" in hits, hits
+
+
+def test_changed_files_uncommitted_matches_worktree_only(tmp_path: Path) -> None:
+	"""Issue #3589：`--base ""`（只看工作区）与带 base 模式对同一未提交改动结果一致。"""
+	module = _load_module()
+	repo = _repo(tmp_path)
+	(tmp_path / "docs").mkdir()
+	(tmp_path / "docs" / "a.md").write_text("hello\n", encoding="utf-8")
+	_git(repo, "add", "-A")
+	_git(repo, "commit", "-q", "-m", "seed")
+	_git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	# 未提交：改一个已跟踪文件 + 新增一个未跟踪文件。
+	(tmp_path / "docs" / "a.md").write_text("changed\n", encoding="utf-8")
+	(tmp_path / "docs" / "new.md").write_text("brand new\n", encoding="utf-8")
+
+	with_base = module.changed_files(repo, base="origin/master", include_untracked=True)
+	worktree_only = module.changed_files(repo, base="", include_untracked=True)
+	assert "docs/a.md" in with_base
+	assert "docs/new.md" in with_base
+	assert set(with_base) == set(worktree_only)
+
+
+def test_parse_status_z_handles_all_porcelain_shapes() -> None:
+	"""Issue #3589 根因 A：`-z` 解析覆盖未暂存修改、重命名、含空格与未跟踪各形态。"""
+	module = _load_module()
+	status = (
+		" M src/output.py\x00"  # 未暂存的已跟踪修改
+		"R  new.py\x00old.py\x00"  # 重命名：新路径 + 旧路径两条记录
+		"A  docs/new.md\x00"  # 已暂存新增
+		"?? dir with space/x.md\x00"  # 含空格未跟踪（-z 下无引号）
+		"\x00"  # git 末尾 NUL 产生的空尾元素
+	)
+	paths = module._parse_status_z(status)
+	assert paths == {
+		"src/output.py",
+		"new.py",
+		"docs/new.md",
+		"dir with space/x.md",
+	}
+	# 旧路径（重命名源）不应出现在结果里。
+	assert "old.py" not in paths
+
+
+def _receipt_repo(tmp_path: Path, version: str, receipt_tag: str) -> Path:
+	"""构造带回执校验脚本与一个已提交回执的最小仓库；origin/master 指向该 seed。"""
+	repo = _repo(tmp_path)
+	(tmp_path / "scripts").mkdir(exist_ok=True)
+	(tmp_path / "scripts" / "check_receipt_tags.py").write_text(
+		(ROOT / "scripts" / "check_receipt_tags.py").read_text(encoding="utf-8"),
+		encoding="utf-8",
+	)
+	(tmp_path / "pyproject.toml").write_text(
+		f'[project]\nname = "demo"\nversion = "{version}"\n', encoding="utf-8"
+	)
+	(tmp_path / "release-receipts").mkdir()
+	(tmp_path / "release-receipts" / f"{receipt_tag}.toml").write_text(
+		f'tag="{receipt_tag}"\n', encoding="utf-8"
+	)
+	_git(repo, "add", "-A")
+	_git(repo, "commit", "-q", "-m", "seed with receipt")
+	_git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	return repo
+
+
+def _bare_command(module: ModuleType, captured: list) -> None:
+	"""把 ``_resolve_command`` 换成「裸命令 + 本解释器」，并记录最终 argv。
+
+	临时测试仓库没有 uv.lock，走 ``uv run --locked`` 会失败；这里绕过 uv，用当前
+	解释器直接跑 scripts/check_receipt_tags.py，同时把展开后的 argv 记进 ``captured``
+	供断言 --changed-files 的形态。
+	"""
+
+	def resolve(argv):  # noqa: ANN001 - 测试替身，仅关心 argv 形态
+		resolved = tuple(argv)
+		if resolved[:2] == ("python", "scripts/check_receipt_tags.py"):
+			resolved = (sys.executable, *resolved[1:])
+		captured.append(resolved)
+		return resolved
+
+	module._resolve_command = resolve  # type: ignore[attr-defined]
+
+
+def test_receipt_check_passes_file_with_one_path_per_line(
+	tmp_path: Path, monkeypatch
+) -> None:
+	"""Issue #3590：receipt 检查把回执路径写进「每行一个路径」的文件再传路径。
+
+	--changed-files 的契约是「一个文件、文件内每行一个路径」（见 check_receipt_tags.py），
+	不是逗号拼接的路径列表。这里用包装器在真实子进程退出前抓取临时文件内容，断言其每行
+	一个回执路径，且 --changed-files 的值不再是逗号串。
+	"""
+	module = _load_module()
+	repo = _receipt_repo(tmp_path, "4.2.8", "v4.2.8")
+	# 未提交的回执改动：让 changed_files 过滤出该回执。
+	(tmp_path / "release-receipts" / "v4.2.8.toml").write_text(
+		'tag="v4.2.8"\nx=1\n', encoding="utf-8"
+	)
+	captured: list = []
+	_bare_command(module, captured)
+
+	watched: dict = {}
+	real_run = module.subprocess.run
+
+	def spy_run(argv, *args, **kwargs):  # noqa: ANN001 - 测试替身
+		argv = tuple(argv)
+		if "scripts/check_receipt_tags.py" in argv:
+			idx = argv.index("--changed-files")
+			# run_check 用 delete=False 的临时文件，返回时进程已结束但文件已 unlink，
+			# 因此在执行前抢先读取内容。
+			watched["listing"] = argv[idx + 1]
+			watched["content"] = Path(argv[idx + 1]).read_text(encoding="utf-8")
+		return real_run(argv, *args, **kwargs)
+
+	monkeypatch.setattr(module.subprocess, "run", spy_run)
+	check = module.Check(label="receipt", kind="receipt")
+	ok, _out, _err = module.run_check(check, repo, None)
+	assert ok
+	argv = captured[-1]
+	assert "scripts/check_receipt_tags.py" in argv
+	idx = argv.index("--changed-files")
+	value = argv[idx + 1]
+	# --changed-files 的值是文件路径（.txt），不是逗号拼接的路径列表。
+	assert "," not in value
+	assert value == watched["listing"]
+	lines = [line for line in watched["content"].splitlines() if line.strip()]
+	assert lines == ["release-receipts/v4.2.8.toml"]
+
+
+def test_receipt_check_single_consistent_receipt_passes(tmp_path: Path, monkeypatch) -> None:
+	"""Issue #3590 端到端：单个合法回执改动应通过，退出码 0，输出该 tag。"""
+	module = _load_module()
+	repo = _receipt_repo(tmp_path, "4.2.8", "v4.2.8")
+	(tmp_path / "release-receipts" / "v4.2.8.toml").write_text(
+		'tag="v4.2.8"\nx=1\n', encoding="utf-8"
+	)
+	_bare_command(module, [])
+	check = module.Check(label="receipt", kind="receipt")
+	ok, out, err = module.run_check(check, repo, None)
+	assert ok, err
+	assert "v4.2.8" in out
+
+
+def test_receipt_check_mismatched_tag_fails(tmp_path: Path) -> None:
+	"""Issue #3590 端到端：tag 与 pyproject 版本不符应失败，并给出修法。"""
+	module = _load_module()
+	repo = _receipt_repo(tmp_path, "4.2.9", "v4.2.8")
+	(tmp_path / "release-receipts" / "v4.2.8.toml").write_text(
+		'tag="v4.2.8"\nx=1\n', encoding="utf-8"
+	)
+	_bare_command(module, [])
+	check = module.Check(label="receipt", kind="receipt")
+	ok, _out, err = module.run_check(check, repo, None)
+	assert not ok
+	assert "不一致" in err
+
+
+def test_receipt_check_multiple_receipts_fails(tmp_path: Path) -> None:
+	"""Issue #3590 端到端：一次改动多个回执，契约禁止，应失败。"""
+	module = _load_module()
+	repo = _receipt_repo(tmp_path, "4.2.9", "v4.2.9")
+	(tmp_path / "release-receipts" / "v4.2.9.toml").write_text(
+		'tag="v4.2.9"\nx=1\n', encoding="utf-8"
+	)
+	(tmp_path / "release-receipts" / "v4.2.8.toml").write_text(
+		'tag="v4.2.8"\ny=2\n', encoding="utf-8"
+	)
+	_bare_command(module, [])
+	check = module.Check(label="receipt", kind="receipt")
+	ok, _out, err = module.run_check(check, repo, None)
+	assert not ok
+	assert "一次 PR 只能校验一个发布回执" in err
+
+
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
 	return subprocess.run(
 		("git", *args),
