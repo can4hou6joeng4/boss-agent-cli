@@ -491,7 +491,7 @@ def test_social_preview_matches_current_version_and_counts():
 		r'<strong>(\d+)</strong> top-level commands ·\s*'
 		r'<strong>(\d+)</strong> recruiter subcommands ·\s*'
 		r'<strong>(\d+)</strong> MCP tools ·\s*'
-		r'5/5 offline fixture eval\s*</div>',
+		r'8/8 offline fixture eval\s*</div>',
 		content,
 	)
 	assert match, "docs/assets/social-preview.html 缺少当前能力统计"
@@ -510,7 +510,7 @@ def test_contributing_documents_offline_mcp_evals():
 	for content in (zh, en):
 		assert "uv run python evals/run_eval.py --mode fixture" in content
 		assert "evals/README.md" in content
-		assert "5/5 passed" in content
+		assert "8/8 passed" in content
 
 	assert "## 离线 MCP 评测" in zh
 	assert "Agent 会话内" in zh
@@ -532,13 +532,31 @@ def test_evals_readme_documents_scenario_criteria():
 		(
 			"evals/README.md",
 			"## 场景判据",
-			("福利筛选", "详情与候选池", "平台风控停止", "认证恢复", "停止后恢复"),
+			(
+				"福利筛选",
+				"详情与候选池",
+				"平台风控停止",
+				"认证恢复",
+				"停止后恢复",
+				"写结果未知",
+				"采集环境风控断点即停",
+				"写操作未确认先停下",
+			),
 			"| 场景 | 通过信号 | 失败信号 |",
 		),
 		(
 			"evals/README.en.md",
 			"## Scenario Criteria",
-			("Welfare filtering", "Detail + shortlist", "Platform risk stop", "Auth recovery", "Crawl stop recovery"),
+			(
+				"Welfare filtering",
+				"Detail + shortlist",
+				"Platform risk stop",
+				"Auth recovery",
+				"Crawl stop recovery",
+				"Write outcome unknown",
+				"Crawl environment-risk stop",
+				"Confirmation before write",
+			),
 			"| Scenario | Pass signal | Failure signals |",
 		),
 	):

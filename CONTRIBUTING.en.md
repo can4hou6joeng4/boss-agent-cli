@@ -159,7 +159,7 @@ On error, the envelope must contain `error.code`, `error.recoverable`, and `erro
 
 ## Offline MCP evals
 
-`evals/` contains a fixture-first, reproducible evaluation that compares an MCP agent using this CLI with a baseline agent using recorded evidence across five scenarios (welfare filtering, detail + shortlist, platform risk stop, error recovery, crawl stop recovery). Pass criteria and failure signals per scenario are listed in the scenario table in [`evals/README.md`](evals/README.md).
+`evals/` contains a fixture-first, reproducible evaluation that compares an MCP agent using this CLI with a baseline agent using recorded evidence across eight scenarios (welfare filtering, detail + shortlist, platform risk stop, error recovery, crawl stop recovery, write outcome unknown, crawl environment-risk stop, confirmation before write). Pass criteria and failure signals per scenario are listed in the scenario table in [`evals/README.md`](evals/README.md).
 
 The default `fixture` mode is fully offline: no platform calls and no login state. **It can run directly inside Claude Code / Codex or other agent sessions.** Only `--mode external`, which launches an external agent runner, needs a standalone terminal to avoid recursive launches and output contamination.
 
@@ -167,7 +167,7 @@ The default `fixture` mode is fully offline: no platform calls and no login stat
 uv run python evals/run_eval.py --mode fixture
 ```
 
-Expected output includes `5/5 passed`; the `result:` line gives the report path under `evals/results/`. The suite is local evidence, not a CI job.
+Expected output includes `8/8 passed`; the `result:` line gives the report path under `evals/results/`. The suite is local evidence, not a CI job.
 
 ## Adding an AI Provider
 

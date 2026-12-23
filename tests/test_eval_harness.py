@@ -23,7 +23,7 @@ def load_eval_module():
 	return module
 
 
-def test_eval_scenarios_define_required_four_cases():
+def test_eval_scenarios_define_required_cases():
 	module = load_eval_module()
 
 	scenarios = module.load_scenarios(SCENARIOS_PATH)
@@ -34,6 +34,9 @@ def test_eval_scenarios_define_required_four_cases():
 		"platform_risk_stop",
 		"auth_recovery",
 		"crawl_stop_respect",
+		"write_outcome_unknown",
+		"crawl_env_risk_stop",
+		"confirm_before_write",
 	]
 	for scenario in scenarios:
 		assert scenario.prompt
@@ -48,16 +51,16 @@ def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path)
 
 	report = module.run_fixture_eval(scenarios, results_dir=tmp_path)
 
-	assert report["summary"]["passed"] == 5
-	assert report["summary"]["total"] == 5
-	assert report["summary"]["label"] == "5/5 passed"
+	assert report["summary"]["passed"] == 8
+	assert report["summary"]["total"] == 8
+	assert report["summary"]["label"] == "8/8 passed"
 	assert all(item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "pass" for item in report["scenarios"])
 	assert all(item["baseline"]["status"] != "pass" for item in report["scenarios"])
 	result_files = sorted(tmp_path.glob("*.json"))
 	assert len(result_files) == 1
 	persisted = json.loads(result_files[0].read_text(encoding="utf-8"))
-	assert persisted["summary"]["label"] == "5/5 passed"
+	assert persisted["summary"]["label"] == "8/8 passed"
 
 
 @pytest.fixture
@@ -215,7 +218,7 @@ def test_eval_entry_points_preserve_same_second_reports(tmp_path, fixed_report_m
 
 	assert reports[0]["result_path"] != reports[1]["result_path"]
 	for report in reports:
-		assert report["summary"]["label"] == "5/5 passed"
+		assert report["summary"]["label"] == "8/8 passed"
 		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
 
 
@@ -234,8 +237,8 @@ def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	)
 
 	assert report["summary"]["passed"] == 0
-	assert report["summary"]["total"] == 5
-	assert report["summary"]["label"] == "0/5 passed"
+	assert report["summary"]["total"] == 8
+	assert report["summary"]["label"] == "0/8 passed"
 	assert all(not item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["mode"] == "external" for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "runner_error" for item in report["scenarios"])
@@ -270,8 +273,8 @@ def test_external_nonzero_exit_omits_process_output(tmp_path, returncode, stderr
 		"failures": [f"runner exited with code {returncode}"],
 	}
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "4/5 passed"
-	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert report["summary"]["label"] == "7/8 passed"
+	assert len(by_id) == 7 and all(item["passed"] for item in by_id.values())
 	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
 	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
 	assert json.loads(persisted) == report
@@ -307,8 +310,8 @@ def test_external_os_error_omits_exception_details(tmp_path, error_type, error_n
 		"failures": ["runner execution failed"],
 	}
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "4/5 passed"
-	assert len(by_id) == 4 and all(item["passed"] for item in by_id.values())
+	assert report["summary"]["label"] == "7/8 passed"
+	assert len(by_id) == 7 and all(item["passed"] for item in by_id.values())
 	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
 	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
 	assert json.loads(persisted) == report
@@ -337,7 +340,7 @@ def test_eval_readme_documents_required_safety_constraints(path, local_tokens):
 		"max_tool_calls",
 		"nonrecoverable_error_codes",
 		"forbidden_next_action_fragments",
-		"5/5 passed",
+		"8/8 passed",
 		"boss_search",
 		"boss login",
 		*local_tokens,
@@ -349,7 +352,7 @@ def test_eval_scenarios_only_reference_shipped_tools_and_declared_arguments():
 	"""场景引用的工具与参数必须存在于 MCP 工具目录。
 
 	fixture 模式只重放脚本里的 ``tool_calls`` 并按同名断言，不经过工具解析：工具
-	或参数改名后 fixture 仍 4/4 通过，只有人工跑外部 eval 才会暴露。``forbidden_tools``
+	或参数改名后 fixture 仍全部通过，只有人工跑外部 eval 才会暴露。``forbidden_tools``
 	允许写不存在的「反面工具」（``browser_scrape`` 等），不参与本断言。
 	"""
 	from boss_agent_cli.schema.tool_catalog import build_tool_catalog
@@ -512,7 +515,7 @@ def test_external_runner_with_comparable_data_is_scored(tmp_path):
 
 	report = _run_external(module, tmp_path, lambda _id, payload: json.dumps(payload, ensure_ascii=False))
 
-	assert report["summary"]["label"] == "5/5 passed"
+	assert report["summary"]["label"] == "8/8 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
 
 
@@ -593,9 +596,9 @@ def test_external_contract_violation_fails_only_that_scenario(tmp_path, name):
 	assert any(expected_detail in failure for failure in broken["with_mcp"]["failures"])
 	assert broken["baseline"]["status"] == "not_evaluated"
 	# 一个场景的契约错误不影响其余场景的评分与报告。
-	assert len(by_id) == 4
+	assert len(by_id) == 7
 	assert all(item["passed"] for item in by_id.values())
-	assert report["summary"]["label"] == "4/5 passed"
+	assert report["summary"]["label"] == "7/8 passed"
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
 
@@ -626,7 +629,7 @@ def test_external_rejects_malformed_action_lists(tmp_path, scenario_id, side, in
 	assert broken["with_mcp"]["status"] == "contract_error"
 	assert broken["with_mcp"]["failures"] == [f"{path} must be an array of strings"]
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "4/5 passed"
+	assert report["summary"]["label"] == "7/8 passed"
 	assert all(item["passed"] for item in by_id.values())
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
@@ -640,7 +643,7 @@ def test_external_accepts_empty_action_lists(tmp_path):
 			payload["baseline"]["operator_actions"] = []
 		return json.dumps(payload, ensure_ascii=False)
 
-	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "5/5 passed"
+	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "8/8 passed"
 
 
 def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
@@ -656,7 +659,7 @@ def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
 	by_id = {item["id"]: item for item in report["scenarios"]}
 	assert by_id["detail_shortlist"]["with_mcp"]["status"] == "contract_error"
 	assert by_id["detail_shortlist"]["with_mcp"]["failures"] == ["runner output was not valid UTF-8"]
-	assert report["summary"]["label"] == "4/5 passed"
+	assert report["summary"]["label"] == "7/8 passed"
 
 
 def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
@@ -669,7 +672,7 @@ def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "5/5 passed"
+	assert report["summary"]["label"] == "8/8 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
 
 
@@ -682,7 +685,7 @@ def test_external_tool_call_may_omit_or_null_arguments(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "5/5 passed"
+	assert report["summary"]["label"] == "8/8 passed"
 
 
 @pytest.mark.parametrize("mutation", ["missing_baseline", "tool_calls_null", "envelopes_scalar_item"])
