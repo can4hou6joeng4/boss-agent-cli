@@ -87,13 +87,18 @@ fixture` is a pure local scoring pass and may be run inside an active agent
 session; only `--mode external`, which launches an external runner, needs a
 standalone terminal.
 
+`--require-master` checks that `HEAD` is an ancestor of `origin/master` (i.e. the
+tag points at a commit reachable from the master tip). It does **not** require
+`HEAD` to equal the `origin/master` tip. Before tagging, confirm yourself that
+`master` is the expected commit (see the tag-target check in section 5).
+
 The tag-triggered `release.yml` fetches full history, reruns ruff, mypy,
 pre-commit, the CLI/schema smoke tests, and the full offline test suite before
 building the accepted distributions. It then verifies the artifacts with
 `--artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --require-master`
 and checks the release receipt. A tag that does not match `pyproject.toml`, a
-commit outside `origin/master`, or an incomplete sdist fails before anything
-reaches PyPI.
+commit that is not an ancestor of `origin/master`, or an incomplete sdist fails
+before anything reaches PyPI.
 The release build installs dependencies without restoring any cache; the
 reasons are in `docs/maintainer/branch-protection.md` under "Workflow rules".
 

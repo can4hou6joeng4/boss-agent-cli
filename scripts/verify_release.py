@@ -41,6 +41,10 @@ class VerificationError(Exception):
 _STDERR_TAIL_LINES = 12
 #: 单行上限，防止异常长的输出把报告撑大。
 _STDERR_LINE_LIMIT = 300
+#: 环境变量名里按整段识别的敏感词；用于过滤继承给安装/探针子进程的凭据。
+_SENSITIVE_ENV_PARTS = frozenset(
+	{"TOKEN", "SECRET", "KEY", "COOKIE", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS"}
+)
 
 
 def _redact_credentials(line: str) -> str:
@@ -53,6 +57,25 @@ def _redact_credentials(line: str) -> str:
 	line = re.sub(r"(?<=//)[^/\s]+@", "[REDACTED]@", line)
 	# 无 scheme 的 userinfo（索引配置、scp 风格地址）：user:pass@host/path。
 	line = re.sub(r"(?<![\w./-])[^\s/:@]+:[^\s/@]+@", "[REDACTED]@", line)
+	# Authorization: Basic <base64>；Cookie / Set-Cookie 头的值整体抹掉。
+	line = re.sub(
+		r"(?i)\b(authorization\s*:\s*basic)\s+[A-Za-z0-9+/=_-]{4,}",
+		r"\1 [REDACTED]",
+		line,
+	)
+	line = re.sub(r"(?i)\b((?:set-)?cookie\s*:)\s*[^\r\n]+", r"\1 [REDACTED]", line)
+	# 环境变量式敏感键：GITHUB_TOKEN=、PYPI_API_TOKEN=、AWS_SECRET_ACCESS_KEY= 等。
+	line = re.sub(
+		r"(?i)\b([A-Za-z0-9_.-]*(?:_TOKEN|_SECRET|_KEY|_COOKIE|_PASSWORD|_PASSWD))\s*=\s*[^\s&;]*",
+		r"\1=[REDACTED]",
+		line,
+	)
+	# *CREDENTIAL* 形态的键名（Google Application Credentials 等）。
+	line = re.sub(
+		r"(?i)\b([A-Za-z0-9_.-]*CREDENTIAL[A-Za-z0-9_.-]*)\s*=\s*[^\s&;]*",
+		r"\1=[REDACTED]",
+		line,
+	)
 	# 查询串与键值对里的常见凭据字段。
 	line = re.sub(
 		r"(?i)\b(token|password|passwd|secret|api[_-]?key|access[_-]?token|auth)=[^\s&]+",
@@ -178,6 +201,8 @@ def check_git(
 			master = git("rev-parse", "--verify", "refs/remotes/origin/master^{commit}")
 		except VerificationError as exc:
 			raise VerificationError("无法解析 origin/master，请先执行 git fetch origin master") from exc
+		# 只要求 HEAD 是 origin/master 的祖先（tag 指向 master 可达提交），
+		# 不要求 HEAD 等于 origin/master 的 tip。
 		try:
 			base = git("merge-base", head, master)
 		except VerificationError as exc:
@@ -230,6 +255,8 @@ def tracked_files(root: Path, *, timeout: float) -> set[str]:
 _GENERATED_MEMBERS = {"PKG-INFO"}
 #: 源码包完整性失败时最多展示的缺失路径数。
 _SDIST_MISSING_LIMIT = 20
+#: 源码包误含本应排除的文件时最多展示的路径数。
+_SDIST_FORBIDDEN_LIMIT = 20
 
 
 def check_tracked_members(names: list[str], tracked: set[str], *, version: str) -> None:
@@ -278,7 +305,7 @@ def _sdist_member_paths(names: list[str], *, version: str) -> set[str]:
 
 
 def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, version: str) -> dict[str, Any]:
-	"""要求所有 tracked 文件都进入 sdist；生成文件不受反向比较约束。"""
+	"""要求所有 tracked 文件都进入 sdist，且不得混入被排除的文件（反向校验）。"""
 	archived = _sdist_member_paths(sdist_names, version=version)
 	excluded = {path: reason for path in tracked if (reason := _sdist_tracked_exclusion_reason(path)) is not None}
 	required = tracked - set(excluded)
@@ -288,6 +315,14 @@ def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, versi
 		if len(missing) > _SDIST_MISSING_LIMIT:
 			shown += f"；其余 {len(missing) - _SDIST_MISSING_LIMIT} 个已截断"
 		raise VerificationError(f"源码包缺少 {len(missing)} 个被 git 跟踪的文件：{shown}")
+	forbidden_present = sorted(
+		path for path in archived if _sdist_tracked_exclusion_reason(path) is not None
+	)
+	if forbidden_present:
+		shown = ", ".join(forbidden_present[:_SDIST_FORBIDDEN_LIMIT])
+		if len(forbidden_present) > _SDIST_FORBIDDEN_LIMIT:
+			shown += f"；其余 {len(forbidden_present) - _SDIST_FORBIDDEN_LIMIT} 个已截断"
+		raise VerificationError(f"源码包误含 {len(forbidden_present)} 个本应排除的文件：{shown}")
 	return {
 		"ok": True,
 		"tracked_count": len(tracked),
@@ -298,6 +333,8 @@ def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, versi
 		"excluded": sorted(excluded),
 		"missing_count": 0,
 		"missing": [],
+		"forbidden_count": 0,
+		"forbidden_present": [],
 	}
 
 
@@ -352,13 +389,27 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 	return result
 
 
+def _is_sensitive_env_key(key: str) -> bool:
+	"""判断环境变量名是否携带凭据，供安装/探针子进程过滤继承环境。
+
+	只按 `_` 分隔的整段匹配敏感词，避免把 `MONKEY` 之类普通变量误杀；
+	`*_CREDENTIAL*` 覆盖 `GOOGLE_APPLICATION_CREDENTIALS` 这类命名。
+	"""
+	parts = {part for part in key.upper().split("_") if part}
+	if parts & _SENSITIVE_ENV_PARTS:
+		return True
+	return any("CREDENTIAL" in part for part in parts)
+
+
 def environment(venv: Path, *, windows: bool | None = None) -> tuple[Path, dict[str, str]]:
 	windows = os.name == "nt" if windows is None else windows
 	bin_dir = venv / ("Scripts" if windows else "bin")
 	env = {
 		key: value
 		for key, value in os.environ.items()
-		if key != "VIRTUAL_ENV" and not key.startswith(("PYTHON", "BOSS_", "UV_", "PIP_"))
+		if key != "VIRTUAL_ENV"
+		and not key.startswith(("PYTHON", "BOSS_", "UV_", "PIP_"))
+		and not _is_sensitive_env_key(key)
 	}
 	env.update(PATH=str(bin_dir) + os.pathsep + env.get("PATH", ""), PYTHONUTF8="1", PYTHONNOUSERSITE="1")
 	return bin_dir / ("python.exe" if windows else "python"), env
@@ -501,7 +552,10 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument(
 		"--require-master",
 		action="store_true",
-		help="require the checked-out commit to be an ancestor of origin/master",
+		help=(
+			"require HEAD to be an ancestor of origin/master (the tagged commit is "
+			"reachable from the master tip; not necessarily the master tip itself)"
+		),
 	)
 	parser.add_argument("--tag")
 	parser.add_argument("--json", action="store_true", help="兼容显式 JSON 标志；报告始终输出 JSON")
