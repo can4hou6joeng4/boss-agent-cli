@@ -38,6 +38,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 ## Architecture decisions (ADRs)
 
 - [ADR index](adr/README.md) — recorded architecture decisions
+- [Decision notes](notes/README.md) — dated notes for implementation trade-offs outside the ADR scope
 
 ## Maintainers
 

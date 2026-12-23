@@ -17,3 +17,7 @@ This directory records the decisions that shape boss-agent-cli's public contract
 - Number files as `NNNN-short-title.md`, one decision per record.
 - A record that no longer reflects the code is marked **Superseded** and kept for context — do not rewrite history.
 - Update this index in the same change.
+
+Decisions that only settle an implementation detail, leave the public contract unchanged, and
+are not yet a repeated pattern are recorded as dated notes in [`docs/notes`](../notes/README.md)
+instead. Promote a note to an ADR once the same trade-off shows up a third time.
