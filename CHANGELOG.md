@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [4.2.10] - 2026-12-23
+
+[4.2.10 发行说明 / Release notes](docs/releases/4.2.10.md)
+
+### Added
+
+- schema native 输出新增顶层 `docs` 段：以仓库内相对路径给出 6 个文档指针（`README.md`、`docs/agent-quickstart.md`、`docs/capability-matrix.md`、`docs/commands.md`、`docs/troubleshooting.md`、`llms.txt`），让宿主 Agent 从契约直接跳到对应文档，不必记住 URL；值为纯加法新键，不影响七键信封与 `schema_version`，与 `llms.txt` 的文档链接同源（Issue #3591）。
+
+### Fixed
+
+- 增量检查脚本 `scripts/check_changed.py` 修复两处缺陷：其一，`merge-base` 结果带尾部换行未 `strip`，使 `git diff --name-only` 以 `rc=128` 退化到三点 diff，而三点 diff 忽略工作区未提交改动，导致「已保存未提交」的改动漏检假绿；同时 `git status --porcelain` 脏路径解析改用 `-z`（NUL 分隔、原样路径），免去空格 / 非 ASCII 的引号与 C 转义并正确处理重命名 / 复制的旧路径（Issue #3589）；其二，`receipt` 检查把回执路径写进「每行一个路径」的临时文件再传路径，修正此前把路径列表当逗号串直接传给 `check_receipt_tags.py --changed-files` 的传参契约不符（Issue #3590，Issue #3592）。
+
 ## [4.2.9] - 2026-12-23
 
 [4.2.9 发行说明 / Release notes](docs/releases/4.2.9.md)
