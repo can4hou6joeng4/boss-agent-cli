@@ -12,6 +12,19 @@ uv run python scripts/quality_baseline.py --json        # 结构化结果
 uv run python scripts/quality_baseline.py --skip-mypy   # 只做快速本地迭代，不用于合并前
 ```
 
+## check_changed.py
+
+增量检查器：按改动面选择并执行最小相关检查，是 CONTRIBUTING「分层检查矩阵」的本地实现。用 `git diff --name-only` 取相对基线（默认 `origin/master`）的改动面并纳入未跟踪新增文件，把命中矩阵某一行的文件映射成对应检查集合（契约/输出层、命令面、文档、发布/CI、依赖）后逐条执行，每条都打印选中原因；任一检查失败即非零退出。一次改动只覆盖命中的行，跨多面取并集，其余全量与多版本仍由 CI 兜底——它替代的是「本地手动挑测试」，不替代发布前的完整门禁。
+
+```bash
+uv run python scripts/check_changed.py                 # 相对 origin/master 的改动面
+uv run python scripts/check_changed.py --list-only     # 只列出将执行的检查与原因，不真跑
+uv run python scripts/check_changed.py --base ""       # 只看工作区 / 暂存区改动
+uv run python scripts/check_changed.py --base <ref>    # 指定基线 ref
+```
+
+映射规则与 `CONTRIBUTING.md` 的分层检查矩阵一一对应；改动文件未命中任何面时不执行检查（本地无需重复已由 CI 覆盖的全量）。
+
 ## release_receipt.py
 
 在发布前及接收制品后，按标签读取独立签收清单，逐个校验 wheel 和 sdist 的文件名与 SHA-256。缺少清单、文件集合不同或摘要不符均以非零状态退出；不会生成或更新清单。
