@@ -51,8 +51,8 @@
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
 - [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [x] 发布到 PyPI（`pip install boss-agent-cli`；当前 4.2.8，提交前以 PyPI / README release badge 为准）
-- [x] GitHub Release 规范（当前 4.2.8，提交前以 PyPI / README release badge 为准）
+- [x] 发布到 PyPI（`pip install boss-agent-cli`；当前 4.2.9，提交前以 PyPI / README release badge 为准）
+- [x] GitHub Release 规范（当前 4.2.9，提交前以 PyPI / README release badge 为准）
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板

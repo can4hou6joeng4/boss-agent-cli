@@ -13,7 +13,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 - [Capability matrix](capability-matrix.en.md) — capability parity across CLI / JSON / MCP / Python API
 - [Architecture](architecture.en.md) — module layering, platform abstraction, workflows and state
 - [Platform abstraction](platform-abstraction.en.md) — the Platform / RecruiterPlatform registries
-- Release notes — per-version changes and migration details: [4.0.0](releases/4.0.0.md) · [4.1.0](releases/4.1.0.md) · [4.2.0](releases/4.2.0.md) · [4.2.1](releases/4.2.1.md) · [4.2.2](releases/4.2.2.md) · [4.2.3](releases/4.2.3.md) · [4.2.4](releases/4.2.4.md) · [4.2.5](releases/4.2.5.md) · [4.2.6](releases/4.2.6.md) · [4.2.7](releases/4.2.7.md) · [4.2.8](releases/4.2.8.md)
+- Release notes — per-version changes and migration details: [4.0.0](releases/4.0.0.md) · [4.1.0](releases/4.1.0.md) · [4.2.0](releases/4.2.0.md) · [4.2.1](releases/4.2.1.md) · [4.2.2](releases/4.2.2.md) · [4.2.3](releases/4.2.3.md) · [4.2.4](releases/4.2.4.md) · [4.2.5](releases/4.2.5.md) · [4.2.6](releases/4.2.6.md) · [4.2.7](releases/4.2.7.md) · [4.2.8](releases/4.2.8.md) · [4.2.9](releases/4.2.9.md)
 
 ## Agent integration
 

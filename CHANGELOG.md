@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [4.2.9] - 2026-12-23
+
+[4.2.9 发行说明 / Release notes](docs/releases/4.2.9.md)
+
+### Added
+
+- 新增按改动面选择检查的增量脚本 `scripts/check_changed.py`：用 `git diff --name-only` 取改动面，命中 CONTRIBUTING 分层检查矩阵里某一行的文件后，把对应检查集合（契约 / 命令 / 文档 / 发布 / 依赖）逐个执行并打印「跑了什么」与「为什么选中」，任一失败即整体非零退出；配套 `tests/test_check_changed.py` 与 `scripts/README.md`。依赖 `uv build` / `--fresh-install` 的全新安装验证仍归发布前完整门禁，脚本只保留可快速执行的 `uv lock --check`（Issue #3588）。
+
+### Documentation
+
+- 新增 Agent 主动操作授权域模型 ADR 0006（`docs/adr/0006-agent-admission-mandate-model.md`）：以 Trigger / Ticket / Mandate 重述概念，给出 explicit / inferred / not admitted 三级强度（默认拒绝），并把 record-only 影子模式定为主动能力的默认起点；状态为 Accepted（仅设计，不实现代码），互链平台风控文档与 `automation/safety.py`（Issue #3582）。
+- 架构图双语新增「一图看懂 / At a Glance」小节：一句话定位加 ASCII 数据流图（四条入口 → 命令层 + `wizard/` runner → 平台注册表 → `api/` 客户端 → BOSS 直聘），旁路标注 `~/.boss-agent/` 本地状态与 `automation/`·`crawler/` 五重约束，逐行按东亚宽度测量均不超过 80 列（Issue #3583）。
+- Agent quickstart 双语新增「Agent 输出约定（注意力预算）」小节：下一步只给一个、错误先说做什么再给原因、按影响停止不按努力停止、record-only 四条准则，每条配本仓库真实例子（Issue #3584）。
+- 新增破坏性变更升级指南规约（`docs/maintainer/upgrade-guide.md`）：明确何时必须随变更 PR 附升级说明与迁移映射、写在哪、四列映射格式与本地状态兼容原则；发布清单增补「缺映射表的变更不进入发版批次」核对项，维护者索引登记（Issue #3585）。
+- 能力矩阵双语把每条能力的措辞统一为动词条目（新增「含义 / What it means」列），逐行说明语义；不改计数、不增删条目、不改平台表述（Issue #3586）。
+- 新增局部决策留痕笔记体系（`docs/notes/`）：记录不影响公共契约、但后来者需要知道「当初为什么这么做」的局部取舍，与 ADR 分工；首批入库三条笔记（camelCase 键边界脱敏、CSV 公式前导转义、hr collect 限流收口）（Issue #3587）。
+- 入库小红书推广草稿（`docs/marketing/xiaohongshu/`）：8 卡视觉包、文案与结构化内容，并把版本口径更新到当前 minor；属草稿素材，不随本版对外发布（Issue #3581）。
+
 ## [4.2.8] - 2026-12-23
 
 [4.2.8 发行说明 / Release notes](docs/releases/4.2.8.md)
