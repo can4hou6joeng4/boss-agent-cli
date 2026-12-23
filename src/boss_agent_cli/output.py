@@ -87,6 +87,16 @@ _SENSITIVE_TEXT_PATTERNS = tuple(
 		# 独立的 `at=abc`（BOSS 主 Cookie）仍在行首 / 空白 / 分隔符后正常遮掉。
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>wt2)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		rf"(?<![A-Za-z0-9_])(?P<key>at)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
+		# BOSS 招聘者会话 Cookie 名是 bst / wbg / zp_at，不含 cookie / token 关键词，
+		# 通用规则匹配不到；招聘者登录链路的底层异常会带这三者明文（Issue #3594）。
+		# `zp_at` 用 `_ASCII_KEY_BOUNDARY`（同 wt2）：其 `_` 前导使小写→大写转折分支
+		# 不成立，`at` 规则不会把 `zp_at=` 遮成 `zp_[REDACTED]`，两规则互不冲突；
+		# 键名 `zp_at` 原样回填。`bst` / `wbg` 是短键名，`_ASCII_KEY_BOUNDARY` 的
+		# camelCase 分支会让 `xBst=` / `myBst=` / `myWbg=` 的尾段命中，故改用全 ASCII
+		# 边界 `(?<![A-Za-z0-9_])`（同 `at`）：`boost=` / `debug=` / `weight=` /
+		# `best=` / `robust=` / `my_wbg=` 等常用词不再误伤，独立的 `bst=abc` 仍遮。
+		rf"{_ASCII_KEY_BOUNDARY}(?P<key>zp_at)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
+		rf"(?<![A-Za-z0-9_])(?P<key>bst|wbg)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>api[_-]?key|authorization|cookie|credential|password|passwd|secret|session(?:[_-]?id)?|stoken|token)(?P<quote>[\"']?)(?P<sep>\s*[:=]\s*)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 		rf"{_ASCII_KEY_BOUNDARY}(?P<key>bearer)(?P<quote>)(?P<sep>\s+)(?P<value>[^{_TEXT_VALUE_TERMINATORS}]+)",
 	)
