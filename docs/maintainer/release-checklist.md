@@ -83,6 +83,7 @@ for feature batches and major versions for breaking changes.
 - The release has a single coherent theme.
 - Breaking changes are called out in `CHANGELOG.md`.
 - `docs/releases/<version>.md` exists and is Release-page ready: repository links are absolute and pinned to `v<version>`; `release.yml` validates the file before building.
+- 破坏性变更（信封 / schema / 本地持久状态）的升级说明与迁移映射已随变更 PR 落地，本节只做核对与汇总：见 `docs/maintainer/upgrade-guide.md`（[English](upgrade-guide.en.md)）。缺映射表的变更不进入发版批次。
 - `pyproject.toml` `[project.urls]` keeps `Changelog` and `Releases` entries pointing at `CHANGELOG.md` and GitHub Releases.
 - CLI JSON envelope changes are documented.
 - `boss schema --format native` still describes the released capability surface.
