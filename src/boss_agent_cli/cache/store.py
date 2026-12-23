@@ -602,6 +602,11 @@ class _GuardedConnection(sqlite3.Connection):
 	def __init__(self, database: str, *args: Any, **kwargs: Any) -> None:
 		super().__init__(database, *args, **kwargs)
 		self.db_path = Path(database)
+		# 事务深度：`CacheStore.__init__` 会把 store 侧的 `_transaction_depths`
+		# 列表对象挂过来（两端共享同一对象），`transaction()` 的增减对
+		# `commit()` 守卫即时可见，事务内连接级提交降级为 no-op（Issue #3574）。
+		# 这里先给空列表兜底：未挂接前 commit() 照常生效。
+		self._transaction_depths: list[object] = []
 
 	def _translate(self, exc: sqlite3.DatabaseError) -> Exception | None:
 		if isinstance(exc, sqlite3.ProgrammingError):
@@ -684,7 +689,7 @@ class _GuardedConnection(sqlite3.Connection):
 
 	def commit(self) -> None:
 		try:
-			if getattr(self, "_transaction_depths", None):
+			if self._transaction_depths:
 				# 处于批量事务上下文：提交由最外层统一执行（见 transaction()）。
 				return
 			super().commit()
@@ -733,6 +738,9 @@ class CacheStore:
 			)
 			self._conn.execute("PRAGMA journal_mode=WAL")
 			self._transaction_depths: list[object] = []
+			# commit 守卫按 Issue #3574 检查连接对象上的 `_transaction_depths`：把
+			# 深度列表同步挂到连接上，事务内连接级 commit 才真正降级为 no-op。
+			self._conn._transaction_depths = self._transaction_depths
 			self._init_tables()
 			# sqlite 建库与 WAL 用的是进程 umask，不走上面的目录权限：连接后把库
 			# 文件与 -wal / -shm 一并收紧到 0600（best-effort，符号链接 / 缺失跳过）。
@@ -2525,7 +2533,7 @@ class CacheStore:
 				1 if source_unspecified else 0,
 			),
 		)
-		if not getattr(self, "_transaction_depths", None):
+		if not self._transaction_depths:
 			self._conn.commit()
 		stored = self.get_shortlist_item(security_id, job_id)
 		return stored if stored is not None else {}

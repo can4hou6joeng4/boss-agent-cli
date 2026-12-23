@@ -102,3 +102,46 @@ def test_transaction_commits_on_success(tmp_path: Path) -> None:
 		store.add_shortlist({"security_id": "x1", "job_id": "xj1"})
 		store.add_shortlist({"security_id": "x2", "job_id": "xj2"})
 	assert {row["job_id"] for row in store.list_shortlist()} == {"xj1", "xj2"}
+
+
+def test_connection_commit_inside_transaction_is_noop_on_rollback(tmp_path: Path) -> None:
+	"""事务上下文内直接 conn.commit() 必须降级为 no-op（Issue #3574）。
+
+	`_GuardedConnection.commit` 的守卫检查连接对象上的 `_transaction_depths`，
+	但该属性只在 CacheStore 上、连接从未赋值，守卫恒假：事务内的
+	`self._conn.commit()` 会真提交，破坏 `transaction()` 的原子承诺。回归用
+	评审复现路径——事务内模拟一次未走 Python 层守卫的连接级提交，回滚后
+	不应残留任何记录。
+	"""
+	store = _make_store(tmp_path)
+	with pytest.raises(RuntimeError):
+		with store.transaction():
+			store.add_shortlist({"security_id": "a", "job_id": "aj1"})
+			# 模拟事务内未走 add_shortlist Python 守卫的连接级提交。
+			store._conn.commit()
+			store.add_shortlist({"security_id": "b", "job_id": "bj1"})
+			raise RuntimeError("boom")
+	assert store.list_shortlist() == [], "事务内连接级 commit 必须 no-op，回滚后不得残留"
+
+
+def test_connection_commit_inside_transaction_still_committs_on_success(tmp_path: Path) -> None:
+	"""事务内 conn.commit() no-op，正常退出仍由上下文统一提交（Issue #3574）。"""
+	store = _make_store(tmp_path)
+	with store.transaction():
+		store.add_shortlist({"security_id": "a", "job_id": "aj1"})
+		store._conn.commit()
+		store.add_shortlist({"security_id": "b", "job_id": "bj1"})
+	assert {row["job_id"] for row in store.list_shortlist()} == {"aj1", "bj1"}
+
+
+def test_nested_transaction_connection_commit_noop_rolls_back_both(tmp_path: Path) -> None:
+	"""嵌套事务内 conn.commit() 同样 no-op；最外层回滚整体回退（Issue #3574）。"""
+	store = _make_store(tmp_path)
+	with pytest.raises(RuntimeError):
+		with store.transaction():
+			store.add_shortlist({"security_id": "outer", "job_id": "oj1"})
+			with store.transaction():
+				store.add_shortlist({"security_id": "inner", "job_id": "ij1"})
+				store._conn.commit()
+			raise RuntimeError("outer fail")
+	assert store.list_shortlist() == [], "嵌套事务最外层回滚必须整体回退，含内层连接级提交"
