@@ -11,6 +11,17 @@ from boss_agent_cli.schema.error_codes import ERROR_CODES
 SCHEMA_DATA = {
 	"name": "boss-agent-cli",
 	"description": "面向真人和 Agent 的招聘平台 CLI，共 39 个顶层命令；所有已实现能力均可直接调用。",
+	# 文档指针：让宿主 Agent 从契约直接跳到对应文档，不必记住 URL（open-vetta「契约随包发布」思想）。
+	# 值为仓库内相对路径，与 llms.txt 的文档链接同源；宿主可自行拼接 Project site 得到在线地址。
+	# 只增不改现有键，不影响七键信封与 schema_version。
+	"docs": {
+		"readme": "README.md",
+		"agent_quickstart": "docs/agent-quickstart.md",
+		"capability_matrix": "docs/capability-matrix.md",
+		"commands": "docs/commands.md",
+		"troubleshooting": "docs/troubleshooting.md",
+		"llms_txt": "llms.txt",
+	},
 	"commands": {
 		"login": {
 			"description": "按当前平台登录（zhipin）；两种兼容运行模式共享相同能力，平台风控仍会停止当前流程。",
