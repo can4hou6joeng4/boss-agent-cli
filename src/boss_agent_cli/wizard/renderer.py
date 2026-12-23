@@ -1337,11 +1337,25 @@ def _render_management_result(
 		):
 			value = _safe_text(data.get(key))
 			if value:
-				if key in {"security_id"} and len(value) > 18:
-					value = value[:12] + "…"
-				table.add_row(label, f"[bold]{display.escape_markup(value)}[/bold]")
+				# security_id / job_id / friend_id 可能来自平台响应（如 mark /
+				# exchange 的 security_id 取自 friend 数据），统一先脱敏再转义，
+				# 与 #3561 / #3531 口径一致；label（本地白名单标签）与 run_id
+				# （本地 wrn_ 生成）是纯本地标识符，保持原样避免过度遮蔽。
+				if key in {"security_id", "job_id", "friend_id"}:
+					# 先脱敏再截断：截断若落在凭据形态中间会绕过脱敏（半段仍
+					# 可能是敏感前缀），先 redact 再截保证透出的是 [REDACTED] 而非残片。
+					redacted = display.redact_sensitive_text(value)
+					# 脱敏命中时保留完整 [REDACTED]，不再按长度截断，避免把脱敏
+					# 标记切成残片；未命中才按原阈值防超长 security_id 撑版面。
+					if key == "security_id" and len(redacted) > 18 and "[REDACTED]" not in redacted:
+						redacted = redacted[:12] + "…"
+					table.add_row(label, f"[bold]{display.escape_markup(redacted)}[/bold]")
+				else:
+					table.add_row(label, f"[bold]{display.escape_markup(value)}[/bold]")
 		status_text = _safe_text(data.get("status"))
 		if status_text:
+			# 写成功面板的 status 是本地 WorkflowStatus 枚举值（成功恒为
+			# completed），非平台自由文本，保持 escape_markup 即可。
 			table.add_row("详情", f"[dim]{display.escape_markup(status_text)}[/dim]")
 		display.console.print(Panel(table, title="操作成功", border_style="green"))
 		return True
