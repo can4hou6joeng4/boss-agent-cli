@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [4.2.13] - 2026-12-23
+
+[4.2.13 发行说明 / Release notes](docs/releases/4.2.13.md)
+
+### Security
+
+- `crawler/transport.py` 新建 chrome-profile 目录、`crawler/exporter.py` 新建采集产物目录时改走 `services/private_files.py` 的 `ensure_private_directory`，把本次新建的各级目录（含父链 `crawl/`、`crawl/runs/`）与产物文件收紧到与 `cache/`、`resumes/` 同口径的私有权限（目录 0700、文件 0600）：chrome-profile 承载 boss login 播种的登录态（`Default/Cookies` 里的 `wt2` / `bst` / `zp_at` 等加密 token），采集产物承载公司、薪资、地址、职位描述等 PII，此前二者沿用默认 umask（多为 0755），同机其他用户可枚举到采集登录态与采集轨迹；只收紧本次新建的目录，已存在的 profile / 输出目录保持原样，不破坏调用方显式锁定的权限或用户的符号链接布局（Issue #3601，PR #3602）。
+
+### Fixed
+
+- `automation/decision.py` 的 `_scored_decision` 把 `requires_human` 的置信度门从硬编码常量 0.82 改为跟随操作者配置的 `auto_execute_threshold`：此前操作者显式调低阈值对问卷 / 跟进 / 交换联系方式三个动作静默失效，而同 confidence 下由 `decide_action` 直接构造的 `CREATE_INTERVIEW_LEAD` 却照常自动执行，配置契约不一致；改动保留 #3557 的纵深防御语义（`requires_human` 仍是「必须人工」硬信号，`_common_gate` 依旧优先拦截），只把阈值来源从硬编码常量改成配置（Issue #3600，PR #3603）。
+
 ## [4.2.12] - 2026-12-23
 
 [4.2.12 发行说明 / Release notes](docs/releases/4.2.12.md)
