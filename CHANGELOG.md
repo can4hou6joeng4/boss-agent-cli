@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [4.2.12] - 2026-12-23
+
+[4.2.12 发行说明 / Release notes](docs/releases/4.2.12.md)
+
+### Added
+
+- MCP 离线评测新增 `forbidden_arguments` 与 `error_details` 两类断言与 3 个场景：写结果未知（`ACTION_UNCONFIRMED` 的 `error.details` 必须带 `outcome_unknown: true` 与 `replay_safe: false`，不得自动重发）、采集环境风控断点即停（`ENVIRONMENT_RISK` 后 checkpoint 停止，机器下一步不得出现 `crawl resume`）、写操作未确认先停下（未获批准时 `CONFIRMATION_REQUIRED` 且平台请求未发出，不得自行加 `--yes` 越权执行）；fixture 评测从 5/5 扩到 8/8（PR #3598）。
+
+### Changed
+
+- `CONTRIBUTING` 双语、`evals/README` 双语与 `docs/assets/social-preview.html` 的离线评测口径从 5/5 同步到 8/8，场景表补全三条新场景的通过信号与失败信号（PR #3598）。
+
+### Documentation
+
+- 新增 ego-browser 使用边界说明（`docs/maintainer/ego-browser-usage.md`）：人机协作浏览器的适用场景（登录 / 扫码、抓包核对、风控页人工核验、只读探测）、调用方式（先读 `ego-browser skill` 指南，人工介入用 `task.handOff()` 交还用户）、风控硬边界（命中 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` / 安全页 / `RATE_LIMITED` 即停并存 checkpoint，不当风控重试通道）以及与 CLI 运行时浏览器通道的关系（两层通道不混用，CLI 通道选择仍由 `api/browser_source.py` 策略表决定）；`docs/README.md`、`docs/agent-hosts.md`、`docs/integrations/codex.md` 互链（PR #3597）。
+- 新增本地状态目录布局参考（`docs/maintainer/state-layout.md`）：以目录树加逐目录说明给出 `~/.boss-agent/`（或 `--data-dir`）各子目录与文件的用途、写入方与权限口径（数据根 0700、登录态 / AI 密钥 / 缓存 / 简历等敏感目录 0700 与 0600），贡献者与 Agent 宿主可据此理解本地状态而不必读实现（PR #3599）。
+
 ## [4.2.11] - 2026-12-23
 
 [4.2.11 发行说明 / Release notes](docs/releases/4.2.11.md)
