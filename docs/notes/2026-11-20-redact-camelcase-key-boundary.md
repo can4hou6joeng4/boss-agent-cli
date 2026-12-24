@@ -1,5 +1,7 @@
 # 自由文本脱敏按小写转大写补键边界
 
+Status: implemented
+
 - 来源：Issue #2231、Issue #2232、PR #2233（2026-11-20）
 - 相关代码：`src/boss_agent_cli/output.py` 的 `_ASCII_KEY_BOUNDARY` 与 `_SENSITIVE_KEY_PARTS`
 - 相关测试：`tests/test_audit_batch79_2231_2232.py`

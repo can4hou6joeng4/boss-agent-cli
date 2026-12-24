@@ -26,6 +26,7 @@ Python **≥ 3.11** is required. We use [`uv`](https://github.com/astral-sh/uv) 
 - `indent-width = 4` in `pyproject.toml` is the formatter display width. It does not mean Python files should switch to spaces.
 - Use Python >= 3.11 and `X | Y` union syntax.
 - Command output must preserve the JSON envelope contract: stdout is agent-readable JSON only, stderr is logs and progress.
+- Docs, ADRs, and code comments follow the "HEAD perspective" standard: a reader at the current HEAD, with no access to any session transcript, PR thread, or uncommitted draft, must be able to resolve every reference and verify every claim. See the decision-notes guide for the criterion and the `Status:` line convention.
 - Commit messages use the repository Chinese format `type: 中文描述`.
 - Type checking is blocking in CI. New code must pass `uv run mypy src/boss_agent_cli`.
   - ✅ `feat: 新增配置管理命令`
