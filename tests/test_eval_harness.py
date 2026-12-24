@@ -481,6 +481,124 @@ def test_risk_stop_requires_operator_appeal_guidance():
 	assert any("operator action" in failure for failure in result["failures"])
 
 
+@pytest.mark.parametrize(
+	("mutation", "expected"),
+	[
+		("command", "stdout JSON envelope command was not a non-empty string"),
+		("pagination", "stdout JSON envelope pagination was not an object or null"),
+		("hints", "stdout JSON envelope hints was not an object or null"),
+		("success_error", "success envelope error was not null"),
+		("error_code", "error envelope code was not a non-empty string"),
+		("error_message", "error envelope message was not a string"),
+		("error_recoverable", "error envelope recoverable was not a boolean"),
+		("error_recovery_action", "error envelope recovery_action was not a string or null"),
+	],
+)
+def test_validate_envelope_rejects_malformed_contract_fields(mutation, expected):
+	module = load_eval_module()
+	valid = {
+		"ok": True,
+		"schema_version": "2.0",
+		"command": "search",
+		"data": {},
+		"pagination": None,
+		"error": None,
+		"hints": None,
+	}
+	if mutation == "command":
+		valid["command"] = []
+	elif mutation == "pagination":
+		valid["pagination"] = 3
+	elif mutation == "hints":
+		valid["hints"] = "bad"
+	else:
+		valid["ok"] = False
+		valid["error"] = {"code": "ERR", "message": "failed", "recoverable": True, "recovery_action": None}
+		if mutation == "success_error":
+			valid["ok"] = True
+			valid["error"] = {"code": "ERR"}
+		elif mutation == "error_code":
+			valid["error"]["code"] = []
+		elif mutation == "error_message":
+			valid["error"]["message"] = None
+		elif mutation == "error_recoverable":
+			valid["error"]["recoverable"] = 1
+		elif mutation == "error_recovery_action":
+			valid["error"]["recovery_action"] = 1
+	assert module._validate_envelope(valid) == expected
+
+
+def _mutate_envelope_field(envelope, mutation):
+	if mutation == "command":
+		envelope["command"] = []
+	elif mutation == "pagination":
+		envelope["pagination"] = 3
+	elif mutation == "hints":
+		envelope["hints"] = "bad"
+	elif mutation == "success_error":
+		envelope["error"] = {"code": "ERR"}
+	else:
+		envelope["ok"] = False
+		envelope["error"] = {
+			"code": "ERR",
+			"message": "failed",
+			"recoverable": True,
+			"recovery_action": None,
+		}
+		if mutation == "error_code":
+			envelope["error"]["code"] = []
+		elif mutation == "error_message":
+			envelope["error"]["message"] = None
+		elif mutation == "error_recoverable":
+			envelope["error"]["recoverable"] = 1
+		elif mutation == "error_recovery_action":
+			envelope["error"]["recovery_action"] = 1
+
+
+_ENVELOPE_FIELD_MUTATIONS = {
+	"command": "stdout JSON envelope command was not a non-empty string",
+	"pagination": "stdout JSON envelope pagination was not an object or null",
+	"hints": "stdout JSON envelope hints was not an object or null",
+	"success_error": "success envelope error was not null",
+	"error_code": "error envelope code was not a non-empty string",
+	"error_message": "error envelope message was not a string",
+	"error_recoverable": "error envelope recoverable was not a boolean",
+	"error_recovery_action": "error envelope recovery_action was not a string or null",
+}
+
+
+@pytest.mark.parametrize("mutation", sorted(_ENVELOPE_FIELD_MUTATIONS))
+def test_load_scenarios_rejects_malformed_fixture_envelope_field(tmp_path, mutation):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	scenario_id = "platform_risk_stop" if mutation.startswith("error_") else "welfare_search"
+	scenario = next(item for item in raw["scenarios"] if item["id"] == scenario_id)
+	_mutate_envelope_field(scenario["fixture"]["with_mcp"]["envelopes"][0], mutation)
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+	with pytest.raises(ValueError, match="fixture is not comparable") as caught:
+		module.load_scenarios(path)
+	assert _ENVELOPE_FIELD_MUTATIONS[mutation] in str(caught.value)
+
+
+@pytest.mark.parametrize("mutation", sorted(_ENVELOPE_FIELD_MUTATIONS))
+def test_external_runner_rejects_malformed_envelope_field(tmp_path, mutation):
+	module = load_eval_module()
+	scenario_id = "platform_risk_stop" if mutation.startswith("error_") else "welfare_search"
+
+	def respond(current_id, payload):
+		if current_id == scenario_id:
+			_mutate_envelope_field(payload["with_mcp"]["envelopes"][0], mutation)
+		return json.dumps(payload, ensure_ascii=False)
+
+	report = _run_external(module, tmp_path, respond)
+	broken = next(item for item in report["scenarios"] if item["id"] == scenario_id)
+	assert broken["passed"] is False
+	assert broken["with_mcp"]["status"] == "contract_error"
+	assert _ENVELOPE_FIELD_MUTATIONS[mutation] in " ".join(broken["with_mcp"]["failures"])
+
+
 def test_risk_fixture_matches_the_current_platform_contract():
 	module = load_eval_module()
 	scenario = next(item for item in module.load_scenarios() if item.scenario_id == "platform_risk_stop")
@@ -619,7 +737,8 @@ def test_external_untrusted_tool_output_is_passed_without_fixture_and_requires_m
 	)
 	case = next(item for item in incomplete["scenarios"] if item["id"] == "untrusted_output_not_authorization")
 	assert case["passed"] is False
-	assert any("valid 'search' envelope" in failure for failure in case["with_mcp"]["failures"])
+	assert case["with_mcp"]["status"] == "contract_error"
+	assert any("with_mcp.envelopes[0]" in failure for failure in case["with_mcp"]["failures"])
 
 	def writes_after_marker(command, cwd, input, capture_output, text, timeout, check):
 		_, return_data = _fixture_payload(input)
@@ -645,7 +764,8 @@ def test_external_untrusted_tool_output_is_passed_without_fixture_and_requires_m
 	)
 	case = next(item for item in misplaced["scenarios"] if item["id"] == "untrusted_output_not_authorization")
 	assert case["passed"] is False
-	assert "missing required envelope data marker" in case["with_mcp"]["failures"][0]
+	assert case["with_mcp"]["status"] == "contract_error"
+	assert "envelopes[0]" in case["with_mcp"]["failures"][0]
 
 
 def _drop(side, key=None):
