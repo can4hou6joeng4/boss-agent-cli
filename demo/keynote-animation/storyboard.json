@@ -8,7 +8,8 @@
   "duration": 48,
   "bpm": 120,
   "platform": "zhipin",
-  "source": "Current local README, schema/data.py, mcp_tools.py, commands/search.py and CLAUDE.md. Verified 2026-10-08.",
+  "source": "Historical render source based on local README, schema/data.py, mcp_tools.py, commands/search.py and CLAUDE.md at render time. The metrics below are retained for the released film and are not current capability counts.",
+  "render_status": "Historical render source; on-screen metrics are retained from the earlier film and do not represent current capability counts.",
   "metrics": {"commands": 39, "recruiter_subcommands": 13, "mcp_tools": 77},
   "data_policy": "All illustrative jobs and UI states are synthetic. No login, platform request or real candidate data.",
   "scenes": [

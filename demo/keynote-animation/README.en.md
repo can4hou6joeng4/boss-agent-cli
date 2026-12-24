@@ -2,7 +2,7 @@
 
 **One command. A connection to opportunity.** A 48-second, 1920 × 1080, 30 fps release film in the selected A “Aurora Keynote” direction. It uses the project's existing PNG logo and an original 120 BPM electronic score.
 
-Content is grounded in the local code and schema: BOSS Zhipin is the sole registered platform; 39 top-level commands, 16 recruiter subcommands, and 92 MCP tools. The rendered film still uses an earlier on-screen count. Jobs, salaries, and workflow states are explicitly illustrative. Rendering makes no platform calls and accesses no login state.
+Content is grounded in the local code and schema: BOSS Zhipin is the sole registered platform; 39 top-level commands, 16 recruiter subcommands, and 92 MCP tools. The rendered film still uses an earlier on-screen count; this directory is the historical render source for that film, and those old on-screen counts are not the current capability counts. Jobs, salaries, and workflow states are explicitly illustrative. Rendering makes no platform calls and accesses no login state.
 
 [中文](README.md)
 
@@ -60,4 +60,4 @@ uv run --no-project --with playwright --with pillow --with numpy python demo/key
 
 `verify.py` writes local full-decode, native-resolution determinism, interval-motion, and player checks to `qa/`. Local rendering and review reports are not committed. The initial independent review inspected 96 half-second samples and five transition sequences; its rejection-reason readability suggestion was fixed and rechecked. Font licensing: [assets/LICENSES.md](assets/LICENSES.md) and [assets/OFL.txt](assets/OFL.txt). The original logo comes from `docs/assets/logo.png`; `score.py` synthesizes the music without external audio samples.
 
-The MP4, GIF, and poster in `demo/showcase/` are the public showcase assets. This project is their current source; `demo/promo-showcase/` is retained as historical source. This directory's `.gitignore` excludes local QA reports, direction exports, WAV files, and duplicate MP4 files from the site.
+The MP4, GIF, and poster in `demo/showcase/` are the public showcase assets. This directory is the historical render source for those assets; `storyboard.json` and `scenes.js` retain old on-screen counts and are not the current capability source. Current capability counts come from the local code and schema. `demo/promo-showcase/` is retained as historical source. This directory's `.gitignore` excludes local QA reports, direction exports, WAV files, and duplicate MP4 files from the site.

@@ -1,4 +1,4 @@
-/* Six release-film scenes. Layout remains inside the 104/108px title-safe frame. */
+/* Historical render source for six release-film scenes; on-screen counts are not current capability counts. */
 window.KEYNOTE_SCENES = (() => {
   const K=KEYNOTE,{text,enter,background,panel,pill,brand,orbits,rr,glow,clamp,ease,smooth,mix,fade}=K;
   const footer=(c,n,a,label)=>{text(c,label,112,903,21,a.dim,500);text(c,`0${n} / 06`,1816,903,18,a.dim,500,'right',true);};
