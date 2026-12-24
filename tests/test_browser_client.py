@@ -460,6 +460,22 @@ def test_find_reusable_zhipin_page_prefers_open_zhipin_tab():
 	assert _find_reusable_zhipin_page(ctx) is real
 
 
+def test_find_reusable_zhipin_page_skips_http_zhipin_tab():
+	ctx = MagicMock()
+	http_page = _FakePage("http://www.zhipin.com/web/geek/job")
+	https_page = _FakePage("https://www.zhipin.com/web/geek/recommend")
+	ctx.pages = [http_page, https_page]
+
+	assert _find_reusable_zhipin_page(ctx) is https_page
+
+
+def test_find_reusable_zhipin_page_returns_none_for_http_only_tabs():
+	ctx = MagicMock()
+	ctx.pages = [_FakePage("http://www.zhipin.com/web/geek/job")]
+
+	assert _find_reusable_zhipin_page(ctx) is None
+
+
 def test_find_reusable_zhipin_page_none_when_no_zhipin_tab():
 	ctx = MagicMock()
 	ctx.pages = [_FakePage("https://mail.google.com/")]
