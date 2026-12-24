@@ -220,7 +220,7 @@ token authentication and no OIDC attestations are produced. After the PyPI trust
 publisher is configured, remove that secret to switch to OIDC; until then keep it,
 because deleting the only publication credential would break stable releases.
 
-Prerelease tags (`vX.Y.ZrcN` / `vX.Y.ZbN`) still run the full preflight and artifact
+Prerelease tags (`vX.Y.ZaN` / `vX.Y.ZbN` / `vX.Y.ZrcN`) still run the full preflight and artifact
 checks, but do not publish to PyPI, do not push GHCR `latest`, and do not publish to
 the MCP Registry. Their GitHub Release is marked `prerelease` with
 `make_latest: false`. They still upload the accepted wheel/sdist for testing through

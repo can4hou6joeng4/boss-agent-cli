@@ -227,3 +227,5 @@ def test_maintainer_docs_describe_the_release_contract():
 	assert "make_latest: false" in checklist
 	assert "2026-12" in badge_policy
 	assert "prerelease" in badge_policy
+	assert all(tag in checklist for tag in ("vX.Y.ZaN", "vX.Y.ZbN", "vX.Y.ZrcN"))
+	assert r"^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$" in (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
