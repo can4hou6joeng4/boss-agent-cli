@@ -168,6 +168,21 @@ _REGISTRY: dict[str, type[Platform]] = {
 }
 ```
 
+### Step 3.5：在 `platforms/factory.py` 接 client 构造
+
+`_REGISTRY` 只决定「平台类」；内部 client 的构造在 `platforms/factory.py`，
+两者是**独立的门槛**。factory 只为已接好构造的平台（`_CANDIDATE_CLIENT_PLATFORMS`
+/ `_RECRUITER_CLIENT_PLATFORMS`）返回对应 client；未接线的平台即使登记进
+`_REGISTRY`，构造实例时也会显式抛 `NotImplementedError`，而不是静默拿到
+zhipin 的 `BossClient`（Issue #3631）。接入新平台时：
+
+1. 在 `factory._build_client` / `build_recruiter_platform_instance` 为平台名补
+   client 构造分支（或把 client 工厂收进注册表，二选一后保持同口径）；
+2. 把平台名加进 `_CANDIDATE_CLIENT_PLATFORMS`（招聘者侧另加
+   `_RECRUITER_CLIENT_PLATFORMS`）；
+3. 无浏览器通道的平台不需要额外处理：非 auto 来源会按既有守卫抛
+   `BrowserSourceUnsupported`（→ `NOT_SUPPORTED`）。
+
 ### Step 4：契约测试 `tests/test_<name>_stub.py`
 - Platform 注册表验证（4 条）
 - 基础元信息（3 条）
