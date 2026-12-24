@@ -53,7 +53,10 @@ def _invoke_doctor(tmp_path=None, platform="zhipin", **overrides):
 		if "http_exc" in overrides:
 			mock_httpx.side_effect = overrides["http_exc"]
 		else:
-			mock_httpx.return_value = MagicMock(status_code=overrides.get("http_status", 200))
+			mock_httpx.return_value = MagicMock(
+				status_code=overrides.get("http_status", 200),
+				url=overrides.get("http_url", "https://www.zhipin.com/"),
+			)
 
 		cli_args = []
 		if tmp_path is not None:
@@ -70,6 +73,8 @@ def _invoke_doctor(tmp_path=None, platform="zhipin", **overrides):
 		if overrides.get("probe_cookies"):
 			cli_args.append("--probe-cookies")
 		result = runner.invoke(cli, cli_args)
+		if "httpx_calls" in overrides:
+			overrides["httpx_calls"].extend(mock_httpx.call_args_list)
 	parsed = json.loads(result.output)
 	return result.exit_code, parsed
 
@@ -215,6 +220,34 @@ def test_network_ok(tmp_path):
 	code, parsed = _invoke_doctor(tmp_path, http_status=200)
 	network_check = _find_check(parsed["data"]["checks"], "network")
 	assert network_check["status"] == "ok"
+
+
+def test_network_redirect_status_is_warn(tmp_path):
+	"""未跟随的 3xx 响应不得报告为网络可用。"""
+	httpx_calls = []
+	_code, parsed = _invoke_doctor(tmp_path, http_status=302, httpx_calls=httpx_calls)
+	network_check = _find_check(parsed["data"]["checks"], "network")
+	assert network_check is not None
+	assert network_check["status"] == "warn"
+	assert "HTTP 302" in network_check["detail"]
+	assert httpx_calls[0].kwargs["follow_redirects"] is False
+
+
+@pytest.mark.parametrize(
+	"http_url",
+	[
+		"https://attacker.invalid/landing",
+		"http://www.zhipin.com/landing",
+		"http://attacker.invalid/landing",
+	],
+)
+def test_network_rejects_redirects_outside_secure_boss_domain(tmp_path, http_url):
+	"""跨域或 HTTPS 降级后的成功响应不得报告为网络可用。"""
+	_code, parsed = _invoke_doctor(tmp_path, http_status=200, http_url=http_url)
+	network_check = _find_check(parsed["data"]["checks"], "network")
+	assert network_check is not None
+	assert network_check["status"] == "warn"
+	assert "非 HTTPS 官方域名" in network_check["detail"]
 
 
 # ── 5. 登录态检查 ────────────────────────────────────────────────────

@@ -12,7 +12,7 @@ import httpx
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
 from boss_agent_cli.api.browser_source import CHANNEL_CDP, resolve_policy
-from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL
+from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_secure_zhipin_url
 from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions
 from boss_agent_cli.api.request_budget import risk_lock_status as lock_status
 from boss_agent_cli.auth.browser import probe_cdp
@@ -330,9 +330,17 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 		add_check("network", "warn", "本地风险锁未解除，未发送平台网络探测")
 	else:
 		try:
-			resp = httpx.get(config.site_url, timeout=5, follow_redirects=True)
-			status = "ok" if resp.status_code < 400 else "warn"
-			add_check("network", status, f"访问 {config.site_host} 返回 HTTP {resp.status_code}")
+			resp = httpx.get(config.site_url, timeout=5, follow_redirects=False)
+			if not is_secure_zhipin_url(str(resp.url)):
+				add_check(
+					"network",
+					"warn",
+					f"访问 {config.site_host} 重定向到非 HTTPS 官方域名，已拒绝该响应",
+					"检查网络、代理或风控拦截",
+				)
+			else:
+				status = "ok" if 200 <= resp.status_code < 300 else "warn"
+				add_check("network", status, f"访问 {config.site_host} 返回 HTTP {resp.status_code}")
 		except Exception as e:
 			add_check("network", "warn", f"访问 {config.site_host} 失败: {e}", "检查网络、代理或风控拦截")
 
