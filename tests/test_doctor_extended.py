@@ -73,6 +73,8 @@ def _invoke_doctor(tmp_path=None, platform="zhipin", **overrides):
 		if overrides.get("probe_cookies"):
 			cli_args.append("--probe-cookies")
 		result = runner.invoke(cli, cli_args)
+		if "httpx_calls" in overrides:
+			overrides["httpx_calls"].extend(mock_httpx.call_args_list)
 	parsed = json.loads(result.output)
 	return result.exit_code, parsed
 
@@ -222,10 +224,13 @@ def test_network_ok(tmp_path):
 
 def test_network_redirect_status_is_warn(tmp_path):
 	"""未跟随的 3xx 响应不得报告为网络可用。"""
-	_code, parsed = _invoke_doctor(tmp_path, http_status=302)
+	httpx_calls = []
+	_code, parsed = _invoke_doctor(tmp_path, http_status=302, httpx_calls=httpx_calls)
 	network_check = _find_check(parsed["data"]["checks"], "network")
 	assert network_check is not None
 	assert network_check["status"] == "warn"
+	assert "HTTP 302" in network_check["detail"]
+	assert httpx_calls[0].kwargs["follow_redirects"] is False
 
 
 @pytest.mark.parametrize(
