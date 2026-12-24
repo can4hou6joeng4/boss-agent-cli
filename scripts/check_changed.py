@@ -145,7 +145,7 @@ RULES: tuple[Rule, ...] = (
 	),
 	Rule(
 		name="dependency",
-		matched="pyproject.toml, uv.lock",
+		matched="pyproject.toml, uv.lock, release-receipts/*.constraints",
 		facets=("依赖",),
 		lock_check=True,
 	),
