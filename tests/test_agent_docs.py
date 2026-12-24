@@ -497,17 +497,24 @@ def test_social_preview_matches_current_version_and_counts():
 	command_count = len(SCHEMA_DATA["commands"])
 	recruiter_count = len(cli.commands["hr"].commands)
 	tool_count = len(_load_mcp_tools())
+	eval_spec = importlib.util.spec_from_file_location("eval_run_eval_for_docs", ROOT / "evals" / "run_eval.py")
+	assert eval_spec and eval_spec.loader
+	eval_module = importlib.util.module_from_spec(eval_spec)
+	eval_spec.loader.exec_module(eval_module)
+	scenario_count = len(eval_module.load_scenarios())
 
 	match = re.search(
 		r'<div class="summary-line">\s*'
 		r'<strong>(\d+)</strong> top-level commands ·\s*'
 		r'<strong>(\d+)</strong> recruiter subcommands ·\s*'
 		r'<strong>(\d+)</strong> MCP tools ·\s*'
-		r'12/12 offline fixture eval\s*</div>',
+		r'(\d+)/(\d+) offline fixture eval\s*</div>',
 		content,
 	)
 	assert match, "docs/assets/social-preview.html 缺少当前能力统计"
-	assert tuple(map(int, match.groups())) == (command_count, recruiter_count, tool_count)
+	values = tuple(map(int, match.groups()))
+	assert values[:3] == (command_count, recruiter_count, tool_count)
+	assert values[3:] == (scenario_count, scenario_count)
 
 	version_match = re.search(r'<div class="value">v([0-9.]+)</div>\s*<div class="label">Release', content)
 	assert version_match, "docs/assets/social-preview.html 缺少版本指标"
