@@ -54,6 +54,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 ## 研究记录
 
 - [平台研究索引](research/platforms/README.md) — 拉勾 / 猎聘 / BOSS 直聘早期 API 调研
+- [ego lite 浏览器 provider 评估（2026-12-18）](research/ego-lite-browser-provider-2026-12-18.md) — 默认链不变，记录未来显式 opt-in 的安全门槛
 - [上游反检测评估（2026-10-29）](research/upstream-antidetection-evaluation-2026-10-29.md)
 - [BOSS 直聘 CDP 只读路径（2026-10-29）](research/zhipin-cdp-free-read-path-2026-10-29.md)
 - [BOSS 直聘请求身份（2026-10-29）](research/zhipin-request-identity-2026-10-29.md)

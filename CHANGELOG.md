@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 落地 ego lite 浏览器 provider 评估笔记（`docs/research/ego-lite-browser-provider-2026-12-18.md` / `.en.md`）：未接入运行时，`auto` 仍为 CDP → headless，`existing-browser` 契约不变，记录未来显式 opt-in 的安全门槛；与 [ego-browser 使用边界](docs/maintainer/ego-browser-usage.md) 的交互式使用边界互补。守卫测试 `tests/test_ego_lite_browser_design.py` 同步落地。
+
 ## [4.2.13] - 2026-12-23
 
 [4.2.13 发行说明 / Release notes](docs/releases/4.2.13.md)
