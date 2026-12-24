@@ -39,7 +39,7 @@ jobs:
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           commit-message: "chore: 更新贡献者名单"
-          title: "chore: update contributors"
+          title: "chore: 更新贡献者名单"
           body: "PR 合并后自动刷新 CONTRIBUTORS.svg(scripts/update_contributors.py)。"
           branch: chore/update-contributors
           add-paths: CONTRIBUTORS.svg
