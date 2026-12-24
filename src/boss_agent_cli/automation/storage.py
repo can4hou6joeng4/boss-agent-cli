@@ -21,6 +21,7 @@ from typing import Any, cast
 from boss_agent_cli.automation.models import AutomationEvent, PendingAction, PlatformAction, ReviewItem
 from boss_agent_cli.cache.store import database_path_problem, is_cache_busy_error, is_cache_local_io_error
 from boss_agent_cli.services.chat_utils import sanitize_csv_cell
+from boss_agent_cli.services.private_files import chmod_best_effort, ensure_private_directory
 
 
 class AutomationStateError(ValueError):
@@ -164,8 +165,11 @@ class AutomationStore:
 
 	def __init__(self, data_dir: Path) -> None:
 		self.root = data_dir / _AUTOMATION_DIR
-		self.root.mkdir(parents=True, exist_ok=True)
-		(self.root / "archive").mkdir(exist_ok=True)
+		# automation/ 含候选人昵称（candidate_key）与动作审计日志，属敏感目录：
+		# 新建时收紧到 0700，与 auth/、resumes/ 同口径（Issue #3610）。已存在的
+		# 目录不重新收紧——调用方可能有意锁成不可读 / 只写，只管新建。
+		ensure_private_directory(self.root)
+		ensure_private_directory(self.root / "archive")
 
 	@property
 	def state_path(self) -> Path:
@@ -1032,7 +1036,16 @@ class AutomationStore:
 			# （Issue #3177，与 json_files.write_json_atomic 的 backslashreplace
 			# 同口径，读回值不变）。
 			record = (json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8", "backslashreplace")
+			# 首建时 open("a+b") 按进程 umask 落 0644：队列文件含候选人昵称，
+			# 只对本次新建的文件尽力收紧到 0600（Issue #3610）。已存在的旧
+			# JSONL 不追溯收紧——文件可能已被运维 / 用户显式设置权限，追加
+			# 时重写权限会破坏这种选择（与 ensure_private_directory 的
+			# 「只管新建」同口径的取舍）。写入前已拒绝符号链接与特殊文件，
+			# chmod 只落在普通文件上。
+			created = _path_mode(path) is None
 			with path.open("a+b") as handle:
+				if created:
+					chmod_best_effort(path, 0o600)
 				handle.seek(0, os.SEEK_END)
 				if handle.tell() > 0:
 					handle.seek(-1, os.SEEK_END)

@@ -14,6 +14,7 @@ from typing import Any, Final
 
 from boss_agent_cli.services.file_lock import exclusive_file_lock
 from boss_agent_cli.services.json_files import path_mode, read_bytes_if_regular, write_json_atomic
+from boss_agent_cli.services.private_files import ensure_private_directory
 from boss_agent_cli.services.output_path import refuse_symlink_target
 
 RUNTIME_BASE_URLS: Final = {
@@ -166,7 +167,9 @@ def import_local_model(data_dir: Path, source: Path, model: str) -> ImportedLoca
 			f"模型路径必须以文件或目录名结尾: {source}；`.` / `..` 不能作为导入源",
 		)
 	models_dir = data_dir / "models"
-	models_dir.mkdir(parents=True, exist_ok=True)
+	# models/ 含模型 manifest 与配置，与数据目录其余部分同口径：新建时收紧到
+	# 0700（Issue #3610）。已存在的目录不重新收紧，只管新建。
+	ensure_private_directory(models_dir)
 	lock_path = models_dir / _IMPORT_LOCK_NAME
 	with exclusive_file_lock(lock_path) as acquired:
 		if not acquired:
@@ -222,7 +225,9 @@ def _import_local_model_locked(
 			"INVALID_PARAM",
 			f"源目录与导入目标互相包含: {source} -> {target}；复制会递归到自身或先删掉源目录，请换一个源目录或 --model 名",
 		)
-	target_dir.mkdir(parents=True, exist_ok=True)
+	# 模型子目录是本次新建（重名已被上面的 _directory_owner 检查拒绝）：收紧到
+	# 0700，避免模型配置在宽松 umask 下对本机其他用户可读（Issue #3610）。
+	ensure_private_directory(target_dir)
 	if src_resolved != tgt_resolved:
 		# 已经在目标位置（例如重复导入同一路径）时不复制，只登记。
 		_replace_model_target(source, target, is_dir=source_is_dir)

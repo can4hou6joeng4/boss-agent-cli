@@ -5,10 +5,15 @@
 """
 
 import os
+import stat
+from datetime import datetime, timezone
 
 import pytest
 
+from boss_agent_cli.automation.models import AutomationEvent
+from boss_agent_cli.automation.storage import AutomationStore
 from boss_agent_cli.ai.config import AIConfigStore
+from boss_agent_cli.ai.local_models import import_local_model
 from boss_agent_cli.main import _resolve_data_dir
 from boss_agent_cli.cache.store import CacheStore
 from boss_agent_cli.resume.store import ResumeStore
@@ -18,7 +23,16 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="Windows chmod 不表达
 
 
 def _mode(path) -> int:
-	return os.stat(path).st_mode & 0o777
+	return stat.S_IMODE(os.lstat(path).st_mode)
+
+
+@pytest.fixture
+def set_umask():
+	old = os.umask(0o022)
+	try:
+		yield
+	finally:
+		os.umask(old)
 
 
 # ── 数据根目录 ─────────────────────────────────────────────
@@ -163,3 +177,88 @@ def test_existing_loose_cache_db_is_tightened_dir_left_alone(tmp_path):
 	# 库文件被收紧；已存在目录保持原样。
 	assert _mode(db) == 0o600
 	assert _mode(cache) == 0o755
+
+
+# ── automation 目录（候选人昵称与动作审计，Issue #3610）──────────
+
+
+def _automation_event() -> AutomationEvent:
+	return AutomationEvent(
+		ts=datetime.now(timezone.utc).isoformat(),
+		platform="zhipin",
+		role="后端工程师",
+		candidate_key="候选人昵称",
+		action="greet",
+		status="AUTO_EXECUTED",
+		confidence=0.9,
+		reason="测试事件",
+	)
+
+
+def test_new_automation_dir_and_jsonl_are_private(tmp_path, set_umask):
+	"""automation/ 含候选人昵称与动作审计日志：目录 0700、首建 JSONL 0600，
+	与 auth/、resumes/ 同口径，不能让同机其他用户读到候选人数据。"""
+	store = AutomationStore(tmp_path / "data")
+
+	store.append_event(_automation_event())
+
+	assert _mode(tmp_path / "data" / "automation") == 0o700
+	assert _mode(tmp_path / "data" / "automation" / "archive") == 0o700
+	assert _mode(tmp_path / "data" / "automation" / "action-log.jsonl") == 0o600
+
+
+def test_new_interview_leads_csv_is_private(tmp_path, set_umask):
+	"""interview-leads.csv 首行即候选人昵称（PII）：首建走 mkstemp 已是 0600，
+	断言防回归。"""
+	store = AutomationStore(tmp_path / "data")
+
+	assert store.append_interview_lead("候选人昵称", "2026-12-24 10:00", "测试") is True
+
+	assert _mode(tmp_path / "data" / "automation" / "interview-leads.csv") == 0o600
+
+
+def test_existing_loose_automation_dir_and_jsonl_are_left_alone(tmp_path, set_umask):
+	"""已存在的 automation/ 目录与旧 JSONL 不追溯收紧：调用方可能有意设置权限，
+	「只管新建」是 Issue #3610 明确接受的取舍。"""
+	data_dir = tmp_path / "data"
+	automation = data_dir / "automation"
+	automation.mkdir(parents=True)
+	jsonl = automation / "action-log.jsonl"
+	jsonl.write_text("", encoding="utf-8")
+	os.chmod(automation, 0o755)
+	os.chmod(jsonl, 0o644)
+
+	store = AutomationStore(data_dir)
+	store.append_event(_automation_event())
+
+	assert _mode(automation) == 0o755
+	assert _mode(jsonl) == 0o644
+
+
+# ── models 目录（模型 manifest 与配置，Issue #3610）──────────────
+
+
+def test_new_models_dir_is_private(tmp_path, set_umask):
+	"""models/ 与数据目录其余部分同口径：新建时收紧到 0700。"""
+	source = tmp_path / "model.bin"
+	source.write_bytes(b"weights")
+
+	import_local_model(tmp_path / "data", source, "qwen-local")
+
+	assert _mode(tmp_path / "data" / "models") == 0o700
+	assert _mode(tmp_path / "data" / "models" / "qwen-local") == 0o700
+
+
+def test_existing_loose_models_dir_is_left_alone(tmp_path, set_umask):
+	"""已存在的 models/ 目录不被重新收紧：与 resumes/、cache/ 一致的
+	「只管新建」口径。"""
+	data_dir = tmp_path / "data"
+	models = data_dir / "models"
+	models.mkdir(parents=True)
+	os.chmod(models, 0o755)
+	source = tmp_path / "model.bin"
+	source.write_bytes(b"weights")
+
+	import_local_model(data_dir, source, "qwen-local")
+
+	assert _mode(models) == 0o755

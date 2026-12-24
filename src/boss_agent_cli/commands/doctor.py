@@ -20,6 +20,7 @@ from boss_agent_cli.auth.cookie_extract import extract_cookies
 from boss_agent_cli.auth.health import assess_auth_health, auth_config_for_platform
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.commands._doctor_checks import _add_live_probe_checks, _add_quality_baseline_checks, _doctor_command
+from boss_agent_cli.services.private_files import ensure_private_directory
 from boss_agent_cli.output import is_local_io_error
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
@@ -377,7 +378,10 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 
 	# 6) Data dir writable
 	try:
-		auth_health.auth_dir.mkdir(parents=True, exist_ok=True)
+		# auth/ 装登录态，属敏感目录：doctor 可能先于 TokenStore 创建它，必须
+		# 走 ensure_private_directory 收紧到 0700，不能裸 mkdir 按 umask 落盘
+		# （Issue #3610 全仓扫描发现的同类遗漏）。
+		ensure_private_directory(auth_health.auth_dir)
 		# 唯一临时文件名 + mkstemp 的 O_CREAT|O_EXCL（POSIX 上还带 O_NOFOLLOW）：
 		# 不写穿调用前已存在的 auth/.doctor-write-test 符号链接，也不删除用户
 		# 预置的路径（Issue #1498）。只清理本次创建的文件。
