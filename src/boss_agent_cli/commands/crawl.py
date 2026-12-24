@@ -20,7 +20,7 @@ from boss_agent_cli.auth.manager import AuthManager, AuthRequired
 from boss_agent_cli.cache.store import CacheBusyError as CacheStoreBusyError
 from boss_agent_cli.cache.store import CacheRecordInvalid, CacheStore
 from boss_agent_cli.compliance import operating_mode, require_compliance_allowed
-from boss_agent_cli.config import DEFAULTS
+from boss_agent_cli.config import merge_crawl_defaults
 from boss_agent_cli.crawler.operations import (
 	crawl_results,
 	crawl_status_from_run,
@@ -138,11 +138,9 @@ def crawl_group() -> None:
 
 
 def _crawl_config(ctx: click.Context) -> dict[str, Any]:
-	defaults = dict(DEFAULTS["crawl"])
-	raw = (ctx.obj.get("config") or {}).get("crawl", {})
-	if isinstance(raw, dict):
-		defaults.update(raw)
-	return defaults
+	# 与 `config get crawl` / `config list` 的生效值展示共用同一合并入口
+	# （Issue #3606），避免展示与运行各写一份合并逻辑后漂移。
+	return merge_crawl_defaults((ctx.obj.get("config") or {}).get("crawl", {}))
 
 
 class CrawlConfigInvalidError(ValueError):

@@ -68,6 +68,19 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
+def merge_crawl_defaults(raw: Any) -> dict[str, Any]:
+	"""按运行时口径把用户覆盖合并到 crawl 默认值上（Issue #3606）。
+
+	``crawl`` 命令构造采集设置与 ``config get`` / ``config list`` 的生效值
+	展示共用这一入口，避免双实现漂移：只有字典参与合并，其余形状原样返回，
+	由调用方按「无法给出可信生效值」处理。
+	"""
+	merged = dict(DEFAULTS["crawl"])
+	if isinstance(raw, dict):
+		merged.update(raw)
+	return merged
+
+
 #: ``--cdp-url`` / ``config set cdp_url`` 的取值要求，启动期校验与写配置共用同一句文案。
 CDP_URL_REQUIREMENT = "必须是本机回环的 http(s) 调试地址，形如 http://127.0.0.1:9222"
 
