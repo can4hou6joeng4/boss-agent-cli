@@ -53,8 +53,11 @@ Action = Callable[[Any, Mapping[str, Any], Mapping[str, Any]], StepResult]
 WorkflowEvent = Callable[[str, str, Mapping[str, Any] | None], None]
 
 
-#: 命中即停止、且不允许重试的账号 / 环境风控码。
-_RISK_CODES = frozenset({"ACCOUNT_RISK", "ENVIRONMENT_RISK"})
+#: 命中即停止、且不允许重试的账号 / 环境风控码。与 renderer._RISK_CODES、
+#: display.RISK_ERROR_CONTRACTS 同口径：ENVIRONMENT_RISK_LOCKED 是本地风险锁
+#: 未显式解除时的合法风控码，漏掉它会让「风控失败 + 断点写失败」双重叠加
+#: 的场景丢掉风控原码与停止指引，兜成 LOCAL_STATE_WRITE_FAILED。
+_RISK_CODES = frozenset({"ACCOUNT_RISK", "ENVIRONMENT_RISK", "ENVIRONMENT_RISK_LOCKED"})
 
 #: 认证失败可能发生在写请求已经发出之后，不能仅凭错误码判定可重放。
 _AUTH_FAILURE_CODES = frozenset({"AUTH_REQUIRED", "AUTH_EXPIRED", "TOKEN_REFRESH_FAILED"})

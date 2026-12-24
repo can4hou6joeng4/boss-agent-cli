@@ -4430,6 +4430,110 @@ def test_recovery_completion_falls_through_to_result_browsing(tmp_path, monkeypa
 	assert result["run_id"] == "recovery-1"
 
 
+def test_run_plan_view_jobs_sentinel_enters_browsing_without_crash(tmp_path, monkeypatch):
+	"""Issue #3638：恢复菜单选「浏览已采集职位」时，__view_crawl_jobs__ 哨兵不得进 build_plan。
+
+	collect_waiting_recovery 走真实实现（脚本菜单选 view_jobs，真实产出哨兵），
+	不再像旧桩那样绕开哨兵分支；断言 _run_plan 不抛 WorkflowInputError、
+	与主循环同口径进入 _browse_list_results。
+	"""
+	from boss_agent_cli.commands import wizard as wizard_mod
+	from boss_agent_cli.wizard import prompts as prompts_mod
+
+	waiting_run = {
+		"run_id": "outer-1",
+		"role": "candidate",
+		"platform": "zhipin",
+		"goal": "crawl_start",
+		"status": "waiting_input",
+		"live_crawl_status": "completed",
+		"live_jobs_seen": 2,
+		"last_result": {"data": {"run_id": "crawl-inner", "status": "risk_stopped"}},
+	}
+
+	class _FakeRunner:
+		def __init__(self, store, actions):
+			self.calls = 0
+
+		def run(self, plan, context, **kwargs):
+			self.calls += 1
+			return waiting_run
+
+	class _FakeStore:
+		def get_for_result(self, run_id):
+			assert run_id == "outer-1"
+			return waiting_run
+
+	menu = _ScriptedMenu(["view_jobs"])
+	real_recovery = prompts_mod.collect_waiting_recovery
+
+	def scripted_recovery(run, **kwargs):
+		return real_recovery(run, menu=menu, **kwargs)
+
+	monkeypatch.setattr(wizard_mod, "WorkflowRunner", _FakeRunner)
+	monkeypatch.setattr(wizard_mod, "_build_context", lambda ctx, plan: object())
+	monkeypatch.setattr(wizard_mod, "render_run", lambda run: None)
+	monkeypatch.setattr(wizard_mod, "collect_waiting_recovery", scripted_recovery)
+	browsed = []
+	monkeypatch.setattr(
+		wizard_mod,
+		"_browse_list_results",
+		lambda ctx, store, runner, run, **kw: browsed.append(run["run_id"]) or run,
+	)
+	plan_calls = []
+	real_build_plan = wizard_mod.build_plan
+
+	def spy_build_plan(inp):
+		plan_calls.append(inp.goal)
+		return real_build_plan(inp)
+
+	monkeypatch.setattr(wizard_mod, "build_plan", spy_build_plan)
+
+	ctx = SimpleNamespace()
+	ctx.obj = {
+		"data_dir": tmp_path,
+		"logger": Logger(),
+		"platform": "zhipin",
+		"role": "candidate",
+		"cdp_url": None,
+		"delay": (0, 0),
+		"config": {},
+	}
+	plan = build_plan(
+		WizardInput(
+			role="candidate",
+			platform="zhipin",
+			goal="crawl_start",
+			inputs={"query": "Golang", "city": "广州"},
+			mode="tty",
+		)
+	)
+	result = wizard_mod._run_plan(
+		ctx,
+		_FakeStore(),
+		plan,
+		interactive=True,
+		resume_run_id=None,
+		timeout_seconds=None,
+		max_retries=0,
+	)
+	assert "__view_crawl_jobs__" not in plan_calls, "哨兵不得喂给 build_plan（#3638 崩溃根因）"
+	assert browsed == ["outer-1"], "选「浏览已采集职位」应进入结果浏览，而不是崩溃或回主菜单"
+	assert result["run_id"] == "outer-1"
+
+
+def test_recovery_sentinel_handling_consistent_between_paths():
+	"""护栏：_run_plan 与主循环对 __view_crawl_jobs__ 哨兵必须都有判断（#3638 防再分叉）。"""
+	import inspect
+
+	from boss_agent_cli.commands import wizard as wizard_mod
+
+	run_plan_src = inspect.getsource(wizard_mod._run_plan)
+	session_src = inspect.getsource(wizard_mod._run_interactive_session)
+	assert 'recovery.goal == "__view_crawl_jobs__"' in run_plan_src
+	assert 'recovery.goal == "__view_crawl_jobs__"' in session_src
+
+
 def test_menu_hint_advertises_left_arrow_back():
 	"""左方向键返回是公开交互承诺，提示行必须写出来。"""
 	import inspect
@@ -4768,6 +4872,45 @@ def test_runner_platform_risk_is_terminal_and_never_retried(tmp_path):
 		assert steps["risky"]["status"] == "failed"
 		assert steps["risky"]["error"]["code"] == code
 		assert steps["after"]["status"] != "completed"
+
+
+def test_runner_risk_code_kept_when_checkpoint_write_also_fails(tmp_path, monkeypatch):
+	"""P2 对齐：风控码步骤 + 断点写失败的双重叠加仍保留风控原码与停止指引。
+
+	ENVIRONMENT_RISK_LOCKED 是本地风险锁未显式解除时的合法风控码；runner
+	的 _RISK_CODES 漏掉它会让合成错误兜成 LOCAL_STATE_WRITE_FAILED，丢失
+	风控停止语义（与 renderer / RISK_ERROR_CONTRACTS 不一致）。
+	"""
+	from boss_agent_cli.api.client import EnvironmentRiskLockedError
+
+	def locked(context, inputs, prior):
+		raise EnvironmentRiskLockedError("本地风险锁未解除", is_cdp=True)
+
+	with WorkflowStore(tmp_path) as store:
+		runner = WorkflowRunner(store, {"risky": locked, "after": lambda c, i, p: StepResult({"ok": True})})
+		real_update_run = store.update_run
+
+		def failing_update_run(run_id, **kwargs):
+			# 让失败结算落盘必炸，逼出「风控失败 + 断点写失败」双重叠加路径。
+			if kwargs.get("error") is not None:
+				raise OSError("disk full")
+			return real_update_run(run_id, **kwargs)
+
+		monkeypatch.setattr(store, "update_run", failing_update_run)
+		with pytest.raises(WorkflowActionError) as caught:
+			runner.run(
+				_plan("risky", "after"),
+				object(),
+				run_id="risk-locked-write-run",
+				max_retries=2,
+			)
+
+	assert caught.value.code == "ENVIRONMENT_RISK_LOCKED"
+	assert caught.value.recoverable is False
+	assert caught.value.replay_safe is False
+	assert caught.value.recovery_action != ERROR_CODES["LOCAL_STATE_WRITE_FAILED"]["recovery_action"]
+	assert "risk-lock" in caught.value.recovery_action
+	assert "本地断点写入失败" in str(caught.value)
 
 
 def test_runner_browser_source_unavailable_keeps_policy_error_code(tmp_path):

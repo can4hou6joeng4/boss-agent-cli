@@ -385,6 +385,21 @@ def _run_plan(
 		recovery = collect_waiting_recovery(run)
 		if recovery is None:
 			return run
+		if recovery.goal == "__view_crawl_jobs__":
+			# 与外层主循环（见下方 collect_waiting_recovery 处理）同口径：该 goal 只是
+			# 交互循环的哨兵，不是 catalog 里的真实 goal，不能喂给 build_plan（会抛
+			# 未捕获 WorkflowInputError，Issue #3638）。用 source_run_id 重新取浏览源，
+			# 直接进职位浏览视图；异常交由外层 _run_plan 调用处统一处理。
+			source_id = str(recovery.inputs.get("source_run_id") or "")
+			source_run = (store.get_for_result(source_id) if source_id else None) or run
+			return _browse_list_results(
+				ctx,
+				store,
+				runner,
+				source_run,
+				timeout_seconds=timeout_seconds,
+				max_retries=max_retries,
+			)
 		# 新建独立 recovery plan（不绑定原 waiting_input run_id），避免 plan mismatch。
 		recovery_plan = build_plan(recovery)
 		recovery_context = _build_context(ctx, recovery_plan)
