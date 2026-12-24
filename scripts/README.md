@@ -31,7 +31,7 @@ uv run python scripts/check_changed.py --base <ref>    # 指定基线 ref
 
 ## check_receipt_tags.py
 
-`rehearse-receipt` 门禁的守卫：从本次变更的 `release-receipts/*.toml` 文件名推导发布 tag，并断言它与 pyproject 版本推导的 tag 一致。不一致（例如新增回执却没有 bump 版本）时以非零状态退出并给出修法，避免演练重建旧版本、让新回执逃过校验。
+`rehearse-receipt` 门禁的守卫：从本次变更的 `release-receipts/*.toml` 或 `release-receipts/*.constraints` 文件名推导发布 tag，并断言它与 pyproject 版本推导的 tag 一致。同一版本同时修改两种回执文件时只保留一个 tag；不一致（例如新增回执却没有 bump 版本）时以非零状态退出并给出修法，避免演练重建旧版本、让新回执逃过校验。
 
 ```bash
 git diff --name-only --diff-filter=ACMR "$BASE_SHA"...HEAD > /tmp/changed.txt
