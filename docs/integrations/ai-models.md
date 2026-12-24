@@ -1,6 +1,6 @@
 # 推荐 AI 模型与入口
 
-`boss ai` 命令组基于 OpenAI 兼容协议。下表汇总主流模型的推荐入口和配置示例，供你挑选最新或最合适的模型接入。更新时间：2026-04-20。
+`boss ai` 命令组基于 OpenAI 兼容协议。下表汇总主流模型的推荐入口和配置示例，供你挑选最新或最合适的模型接入。更新时间：2026-12-24。
 
 ## 支持的 Provider
 
@@ -14,6 +14,8 @@
 | `zhipu` | `https://open.bigmodel.cn/api/paas/v4` | 智谱 GLM-4.6 / GLM-Z1 |
 | `siliconflow` | `https://api.siliconflow.cn/v1` | 硅基流动聚合推理 |
 | `opendesign-go` | `https://amr-link.open-design.ai/v1` | OpenAI 兼容聚合入口（示例模型 `deepseek-v4.1-flash`，可用模型以服务端 `/v1/models` 为准） |
+| `ollama` | `http://localhost:11434/v1` | 本地运行时，内置推荐 qwen3:14b / qwen3:8b / qwen3:32b，见「本地模型通道」一节 |
+| `vllm` | `http://localhost:8000/v1` | vLLM OpenAI 兼容服务，模型名以本地服务为准 |
 | `custom` | 需手动指定 `--base-url` | 自建代理、LiteLLM、OneAPI 等 |
 
 ## Claude 4.7 / GPT-5 配置示例
@@ -94,6 +96,35 @@ boss ai config \
   --api-key <YOUR_KEY>
 ```
 
+## 本地模型通道
+
+`ollama` 与 `vllm` 是两个内置本地运行时：模型服务跑在本机，发给 AI 的简历与聊天记录不出本机，也无需申请 API key（`boss ai local configure` 会写入一个本地占位密钥）。`boss ai local configure` 会把 AI provider 设为对应 runtime，`boss ai polish`、`boss ai reply`、`boss ai chat-coach` 等 AI 命令无需再单独指定。内置推荐清单（qwen3:14b 默认推荐、qwen3:8b 低配降级、qwen3:32b 高配更稳）及各自的最低内存与许可证由 `boss ai local status` 列出（清单见 `src/boss_agent_cli/ai/local_models.py`）。
+
+以 Ollama 为例的典型流程：
+
+```bash
+# 1. 下载模型权重（必须显式传 --confirm-download）
+boss ai local pull --model qwen3:14b --confirm-download
+
+# 2. 把本地服务写入 AI 配置（base_url 缺省 http://localhost:11434/v1）
+boss ai local configure --runtime ollama --model qwen3:14b
+
+# 3. 调用一次本地模型做健康检查
+boss ai local smoke
+```
+
+vLLM 场景：本地起 OpenAI 兼容服务后用 `boss ai local configure --runtime vllm --model <模型名>`（默认 `http://localhost:8000/v1`，可用 `--base-url` 覆盖）。已有离线模型文件时，先用 `boss ai local import` 登记进数据目录的 `models/`——import 只登记模型文件，不改当前 AI 配置：
+
+| 命令 | 说明 |
+|------|------|
+| `boss ai local status` | 查看本地模型配置、推荐清单和导入登记 |
+| `boss ai local configure --runtime ollama\|vllm --model <模型名>` | 配置本地 OpenAI 兼容模型服务；`--base-url` 省略时按 runtime 取默认地址 |
+| `boss ai local pull --model <模型名> --confirm-download` | 通过 Ollama 下载模型权重（缺 `--confirm-download` 时拒绝执行） |
+| `boss ai local import --path <文件或目录> --model <登记名>` | 导入离线模型文件并登记，不改当前 AI 配置 |
+| `boss ai local smoke` | 调用一次本地模型做健康检查 |
+
+> 数据外发边界：本地通道下，简历与聊天内容不出本机；走远程 provider（OpenAI、DeepSeek、OpenRouter 等）时数据会进入第三方 API，按[能力矩阵](../capability-matrix.md)的总原则：不应输入未获授权的聊天记录、简历或联系方式。
+
 ## 如何选择
 
 | 场景 | 建议 |
@@ -103,6 +134,7 @@ boss ai config \
 | 国内直连不走代理 | `qwen` / `zhipu` / `deepseek` / `moonshot` |
 | 需要混用多家模型 | `openrouter` 一个 key 全覆盖 |
 | 已有自建代理 | `custom` + `--base-url` |
+| 希望数据不出本机 | `ollama` / `vllm` 本地通道，见「本地模型通道」一节 |
 
 ## 配置校验
 
@@ -129,3 +161,8 @@ boss ai polish my-resume
 - `boss ai reply <message>` — 招聘者消息回复草稿
 - `boss ai interview-prep <jd>` — 模拟面试题生成
 - `boss ai chat-coach <chat>` — 沟通教练
+- `boss ai local status` — 查看本地模型配置、推荐清单和导入登记
+- `boss ai local configure --runtime ollama --model <模型名>` — 配置本地 OpenAI 兼容模型服务
+- `boss ai local pull --model <模型名> --confirm-download` — 下载本地模型权重
+- `boss ai local import --path <路径> --model <名称>` — 导入离线模型文件
+- `boss ai local smoke` — 本地模型健康检查
