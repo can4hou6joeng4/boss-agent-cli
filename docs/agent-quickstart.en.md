@@ -162,6 +162,8 @@ boss schema --format mcp-tools
 
 All three tool formats use the shared runtime catalog of 92 MCP tools, with matching names and input parameters. Native schema continues to describe the CLI's 39 top-level commands.
 
+High-value "confusable pair" tools (read-only query vs write, writes requiring confirmation, record-only suggestions, and so on) carry optional `usage` selection guidance appended to their descriptions ([target]/[when to use]/[when to avoid]/[alternatives]). The three tool-format exports and runtime `tools/list` share this guidance source; native schema does not carry this batch of guidance. Other tool descriptions are unchanged; see [Tool Usage Metadata](tool-usage-metadata.en.md) for semantics and coverage.
+
 Further reading:
 - [Agent Host Examples](agent-hosts.en.md)
 - [Capability Matrix](capability-matrix.en.md)

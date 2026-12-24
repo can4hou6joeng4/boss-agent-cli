@@ -491,7 +491,7 @@ def test_social_preview_matches_current_version_and_counts():
 		r'<strong>(\d+)</strong> top-level commands ·\s*'
 		r'<strong>(\d+)</strong> recruiter subcommands ·\s*'
 		r'<strong>(\d+)</strong> MCP tools ·\s*'
-		r'8/8 offline fixture eval\s*</div>',
+		r'12/12 offline fixture eval\s*</div>',
 		content,
 	)
 	assert match, "docs/assets/social-preview.html 缺少当前能力统计"
@@ -510,7 +510,7 @@ def test_contributing_documents_offline_mcp_evals():
 	for content in (zh, en):
 		assert "uv run python evals/run_eval.py --mode fixture" in content
 		assert "evals/README.md" in content
-		assert "8/8 passed" in content
+		assert "12/12 passed" in content
 
 	assert "## 离线 MCP 评测" in zh
 	assert "Agent 会话内" in zh

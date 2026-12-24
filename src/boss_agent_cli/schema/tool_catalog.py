@@ -14,6 +14,7 @@ from boss_agent_cli.platforms import list_platforms, list_recruiter_platforms
 from boss_agent_cli.schema.availability import availability_note, inject_availability
 from boss_agent_cli.schema.data import SCHEMA_DATA
 from boss_agent_cli.schema.tool_policy import static_read_only
+from boss_agent_cli.schema.usage_metadata import render_usage_section, usage_for
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,10 @@ class ToolDefinition:
 	name: str
 	description: str
 	input_schema: dict[str, Any]
+	#: 可选的工具选择指引（target / use_when / avoid_when / alternatives，全可选）。
+	#: 只给「易混对」的高价值工具填写；未填写的工具不带 usage 键，导出结构不变。
+	#: 序列化契约见 schema.usage_metadata；语义说明见 docs/tool-usage-metadata.md。
+	usage: dict[str, Any] | None = None
 
 
 def build_schema_with_availability(data: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1598,5 +1603,16 @@ def build_tool_catalog(data: dict[str, Any] | None = None) -> list[ToolDefinitio
 			# availability_note 自带「可用性: 」前缀，这里不能再拼一次，
 			# 否则导出给 Agent 的描述会出现「可用性: 可用性: ...」。
 			tool = replace(tool, description=f"{tool.description} [{availability_note(availability)}]")
+		# usage 指引集中登记在 usage_metadata.USAGE_METADATA：未登记的工具保持
+		# usage=None，导出的描述与结构与此前逐字节一致（纯新增，不触碰既有契约）。
+		usage = usage_for(tool.name)
+		if usage:
+			# 指引追加在描述末尾（含可用性说明之后）：四种 --format 导出与运行时
+			# tools/list 共用本目录，模型在 name/description 之外拿到同一份选择依据。
+			tool = replace(
+				tool,
+				usage=usage,
+				description=f"{tool.description}\n{render_usage_section(usage)}",
+			)
 		tools.append(tool)
 	return tools
