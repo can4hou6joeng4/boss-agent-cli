@@ -53,6 +53,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 ## Research notes
 
 - [Platform research index](research/platforms/README.md) — early API research for Lagou / Liepin / BOSS Zhipin
+- [ego lite browser provider evaluation (2026-12-18)](research/ego-lite-browser-provider-2026-12-18.en.md) — unchanged default chain and safety gates for a future explicit opt-in
 - [Upstream anti-detection evaluation (2026-10-29)](research/upstream-antidetection-evaluation-2026-10-29.md)
 - [BOSS Zhipin CDP read-only path (2026-10-29)](research/zhipin-cdp-free-read-path-2026-10-29.md)
 - [BOSS Zhipin request identity (2026-10-29)](research/zhipin-request-identity-2026-10-29.md)
