@@ -174,6 +174,8 @@ boss schema --format mcp-tools        # Model Context Protocol Tools
 
 本节是文档约定，不改变任何命令的运行时行为。目标只有一个：让一次输出尽量少占用宿主 Agent 与真人的注意力——信封里只放真正需要被读、被执行的内容，其余留给人。以下四条与 `src/boss_agent_cli/display.py` 的 hints 生成逻辑一一对应，可直接对照实现。
 
+本节只约定「放多少」；具体措辞——哪些词可以出现在用户面前、`error.message` 与 `recovery_action` 该怎么写——见 [面向用户文案原则](copy-guidelines.md)。
+
 ### 5.1 下一步只给一个，且只在需要行动时出现
 
 `hints.next_actions` 是给宿主 Agent 直接执行的通道，只在「Agent 必须行动，或能用上这条结果」时才出现；一次只给一个最直接的下一步，不堆砌候选。面向真人的自然语言说明走 `hints.operator_actions`，TTY 下只渲染后者，避免给每条命令的输出加噪音。

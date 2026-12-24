@@ -170,6 +170,8 @@ Further reading:
 
 This section is a documentation convention; it does not change any command's runtime behavior. It has one goal: make each output consume as little host-agent and operator attention as possible — the envelope should carry only what genuinely needs to be read or executed, and leave the rest to humans. The four rules below map one-to-one to the hints generation logic in `src/boss_agent_cli/display.py` and can be checked against the implementation.
 
+This section only agrees on how much goes into an output; for the wording itself — which words may appear in front of a user, and how to write `error.message` and `recovery_action` — see [User-Facing Copy Guidelines](copy-guidelines.en.md).
+
 ### 5.1 Give one next step, and only when action is required
 
 `hints.next_actions` is the channel for the host agent to run directly; it appears only when "the agent must act, or can put this result to use". Give one most-direct next step at a time, never a pile of candidates. Human-facing natural-language guidance goes to `hints.operator_actions`; a TTY renders only the latter, so command output does not gain noise.
