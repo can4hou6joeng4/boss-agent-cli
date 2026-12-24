@@ -26,6 +26,7 @@ Python **≥ 3.11** 是最低要求。项目使用 [`uv`](https://github.com/ast
 - `pyproject.toml` 中的 `indent-width = 4` 表示格式工具的视觉宽度，不表示改为空格缩进。
 - Python >= 3.11，使用 `X | Y` 联合类型。
 - 命令输出必须保持 JSON 信封契约：stdout 只输出 Agent 可读 JSON，stderr 输出日志和进度。
+- 文档、ADR 与代码注释遵循「HEAD 视角」标准：当前 HEAD 的读者（接触不到任何会话转录、PR 线程或未提交草稿）必须能解析每一处引用、验证每一处断言；判据与 `Status:` 状态行约定见 [决策笔记体例](docs/notes/README.md)。
 - commit message：`type: 中文描述`（feat / fix / refactor / docs / test / chore / ci）。
 - 类型检查：`uv run mypy src/boss_agent_cli`，CI 阻塞式门禁，新代码必须零 mypy 错误。
   - ✅ `feat: 新增配置管理命令`

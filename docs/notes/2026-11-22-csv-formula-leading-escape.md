@@ -1,5 +1,7 @@
 # CSV 公式前缀判定前剥离前导控制字符与空白
 
+Status: implemented
+
 - 来源：Issue #2459、PR #2460（2026-11-22 首次收口）；Issue #3558（2026-12-22 补齐空白）
 - 相关代码：`src/boss_agent_cli/services/chat_utils.py` 的 `sanitize_csv_cell`
 - 相关测试：`tests/test_audit_batch114_export_boundaries.py`

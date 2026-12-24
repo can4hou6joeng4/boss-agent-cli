@@ -1,5 +1,7 @@
 # hr collect 写派发后限流按结果未知收口
 
+Status: implemented
+
 - 来源：Issue #3573、PR #3580（2026-12-23）；上游口径来自 PR #3541（4.2.2）
 - 相关代码：`src/boss_agent_cli/commands/recruiter/collect.py` 的 `_emit_collect_unconfirmed`
 - 相关测试：`tests/test_hr_collect.py`、`tests/test_write_dispatch_rate_limit_unconfirmed.py`
