@@ -3,7 +3,7 @@ from typing import Any
 
 from boss_agent_cli.api.models import dict_items
 from boss_agent_cli.services.chat_utils import escape_md_cell as _escape_md_cell
-from boss_agent_cli.services.text_files import sanitize_surrogates
+from boss_agent_cli.services.text_files import sanitize_surrogates, strip_control
 
 
 def build_digest(*, new_matches: list[dict[str, Any]], follow_ups: list[dict[str, Any]], interviews: list[dict[str, Any]]) -> dict[str, Any]:
@@ -151,4 +151,6 @@ def render_digest_markdown(data: dict[str, Any], *, generated_at: str | None = N
 	# backslashreplace 归一，`-o` 的 bytes 计算、`--json` 的 data.content 与
 	# md 直写 stdout 三个分支才不会再抛 UnicodeEncodeError，也不会出现
 	# 「文件已写出却报失败」（Issue #2142，与 stats #2109 同口径）。
-	return sanitize_surrogates("\n".join(lines))
+	# 同一出口剥离 ESC / OSC / CSI 等控制字符（Issue #3618）：last_msg 等字段
+	# 由招聘者外部可控，日报常被直接转发，原样落盘后 `cat` 同样触发终端注入。
+	return strip_control(sanitize_surrogates("\n".join(lines)))

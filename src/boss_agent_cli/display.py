@@ -57,10 +57,15 @@ from boss_agent_cli.services.browser_runtime import (
 from boss_agent_cli.services.candidate_actions import response_provably_unsent
 from boss_agent_cli.services.saved_searches import configured_search_params
 from boss_agent_cli.services.text_files import sanitize_surrogates
+from boss_agent_cli.services.text_files import strip_control as strip_control
 
 #: C0（保留 ``\t`` / ``\n``）与 C1 控制字符。Rich 只处理 markup，不会剥离原始
 #: 转义字节：平台文本里的 ESC / OSC / CSI 会原样写进终端，可改写标题、伪造
-#: 可点击链接或清屏（Issue #2245）。
+#: 可点击链接或清屏（Issue #2245）。剥离内核与 ``strip_control`` 已下沉到
+#: services.text_files（Issue #3618）：文档直出与导出产物出口（digest / chat /
+#: job）不经 Rich，也共用同一口径；顶部以 ``strip_control as strip_control``
+#: 重导出给既有调用点。这里保留同形正则是 ``_SanitizingConsole`` 按 Segment
+#: 过滤用的（Issue #2252）。
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 #: 与 ``rich.markup.RE_TAGS`` 同形：Rich 认作标签的片段，连同紧邻的前导反斜杠。
@@ -93,14 +98,6 @@ class _SanitizingConsole(Console):
 # Rich output goes to stderr so stdout stays clean for Agent JSON.
 # emoji=False：Rich 默认把文本里的 ``:name:`` 短码替换成 emoji，平台文本必须按字面显示。
 console: Console = _SanitizingConsole(stderr=True, emoji=False)
-
-
-def strip_control(value: str) -> str:
-	"""剥离终端控制字符，保留制表符与换行（描述类字段需要多行渲染）。
-
-	不经 Rich markup 的出口（``click.echo`` 菜单等）也用它清洗外部文本。
-	"""
-	return _CONTROL_CHARS.sub("", value)
 
 
 def literal_text(value: Any) -> str:

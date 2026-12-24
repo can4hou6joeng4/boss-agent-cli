@@ -11,6 +11,7 @@ JSON 状态走 `json_files.write_json_atomic`；本模块只服务 `-o` 导出�
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -41,6 +42,27 @@ def sanitize_surrogates(text: str) -> str:
 	if is_utf8_encodable(text):
 		return text
 	return text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+#: C0（保留制表符与换行）与 C1 控制字符。与 ``display._CONTROL_CHARS``
+#: 同源：平台文本里的 ESC / OSC / CSI 会改写终端标题、伪造可点击链接或
+#: 清屏（Issue #2245）；digest 日报与 chat / job 导出产物不经 Rich 终端
+#: 出口，文档直出与导出文件同样会带着原始控制字符落盘（Issue #3618）。
+#: 内核放在 services 层是因为 ``display`` 反向依赖 ``output`` / services，
+#: 终端与文档两类出口必须共用同一份剥离口径。
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def strip_control(value: str) -> str:
+	"""剥离终端控制字符，保留制表符与换行（描述类字段需要多行渲染）。
+
+	不经 Rich markup 的出口（``click.echo`` 菜单、文档直出、导出文件）都用
+	它清洗外部文本。CSV 单元格须逐格先过这里再进公式防护：ESC 打头的
+	公式剥掉前导控制字符后不再被前缀判定跳过（Issue #3618）。整份 CSV 文本
+	不要过这里，会破坏 csv 模块按 CRLF 写行与 CR 单元格清理的既有契约
+	（Issue #2459）。
+	"""
+	return _CONTROL_CHARS.sub("", value)
 
 
 def write_text_atomic(

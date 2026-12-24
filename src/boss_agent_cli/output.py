@@ -9,6 +9,7 @@ import click
 
 from boss_agent_cli.schema.error_codes import ERROR_CODES
 from boss_agent_cli.services.operation_identity import SCHEMA_VERSION, WireIdentity, output_identity
+from boss_agent_cli.services.text_files import strip_control
 
 #: 日志级别取值域：`--log-level` 的 Choice 与 `config set log_level` 共用，
 #: 未知级别不会被 Logger 拒绝，而是静默回退到 error 阈值。
@@ -760,7 +761,12 @@ def write_document_stdout(text: str) -> None:
 	重定向与管道：按 UTF-8 字节写出，文件内容与 ``-o`` 写出的 UTF-8 文件一致，
 	HTML 的 ``<meta charset="UTF-8">`` 不会与实际编码矛盾。终端：按 stdout 的
 	实际编码归一后写出，避免中文 Windows（cp936）控制台因个别字符整条失败。
+
+	平台文本里的 ESC / OSC / CSI 在出口统一剥离（Issue #3618）：tty 分支与
+	重定向分支同口径，重定向后再 ``cat`` 不会触发终端注入；渲染服务（digest /
+	chat / job 导出）已各自剥过，这里是纵深防御，重复剥离幂等。
 	"""
+	text = strip_control(text)
 	stream = sys.stdout
 	isatty = getattr(stream, "isatty", None)
 	if callable(isatty) and isatty():
