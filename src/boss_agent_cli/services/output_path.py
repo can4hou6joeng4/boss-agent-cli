@@ -156,7 +156,8 @@ def prepare_output_path(path: str | os.PathLike[str]) -> Path:
 	"""返回可直接写入的目标路径，必要时创建父目录。
 
 	显式指定的写入位置由调用方负责选择，这里只做「能写进去」的准备，不校验
-	目标是否位于工作目录或数据目录内。创建失败（父路径是普通文件、无权限等）
+	目标是否位于工作目录或数据目录内。本次新建的父目录收紧到 0700（含候选人 PII
+	的缺省导出），已存在的父目录不动；创建失败（父路径是普通文件、无权限等）
 	由 OSError 冒到命令层，统一落进 `LOCAL_IO_ERROR` 信封。
 	"""
 	try:
@@ -173,8 +174,15 @@ def prepare_output_path(path: str | os.PathLike[str]) -> Path:
 	# 必须在任何副作用之前暴露，并带上 filename 供命令层归类本地 IO 错误。
 	if _FS_REQUIRES_UTF8_NAMES and not _utf8_representable(target):
 		raise OSError(errno.EINVAL, "文件名不是合法 UTF-8，无法写入", str(target))
+	# 本次新建的父目录收紧到 0700：缺省导出（chat-export / digest / stats 未给 -o
+	# 时）落在数据目录内，目录里的文件是候选人 PII，裸 mkdir 在 umask 022 下会落成
+	# 0755 让同机其他用户可枚举（Issue #3619）。ensure_private_directory 只收紧本次
+	# 新建的目录，用户显式 `-o` 指向的、已存在的父目录保持原样。private_files 在模块级
+	# 导入本模块的 refuse_non_regular_target，这里必须延迟导入以避免循环。
+	from boss_agent_cli.services.private_files import ensure_private_directory
+
 	try:
-		target.parent.mkdir(parents=True, exist_ok=True)
+		ensure_private_directory(target.parent)
 	except ValueError as exc:
 		# 内嵌 NUL 的父路径在 mkdir 处只抛裸 ValueError；与 _stat_mode 同口径
 		# 归一为带 filename 的 OSError（Issue #2375）。
