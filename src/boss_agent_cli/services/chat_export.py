@@ -14,7 +14,7 @@ from boss_agent_cli.services.json_files import (
 	JsonSerializationError,
 	strict_json_text,
 )
-from boss_agent_cli.services.text_files import sanitize_surrogates
+from boss_agent_cli.services.text_files import sanitize_surrogates, strip_control
 
 _DEGRADED_EXPORT_MESSAGE = "该联系人包含无法序列化的字段（如嵌套过深），已省略问题字段"
 
@@ -255,11 +255,19 @@ def render_export(
 		return _sanitize_surrogates(text)
 	if fmt == "csv":
 		rendered = _render_csv(friends)
+		# CSV 不在这里整体剥控制字符：``strip_control`` 会剥掉 csv 模块按 CRLF
+		# 写行生成的 ``\r``，把行结构改成 LF（Issue #3618 的行为回归）。CSV 的
+		# 控制字符在 ``_render_csv`` 单元格级剥离——逐格先剥再进公式防护，
+		# ``\x1b=cmd`` 剥成 ``=cmd`` 后仍被前缀判定拦截。
+		return _sanitize_surrogates(rendered)
 	elif fmt == "html":
 		rendered = _render_html(friends, from_who, days, diff_result)
 	else:
 		rendered = _render_markdown(friends, from_who, days, diff_result)
-	return _sanitize_surrogates(rendered)
+	# md / html 在渲染出口整体剥控制字符（Issue #3618）：last_msg 等字段招聘者
+	# 外部可控，产物被 cat / 邮件 / 飞书打开时同样触发终端注入。JSON 分支在上面
+	# 提前 return，``json.dumps`` 把 <0x20 转义成 ``\uXXXX``，口径不变。
+	return strip_control(_sanitize_surrogates(rendered))
 
 
 def _render_csv(friends: list[dict[str, Any]]) -> str:
@@ -285,7 +293,10 @@ def _render_csv(friends: list[dict[str, Any]]) -> str:
 		if "unread" in item:
 			item = {**item, "unread": _normalized_unread(item)}
 		# null 写成空单元格，不落成字面量 None（Issue #1793）。
-		safe_row = {k: "" if v is None else sanitize_csv_cell(str(_text_cell(v))) for k, v in item.items()}
+		# 单元格先剥控制字符再进公式防护（Issue #3618）：``\x1b=cmd`` 剥成
+		# ``=cmd`` 后仍被前缀判定拦截；``\r`` / ``\t`` 已由 ``sanitize_csv_cell``
+		# 处理，这里补剥其余 C0/C1（ESC / OSC / CSI / VT / FF / NUL …）。
+		safe_row = {k: "" if v is None else sanitize_csv_cell(strip_control(str(_text_cell(v)))) for k, v in item.items()}
 		writer.writerow(safe_row)
 	return buf.getvalue()
 

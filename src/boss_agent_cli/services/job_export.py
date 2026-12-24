@@ -8,7 +8,7 @@ from typing import Any
 
 from boss_agent_cli.api.models import field_list, field_text, safe_text
 from boss_agent_cli.services.chat_utils import sanitize_csv_cell
-from boss_agent_cli.services.text_files import sanitize_surrogates, write_text_atomic
+from boss_agent_cli.services.text_files import sanitize_surrogates, strip_control, write_text_atomic
 from boss_agent_cli.services.json_files import (
 	degrade_unserializable_records,
 	JsonSerializationError,
@@ -227,8 +227,10 @@ def write_export_file(items: list[dict[str, Any]], fmt: str, path: str) -> None:
 				row["welfare"] = _join_cells(row["welfare"])
 			# CSV 公式注入防护；与 chat 导出一致（剥 Tab/CR，Issue #876）。
 			# null / 非有限数写成空单元格、容器转 JSON 文本，与 HTML / JSON
-			# 路径同口径（Issue #1354 #1793 #1916）。
-			row = {k: sanitize_csv_cell(_cell_text(v)) for k, v in row.items()}
+			# 路径同口径（Issue #1354 #1793 #1916）。单元格先剥控制字符再进
+			# 公式防护（Issue #3618）：``\x1b=cmd`` 剥成 ``=cmd`` 后仍被前缀
+			# 判定拦截；不整份剥，避免破坏 csv 模块的 CRLF 行结构。
+			row = {k: sanitize_csv_cell(strip_control(_cell_text(v))) for k, v in row.items()}
 			writer.writerow(row)
 		# csv 模块按行写出 ``\r\n``；文本模式默认会再翻译一次换行，Windows 上
 		# 落盘变成 ``\r\r\n``（Issue #1401）。与 chat 导出同口径关掉翻译。
@@ -328,7 +330,10 @@ def render_html_export(items: list[dict[str, Any]]) -> str:
   <tbody>{"".join(rows)}</tbody>
 </table>
 </body></html>"""
-	return html_content
+	# 平台文本里的 ESC / OSC / CSI 在 HTML 出口剥离（Issue #3618）：``html.escape``
+	# 不转义 ``\x1b``，title / company / skills 等招聘者外部可控字段原样进 HTML，
+	# tty 直出与 ``-o`` 落盘后浏览器 / cat 打开同样触发终端注入。
+	return strip_control(html_content)
 
 
 def write_html_export(items: list[dict[str, Any]], path: str) -> None:
