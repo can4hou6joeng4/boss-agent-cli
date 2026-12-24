@@ -220,6 +220,14 @@ def test_network_ok(tmp_path):
 	assert network_check["status"] == "ok"
 
 
+def test_network_redirect_status_is_warn(tmp_path):
+	"""未跟随的 3xx 响应不得报告为网络可用。"""
+	_code, parsed = _invoke_doctor(tmp_path, http_status=302)
+	network_check = _find_check(parsed["data"]["checks"], "network")
+	assert network_check is not None
+	assert network_check["status"] == "warn"
+
+
 @pytest.mark.parametrize(
 	"http_url",
 	[
