@@ -414,6 +414,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `INTERNAL_ERROR` | CLI 内部错误或平台返回了未预期的数据结构 | 不要重试；升级到最新版本，仍出现时附上命令与 error.message 提交 issue |
 | `AI_NOT_CONFIGURED` | AI 未配置 | `boss ai config` |
 | `AI_API_ERROR` | AI 服务调用失败 | 检查网络连接和密钥配置，重试 |
+| `AI_TIMEOUT` | AI 服务超过本地超时上限（默认 60 秒）未响应，请求未完成；不是网络不通，原样重试会再次等到同一上限 | `boss ai config --timeout-seconds <更大的值>` 调大等待上限，或调小 `--max-tokens`、换更快的模型后重试 |
 | `AI_PARSE_ERROR` | AI 返回结果解析失败 | 重试（模型输出不稳定时可能发生） |
 | `PLATFORM_NOT_SUPPORTED` | 当前平台不支持该角色或子命令 | 切换到支持的平台 |
 | `BROWSER_KERNEL_MISSING` | patchright 浏览器内核缺失或版本不匹配（含非登录命令：`search` / `detail` / `greet` / `chat` / `me` / `wizard` 等启动浏览器时，以及 `resume export --format pdf`） | `<运行 boss 的解释器> -m patchright install chromium`（信封 `recovery_action` 给出完整命令）；缺 headless shell 时运行同一解释器的 `-m patchright install chromium-headless-shell`。这是确定性失败，重试不会成功 |

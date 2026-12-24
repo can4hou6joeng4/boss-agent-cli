@@ -44,6 +44,10 @@ boss ai config \
 
 o 系列与 gpt-5 及之后的型号是推理模型，只接受默认的 `temperature`，并要求用 `max_completion_tokens` 代替 `max_tokens`。CLI 按模型名自动切换：对这些模型不发送 `temperature`（`--temperature` 不生效），`--max-tokens` 的值改用 `max_completion_tokens` 发送。推理过程的 token 也计入这个上限，报错提示「模型在输出正文前用完了 max_completion_tokens」时，用 `boss ai config --max-tokens` 调大。经 OpenRouter 调用（如 `openai/gpt-5`）时仍发送 `max_tokens`，由 OpenRouter 转换。
 
+### 请求超时
+
+单次 AI 请求的客户端等待上限由 `ai_timeout_seconds` 控制，默认 60 秒，可用 `boss ai config --timeout-seconds <秒数>` 调整（正整数）。云端快模型通常用不到默认值；本地大模型或大 `--max-tokens` 场景下建议按需调到 120–300 秒。超时返回 `AI_TIMEOUT`：请求未完成，不是网络不通，原样重试会再次等到同一上限。
+
 Kimi 新型号（如 `kimi-k2.6`、`kimi-k2.7-code`、`kimi-k3`）的 temperature 由平台固定，传入其他值会报错；CLI 对 Kimi K2.5 及之后的型号都不发送这个参数。
 
 ### DeepSeek-V3（国内直连）
@@ -150,6 +154,7 @@ boss ai polish my-resume
 
 - `AI_NOT_CONFIGURED`：未配置 provider / model / api_key，或 provider 没有可用端点（未登记且没有 `--base-url`；`recovery_action` 会点名）
 - `AI_API_ERROR`：API 调用失败（鉴权、网络、限速、模型不支持的参数、输出上限不够写完正文等）。`error.message` 带上服务端返回的原因（疑似密钥会被遮掉），`recovery_action` 按失败类型给出下一步
+- `AI_TIMEOUT`：AI 服务超过本地等待上限（`ai_timeout_seconds`，默认 60 秒）未响应，请求未完成。这不是网络不通：原样重试会再次等到同一上限。用 `boss ai config --timeout-seconds <更大的值>` 调大等待上限，或调小 `--max-tokens`、换更快的模型后重试；本地大模型（如 qwen3:32b）建议按需调到 120–300 秒
 - `AI_PARSE_ERROR`：模型返回不符合预期 JSON 格式（重试即可）
 
 ## 相关命令

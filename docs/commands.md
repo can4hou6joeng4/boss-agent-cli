@@ -371,6 +371,17 @@ boss hr download-resume <friend_id> --message-id <attachment_mid> --output ./res
 
 > 支持 Claude 4.7 / GPT-5 / DeepSeek-V3 / Qwen3 等最新模型，详见 [推荐模型与入口](integrations/ai-models.md)。
 
+AI 配置项（`boss ai config` 查看与设置）：
+
+| 配置项 | 默认值 | 含义 |
+| --- | --- | --- |
+| `ai_provider` / `ai_model` / `ai_base_url` | `null` | 提供商、模型名与自定义端点 |
+| `ai_temperature` | `0.7` | 生成温度 |
+| `ai_max_tokens` | `4096` | 单次请求的输出上限 |
+| `ai_timeout_seconds` | `60` | 单次 AI 请求的客户端等待上限（秒），正整数；超时返回 `AI_TIMEOUT`，用 `boss ai config --timeout-seconds` 调大，或调小 `--max-tokens`、换更快的模型 |
+
+手工编辑 `ai/config.json` 写入非法类型或越界值（字符串、数组、`0`、负数）时，`ai config` / `ai local status` 与执行路径一致返回 `CONFIG_INVALID` 并给出修复命令，不会静默套用默认值。
+
 简历名是自由文本，可含空格、引号与 shell 元字符。所有以简历名为参数的后继提示（`resume show` / `edit` / `export` / `delete`，含错误消息正文）都按 POSIX shell 规则转义，`shlex.split` 后还原为同一个名字；`resume list` 与 `resume show` / `clone` 遇到损坏文件返回 `RESUME_FILE_INVALID`，给出的 `resume delete` 提示同样可直接复制执行。空名以及拼成 `<name>.json` 后超过文件系统文件名上限的名称，在 `resume`、`ai`、`agent crawl` 与向导入口都按 `INVALID_PARAM` 拒绝，不会先访问路径再把 ENAMETOOLONG 报成「简历损坏」或带出本机绝对路径。
 
 本地简历全部存放在 `--data-dir` 的 `resumes/` 下，因此简历族的后继与恢复提示都显式携带该目录：`resume init` / `list` / `show` / `edit` / `delete` / `export` / `import` / `clone` / `diff` / `link` / `applications` 的 `hints.next_actions`、终端 `next_steps`、错误的 `recovery_action`，以及损坏文件的 `operator_actions` 都指回产生这份简历的目录；`resume link` 后继的 `apply`、取参用的 `search` 与 `init` 后的 `me` 也在同一目录。换一个工作目录照抄提示时，仍操作同一份简历与职位关联，而不会在默认目录另建一份或读取另一个账号的缓存。

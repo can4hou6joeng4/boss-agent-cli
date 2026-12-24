@@ -161,3 +161,51 @@ def test_ai_config_masks_base_url_password_in_envelope(tmp_path):
 	for result in (saved, shown):
 		assert "fixturePass" not in result.stdout
 	assert _json.loads(shown.stdout)["data"]["ai_base_url"] == "https://alice:[REDACTED]@proxy.example/v1"
+
+
+# ── --timeout-seconds（Issue #3608）─────────────────────────
+
+
+def test_view_reports_default_timeout_seconds(tmp_path):
+	"""全新 data-dir 下 ai_timeout_seconds 也回显默认值 60，不再不可见。"""
+	data = _run(tmp_path)["data"]
+
+	assert data["ai_timeout_seconds"] == 60
+
+
+def test_update_timeout_seconds_roundtrip(tmp_path):
+	"""--timeout-seconds 写入后同一屏回显，且落盘可再次读到。"""
+	data = _run(tmp_path, "--timeout-seconds", "180")["data"]
+
+	assert data["updated_fields"] == ["ai_timeout_seconds"]
+	store = AIConfigStore(tmp_path)
+	assert store.load_config()["ai_timeout_seconds"] == 180
+	assert _run(tmp_path)["data"]["ai_timeout_seconds"] == 180
+
+
+def test_timeout_seconds_zero_is_rejected_before_writing(tmp_path):
+	"""0 秒不是合法上限：click 参数校验直接拒绝，不落盘。"""
+	result = CliRunner().invoke(
+		cli, ["--json", "--data-dir", str(tmp_path), "ai", "config", "--timeout-seconds", "0"]
+	)
+
+	assert result.exit_code != 0
+	assert "180" not in result.stdout
+
+
+def test_timeout_seconds_type_drift_reports_config_invalid(tmp_path, monkeypatch):
+	"""手工写坏的类型在查看与执行路径都报 CONFIG_INVALID 并给修复命令。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	(tmp_path / "ai").mkdir(parents=True, exist_ok=True)
+	(tmp_path / "ai" / "config.json").write_text(
+		json.dumps({"ai_provider": "openai", "ai_model": "gpt-4o", "ai_timeout_seconds": "hot"}),
+		encoding="utf-8",
+	)
+
+	result = CliRunner().invoke(cli, ["--json", "--data-dir", str(tmp_path), "ai", "config"])
+
+	assert result.exit_code == 1
+	error = json.loads(result.stdout)["error"]
+	assert error["code"] == "CONFIG_INVALID"
+	assert "ai_timeout_seconds" in error["message"]
+	assert "--timeout-seconds" in error["recovery_action"]

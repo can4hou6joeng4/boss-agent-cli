@@ -2,7 +2,15 @@
 
 import pytest
 
-from boss_agent_cli.ai.config import AIConfigStore, PROVIDER_BASE_URLS, ai_float_setting, provider_endpoint
+from boss_agent_cli.ai.config import (
+	AIConfigStore,
+	DEFAULT_AI_TIMEOUT_SECONDS,
+	PROVIDER_BASE_URLS,
+	ai_float_setting,
+	ai_int_setting,
+	provider_endpoint,
+	validate_ai_settings,
+)
 from boss_agent_cli.ai.local_models import RUNTIME_BASE_URLS
 
 #: registry 的期望全集。新增 / 移除 provider 时必须同步这里——这正是让
@@ -84,6 +92,7 @@ def test_config_defaults(tmp_path, monkeypatch):
 	assert config["ai_base_url"] is None
 	assert config["ai_temperature"] == 0.7
 	assert config["ai_max_tokens"] == 4096
+	assert config["ai_timeout_seconds"] == DEFAULT_AI_TIMEOUT_SECONDS
 
 
 def test_config_partial_update(tmp_path, monkeypatch):
@@ -409,3 +418,48 @@ def test_normalize_base_url_keeps_valid_addresses(value):
 	from boss_agent_cli.ai.config import normalize_base_url
 
 	assert normalize_base_url(f"  {value} ") == value
+
+
+# ── ai_timeout_seconds（Issue #3608）─────────────────────────
+
+
+def test_default_timeout_stays_at_60():
+	"""默认值保持历史值 60：抬高默认值会拖慢所有失败请求，调大交给配置项。"""
+	assert DEFAULT_AI_TIMEOUT_SECONDS == 60
+
+
+@pytest.mark.parametrize("value", ["hot", [], {}, True, 1.5])
+def test_ai_timeout_setting_rejects_type_drift(value):
+	"""与 #1196 一族同契约：手工写坏的类型给出明确错误，不裸转。"""
+	with pytest.raises(ValueError, match="ai_timeout_seconds"):
+		ai_int_setting({"ai_timeout_seconds": value}, "ai_timeout_seconds", 60)
+
+
+@pytest.mark.parametrize("value", [0, -1, -60])
+def test_ai_timeout_setting_rejects_non_positive(value):
+	"""0 / 负数不是「无限等待」也不是合法秒数，按越界拒绝。"""
+	with pytest.raises(ValueError, match="ai_timeout_seconds"):
+		ai_int_setting({"ai_timeout_seconds": value}, "ai_timeout_seconds", 60)
+
+
+def test_ai_timeout_setting_accepts_large_values():
+	"""超大值合法：慢本地模型确实需要几百秒，不设人为上限。"""
+	assert ai_int_setting({"ai_timeout_seconds": 86400}, "ai_timeout_seconds", 60) == 86400
+
+
+def test_ai_timeout_setting_defaults_for_missing_and_null():
+	assert ai_int_setting({}, "ai_timeout_seconds", 60) == 60
+	assert ai_int_setting({"ai_timeout_seconds": None}, "ai_timeout_seconds", 60) == 60
+
+
+@pytest.mark.parametrize("value", ["hot", [], {}, True, 0, -5])
+def test_validate_ai_settings_reports_timeout_drift(value):
+	"""诊断入口（ai config / ai local status）与执行路径给同一结论，且带修复命令。"""
+	with pytest.raises(Exception) as exc_info:
+		validate_ai_settings({"ai_timeout_seconds": value})
+	assert "ai_timeout_seconds" in str(exc_info.value)
+	assert "ai config --timeout-seconds" in exc_info.value.recovery_hint
+
+
+def test_validate_ai_settings_passes_for_default():
+	validate_ai_settings({})

@@ -44,6 +44,10 @@ boss ai config \
 
 The o series and gpt-5 or later are reasoning models: they accept only the default `temperature` and require `max_completion_tokens` instead of `max_tokens`. The CLI switches by model name. It sends no `temperature` for these models (`--temperature` has no effect) and sends the `--max-tokens` value as `max_completion_tokens`. Reasoning tokens count toward this limit; when an error says the model used up `max_completion_tokens` before writing its answer, raise it with `boss ai config --max-tokens`. Calls through OpenRouter (such as `openai/gpt-5`) still send `max_tokens`, which OpenRouter translates.
 
+### Request timeout
+
+The client-side wait limit for a single AI request is controlled by `ai_timeout_seconds`, which defaults to 60 seconds and can be changed with `boss ai config --timeout-seconds <seconds>` (a positive integer). Fast cloud models rarely need the default; for local large models or large `--max-tokens`, raise it to 120–300 seconds as needed. A timeout returns `AI_TIMEOUT`: the request did not complete and this is not a connectivity failure — retrying unchanged will hit the same limit again.
+
 Newer Kimi models (such as `kimi-k2.6`, `kimi-k2.7-code`, and `kimi-k3`) have a platform-fixed temperature and reject other values. The CLI sends no `temperature` for Kimi K2.5 or later.
 
 ### DeepSeek-V3
@@ -150,6 +154,7 @@ Error codes you may see:
 
 - `AI_NOT_CONFIGURED`: provider, model, or API key is missing, or the provider has no usable endpoint (unregistered and no `--base-url`; `recovery_action` names it)
 - `AI_API_ERROR`: the model API call failed, such as auth, network, rate-limit, unsupported-parameter, or output-limit issues. `error.message` includes the reason returned by the service (key-like strings are masked), and `recovery_action` suggests a next step for that kind of failure
+- `AI_TIMEOUT`: the AI service did not respond within the local wait limit (`ai_timeout_seconds`, 60 seconds by default) and the request did not complete. This is not a connectivity failure: retrying unchanged will hit the same limit again. Raise the wait limit with `boss ai config --timeout-seconds <larger-value>`, or lower `--max-tokens` / switch to a faster model and retry; for local large models (e.g. qwen3:32b), 120–300 seconds is a reasonable range
 - `AI_PARSE_ERROR`: the model returned JSON that does not match the expected schema, so retrying is usually enough
 
 ## Related commands
