@@ -1492,10 +1492,11 @@ def render_batch_operation_summary(data: dict[str, Any], *, title: str = "batch 
 		table.add_column("title", style="cyan", max_width=25, overflow="fold")
 		table.add_column("company", style="green", max_width=20, overflow="fold")
 		for item in greeted:
-			table.add_row(escape_markup(item.get("title", "-")), escape_markup(item.get("company", "-")))
+			# 单元格走 cell_text 归一：None / 容器不再按 Python repr 显示（Issue #3628）。
+			table.add_row(escape_markup(cell_text(item.get("title"))), escape_markup(cell_text(item.get("company"))))
 		console.print(table)
 	if data.get("stopped_reason"):
-		console.print(f"  [yellow]stopped: {escape_markup(data['stopped_reason'])}[/yellow]")
+		console.print(f"  [yellow]stopped: {escape_markup(cell_text(data['stopped_reason']))}[/yellow]")
 
 
 def render_sectioned_record(data: dict[str, Any], *, title: str = "info") -> None:
@@ -1551,7 +1552,8 @@ def render_export_summary(data: dict[str, Any]) -> None:
 			f"[green]exported[/green] {count} jobs to [bold]{escape_markup(path)}[/bold] ({escape_markup(fmt)})"
 		)
 	else:
-		console.print(f"[green]exported[/green] {count} jobs ({fmt})")
+		# 与有 path 分支同口径：format 是外部值，进 Rich 前必须转义（Issue #3629）。
+		console.print(f"[green]exported[/green] {count} jobs ({escape_markup(fmt)})")
 	# 截断原因由 export 的 hints.operator_actions 统一渲染；这里再按 truncated
 	# 写死页数上限会误报 active_target_reached，并重复显示警告（Issue #2949）。
 
@@ -1718,7 +1720,9 @@ class SearchProgress:
 		if text.startswith(self._MATCH_MARK):
 			with self._lock:
 				self.matched += 1
-			console.print(f"  [green]✓[/green] {escape_markup(text.lstrip(self._MATCH_MARK).strip())}")
+			# 匹配行由平台数据拼装，公司名 / 职位名外部可控；与 Logger._log 同口径，
+			# TTY 进度里也不出现凭据原值（Issue #3626）。
+			console.print(f"  [green]✓[/green] {escape_markup(redact_sensitive_text(text.lstrip(self._MATCH_MARK).strip()))}")
 			return
 		if any(text.startswith(mark) for mark in self._EXCLUDE_MARKS):
 			# 逐条排除只计数不打印——刷屏会把真正有用的匹配结果冲掉
@@ -1730,10 +1734,11 @@ class SearchProgress:
 		"""调试细节不进 TTY 进度。"""
 
 	def warning(self, message: str) -> None:
-		console.print(f"  [yellow]{escape_markup(message.strip())}[/yellow]")
+		# 进度消息与 Logger 双路径同口径脱敏：异常文本更易携带底层凭据片段（Issue #3626）。
+		console.print(f"  [yellow]{escape_markup(redact_sensitive_text(message.strip()))}[/yellow]")
 
 	def error(self, message: str) -> None:
-		console.print(f"  [red]{escape_markup(message.strip())}[/red]")
+		console.print(f"  [red]{escape_markup(redact_sensitive_text(message.strip()))}[/red]")
 
 	# ── 状态行 ─────────────────────────────────────────────
 

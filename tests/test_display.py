@@ -853,6 +853,25 @@ class TestRenderers:
 		assert "failed: 1" in output
 		assert "rate limited" in output
 
+	def test_render_batch_operation_summary_normalizes_cell_values(self, monkeypatch):
+		"""None / 容器单元格走 cell_text 归一，不按 Python repr 显示（Issue #3628）。"""
+		from boss_agent_cli.display import render_batch_operation_summary
+		stream = _capture_display_console(monkeypatch)
+
+		render_batch_operation_summary({
+			"dry_run": False,
+			"greeted": [{"title": None, "company": ["a", "b"]}],
+			"failed": [],
+			"stopped_reason": None,
+		})
+
+		output = stream.getvalue()
+		assert "None" not in output, "值为 None 应渲染 -，不能把 None 显示给用户"
+		assert "['a'" not in output and "[\'a" not in output, "容器值不得输出 Python repr"
+		assert "a, b" in output, "纯标量列表用 ', ' 连接，与 render_simple_list 同口径"
+		assert "-" in output
+		assert "stopped:" not in output, "stopped_reason 为 None（键存在）不应渲染 stopped 行"
+
 	def test_render_sectioned_record_mixed(self, monkeypatch):
 		from boss_agent_cli.display import render_sectioned_record
 		stream = _capture_display_console(monkeypatch)
@@ -920,6 +939,17 @@ class TestRenderers:
 		assert "exported 5 jobs" in output
 		assert "json" in output
 		assert " to " not in output, "无 path 时不应出现 'to <路径>' 片段"
+
+	def test_render_export_summary_without_path_escapes_fmt(self, monkeypatch):
+		"""无 path 分支的 fmt 与有 path 分支同口径转义（Issue #3629）。"""
+		from boss_agent_cli.display import render_export_summary
+		stream = _capture_display_console(monkeypatch)
+
+		render_export_summary({"count": 5, "format": "[bold]X[/bold]"})
+
+		output = stream.getvalue()
+		assert "exported 5 jobs" in output
+		assert "[bold]X[/bold]" in output, "含标签的 format 应按字面渲染，不被当样式吞掉"
 
 
 # ── operator_actions 双受众渲染（TTY 分支）─────────────────
@@ -1259,6 +1289,30 @@ class TestSearchProgress:
 		lines = stream.getvalue().strip().splitlines()
 		assert len(lines) == 1, "节流提示应一次性渲染，不做倒计时刷屏"
 		assert "4" in lines[0]
+
+	def test_warning_and_error_redact_credentials(self, monkeypatch):
+		"""TTY 进度与 Logger._log 同口径脱敏：stderr / 截图里不出现凭据原值（Issue #3626）。"""
+		progress, stream = self._progress(monkeypatch)
+
+		progress.warning("请求失败 token=abc123")
+		progress.error("异常 stoken=FIXTURE_VALUE")
+		out = stream.getvalue()
+
+		assert "[REDACTED]" in out
+		assert "abc123" not in out, "warning 消息里的 token 原值不得进 TTY"
+		assert "FIXTURE_VALUE" not in out, "error 消息里的凭据原值不得进 TTY"
+
+	def test_info_match_line_redacts_credentials(self, monkeypatch):
+		"""✅ 匹配行由平台数据拼装，公司 / 职位名带凭据形态时同样脱敏（Issue #3626）。"""
+		progress, stream = self._progress(monkeypatch)
+
+		progress.info("  ✅ 字节 - token=FIXTURE-TOKEN-VALUE.sig.payload")
+		out = stream.getvalue()
+
+		assert "[REDACTED]" in out
+		assert "FIXTURE-TOKEN-VALUE" not in out, "凭据原值不得进 TTY 进度"
+		assert "sig.payload" not in out
+		assert progress.matched == 1, "脱敏不影响匹配计数"
 
 
 def test_search_pipeline_progress_markers_contract():
