@@ -429,7 +429,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_apply",
-			description="发起投递或立即沟通动作（幂等，不会重复投递）",
+			description="发起投递或立即沟通动作；按本地投递记录和待处理预约防重，结果未知时先核对、勿盲目重试",
 			input_schema={
 				"type": "object",
 				"properties": {
@@ -1607,8 +1607,8 @@ def build_tool_catalog(data: dict[str, Any] | None = None) -> list[ToolDefinitio
 		# usage=None，导出的描述与结构与此前逐字节一致（纯新增，不触碰既有契约）。
 		usage = usage_for(tool.name)
 		if usage:
-			# 指引追加在描述末尾（含可用性说明之后）：四种 --format 导出与运行时
-			# tools/list 共用本目录，模型在 name/description 之外拿到同一份选择依据。
+			# 指引追加在描述末尾（含可用性说明之后）：三种工具格式导出与运行时
+			# tools/list 共用本目录，native schema 不承载本批提示。
 			tool = replace(
 				tool,
 				usage=usage,

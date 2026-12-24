@@ -1,7 +1,7 @@
 """工具 usage 元数据的契约守卫（全部离线）。
 
 usage 指引是「纯新增」的可选字段：未登记的工具导出的描述与结构必须保持不变；
-登记了的工具在四种 --format 导出与运行时 tools/list 里看到同一份指引文本；
+登记了的工具在三种工具格式导出与运行时 tools/list 里看到同一份指引文本；
 指引引用的替代工具名必须真实存在。语义说明见 docs/tool-usage-metadata.md。
 """
 
@@ -109,7 +109,8 @@ def test_every_tool_format_carries_the_same_usage_section(output_format):
 	else:
 		exported = {tool["name"]: tool["description"] for tool in format_mcp_tools(SCHEMA_DATA)}
 	for tool_name in USAGE_METADATA:
-		assert "工具选择指引" in exported[tool_name], f"{output_format}: {tool_name}"
+		assert exported[tool_name].startswith(shared[tool_name].description), f"{output_format}: {tool_name}"
+		assert exported[tool_name].count(render_usage_section(USAGE_METADATA[tool_name])) == 1, f"{output_format}: {tool_name}"
 	for tool_name, tool in shared.items():
 		if tool_name not in USAGE_METADATA:
 			assert "工具选择指引" not in exported[tool_name], f"{output_format}: {tool_name}"
@@ -134,6 +135,7 @@ def test_schema_cli_output_carries_usage_in_descriptions(tmp_path):
 	native = runner.invoke(cli, ["--data-dir", str(tmp_path), "schema"])
 	assert native.exit_code == 0, native.output
 	assert '"usage"' not in native.output
+	assert "工具选择指引" not in native.output
 
 
 def test_tool_count_is_unchanged_by_usage_metadata():

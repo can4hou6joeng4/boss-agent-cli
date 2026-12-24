@@ -47,8 +47,8 @@ USAGE_METADATA: dict[str, dict[str, Any]] = {
 		"alternatives": "boss_batch_greet（批量、需批准）、boss_apply（投递）、boss_detail（先看详情）。",
 	},
 	"boss_apply": {
-		"target": "对职位发起投递或立即沟通，是一次平台写操作（幂等，不会重复投递）。",
-		"use_when": "操作者已批准对该职位发起投递时。",
+		"target": "对职位发起投递或立即沟通，是一次平台写操作；本地投递记录与待处理预约用于防重，结果未知时先核对，勿盲目重试。",
+		"use_when": "宿主仅在操作者已明确授权后选择调用；授权由宿主负责，本工具不提供运行时审批参数。",
 		"avoid_when": "只是查看岗位或未获批准时；不要在只读查询的语境里顺手投递。",
 		"alternatives": "boss_greet（打招呼）、boss_detail（先看详情）。",
 	},

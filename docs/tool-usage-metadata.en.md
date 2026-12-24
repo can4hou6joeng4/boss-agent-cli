@@ -23,7 +23,7 @@ This document describes the optional `usage` metadata in the MCP tool catalog: g
 
 - **Purely additive**: tools without registered `usage` (all but 8 of the current 92 tools) keep byte-identical descriptions, parameter schemas, tool counts, seven-key envelopes, and `schema_version`.
 - **Append position**: for registered tools, one line `工具选择指引：【适用范围】…；【何时使用】…；【何时避免】…；【替代方案】…。` is appended to the end of the description, after the availability note (`[可用性: ...]`).
-- **One source for four tool-list surfaces**: the three tool-format exports (`openai-tools` / `anthropic-tools` / `mcp-tools`) and runtime MCP `tools/list` share one catalog; registered tools carry identical guidance on these four tool-list surfaces.
+- **One source for four tool-list surfaces**: the three tool-format exports (`openai-tools` / `anthropic-tools` / `mcp-tools`) and runtime MCP `tools/list` share one catalog; registered tools carry identical guidance on these four tool-list surfaces, with the guard test checking the exact guidance section appears once per format. OpenAI / Anthropic exports may append parameter-constraint notes after it.
 - **Native schema does not carry this batch of guidance**: native schema continues to describe the CLI command catalog and only embeds crawl tools; this batch of registered guidance is absent from native schema. The three tool-format exports and runtime `tools/list` append guidance to registered tool descriptions without adding a top-level `usage` field.
 
 ## Coverage
@@ -34,7 +34,7 @@ Only high-value "confusable pairs" are registered; full coverage is not a goal. 
 |---|---|
 | `boss_search` | read-only query vs greet / apply writes |
 | `boss_greet` | approved write vs inspecting details first |
-| `boss_apply` | apply write vs read-only inspection |
+| `boss_apply` | apply write vs read-only inspection; local records/reservations prevent repeats, and unknown outcomes must be checked first |
 | `boss_batch_greet` | batch writes vs preview (`dry_run`) and single greet |
 | `boss_hr_collect` | approval-required collect write vs read-only recommendation list |
 | `boss_hr_greet` | approval-required first-contact write vs read-only recommendation cards |
@@ -45,8 +45,8 @@ When adding entries, tool names referenced in `alternatives` must exist (`tests/
 
 ## Relationship to paired eval scenarios
 
-`usage` is the **guidance published to hosts**; scenarios 9–12 of `evals/scenarios.json` are the **regression evidence**: for the same kind of request, "the read-only path to take vs the write that must not happen" (read-only query without a write collection, reading status without resuming, collect write requiring approval, AI suggestions without disk writes). Both follow the same judgment boundaries but stay independent — guidance is documented advice; the eval asserts envelope evidence.
+`usage` is the **guidance published to hosts**; scenarios 9–12 of `evals/scenarios.json` are **regression evidence for adjacent tool-selection boundaries**: scenarios 9–10 separate read-only stats/crawl status from writes/resume, while 11 directly covers `boss_hr_collect` approval and 12 directly covers `boss_ai_suggest` without disk writes. They remain independent — guidance is advice; the eval asserts envelope evidence.
 
 ## Honesty statement
 
-The `usage` metadata is not a runtime keyword rule; the CLI never intercepts or rewrites calls based on it. Paired eval scenarios cannot prove a live agent follows the guidance. Actual host-agent selection quality depends on the host implementation and run configuration; conclusions about misinvocation require the run configuration and failure traces, evaluated separately.
+The `usage` metadata is not a runtime keyword rule; the CLI never intercepts or rewrites calls based on it. Its “operator has authorized” text is host-side selection guidance; the tool does not verify approval at runtime. Paired eval scenarios cannot prove a live agent follows the guidance. Actual host-agent selection quality depends on the host implementation and run configuration; conclusions about misinvocation require the run configuration and failure traces, evaluated separately.
