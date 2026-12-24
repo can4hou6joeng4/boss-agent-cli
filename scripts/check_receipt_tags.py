@@ -1,9 +1,9 @@
 """校验新增/变更的发布回执 tag 与 pyproject 版本一致，防止演练门禁空转。
 
-`.github/workflows/rehearse-receipt.yml` 由 `release-receipts/*.toml` 变更触发，
+`.github/workflows/rehearse-receipt.yml` 由 `release-receipts/*.toml` 或 `*.constraints` 变更触发，
 但重建用的是 pyproject 版本推导的 tag。若新增回执却没有 bump 版本（或 bump 与
 回执拆成两个 PR），演练会重建旧版本，新增回执从未被校验却给出绿灯。这里把推导
-逻辑收敛成可测的纯函数：从「变更的回执文件名」推导 tag，并要求它等于
+逻辑收敛成可测的纯函数：从「变更的回执或约束文件名」推导 tag，并要求它等于
 「由 pyproject 推导的 tag」。
 """
 
@@ -24,12 +24,12 @@ def tag_from_version(version: str) -> str:
 
 
 def changed_receipt_tags(changed_paths: list[str]) -> list[str]:
-	"""从变更文件路径里取出 `release-receipts/<tag>.toml` 的 tag 集合（已排序）。
+	"""从变更回执 TOML 或构建约束路径里取出 tag 集合（已排序）。
 
-	只看 `release-receipts/` 下一层的 `.toml`；`*.constraints` 及其它路径忽略。
+	只看 `release-receipts/` 下一层的 `.toml` 和 `.constraints`；其它路径忽略。
 	"""
 	tags: set[str] = set()
-	pattern = re.compile(r"^release-receipts/([^/]+)\.toml$")
+	pattern = re.compile(r"^release-receipts/([^/]+)\.(?:toml|constraints)$")
 	for raw in changed_paths:
 		path = raw.strip()
 		if not path:
@@ -54,7 +54,7 @@ def assert_tag_matches_receipts(changed_paths: list[str], expected_tag: str) -> 
 	tags = changed_receipt_tags(changed_paths)
 	if not tags:
 		raise SystemExit(
-			"rehearse-receipt: 未在本次变更中发现 release-receipts/*.toml；"
+			"rehearse-receipt: 未在本次变更中发现 release-receipts/*.toml 或 *.constraints；"
 			"请确认 paths 触发条件与 git diff 一致。"
 		)
 	if len(tags) > 1:
