@@ -1,6 +1,6 @@
 # boss-agent-cli 小红书配图
 
-这套素材基于 2026-12-19 的本地仓库制作（初版按 `boss-agent-cli 4.1.0` 口径），2026-12-23 已按 `4.2.x` 真源复核更新，使用 Kami 的 Social Cards 模板与 `paper-char` 纸张。
+这套素材基于 2026-12-19 的本地仓库制作（初版按 `boss-agent-cli 4.1.0` 口径），2026-12-23 曾按 `4.2.x` 真源复核更新，使用 Kami 的 Social Cards 模板与 `paper-char` 纸张。文字素材于 2026-12-24 更新至 `4.2.14`；现有 HTML、PDF、PNG 与预览图仍是旧版本产物，重建并逐页复核前不得作为当前素材发布。
 
 ## 交付物
 
@@ -9,7 +9,7 @@
 - `content.json`：Kami 内容 IR，已通过 `--check-content` 校验。
 - `boss-agent-cli-xiaohongshu.html`：Kami 填好的 HTML 源文件，中文使用 TsangerJinKai02。
 - `boss-agent-cli-xiaohongshu.pdf`：8 页 PDF。
-- `boss-agent-cli-xiaohongshu-visual/page-01.png` 至 `page-08.png`：1242×1660 的逐页 PNG，可直接上传。
+- `boss-agent-cli-xiaohongshu-visual/page-01.png` 至 `page-08.png`：1242×1660 的历史逐页 PNG，包含旧版本与旧计数，不可直接上传。
 - `preview.jpg`：8 张卡片的 4×2 总览图，便于快速检查整套节奏。
 - `assets/kaku-schema-cover.png`、`assets/kaku-schema-shot.png`：从本机 `Kaku.app` 捕获的真实终端截图裁切。
 
@@ -20,13 +20,13 @@ python3 ~/.agents/skills/kami/scripts/build.py \
   --deliver boss-agent-cli-xiaohongshu.html content.json
 ```
 
-最终结果：`READY: 0 errors, 0 warnings, 0 data gap(s) to report`。8 张卡与 PDF 的 8 页一一对应，内容覆盖、卡片适配、孤立行和字体检查均通过；8 张页面图已逐页目视检查。
+历史构建结果为 `READY: 0 errors, 0 warnings, 0 data gap(s) to report`。该结果只对应当前已过时的图文产物，不能作为新版发布前验收。
 
-`preview.jpg` 由 `boss-agent-cli-xiaohongshu-visual/page-*.png` 按 4×2 合成；重建页面图后需同步更新总览图。
+`preview.jpg` 由 `boss-agent-cli-xiaohongshu-visual/page-*.png` 按 4×2 合成；重建页面图后需同步更新总览图。全部版本、数量、平台与能力陈述更新后，需重建 HTML、PDF、PNG、预览图并逐页目视检查。
 
 ## 事实口径
 
-- 版本：以 README release badge / GitHub Releases 为准（复核时最新为 `4.2.7`，`4.2.8` 发布中）
+- 版本：文字已按 2026-12-24 的 `4.2.14` 发布状态更新；实际发布时以 README release badge / GitHub Releases 为准
 - 平台：仅注册 `zhipin`（BOSS 直聘）
 - 命令：39 个顶层命令、16 个一级招聘者子命令
 - MCP：92 个工具
