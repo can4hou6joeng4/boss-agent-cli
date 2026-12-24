@@ -22,6 +22,7 @@ from boss_agent_cli.services.json_files import (
 	write_json_atomic,
 )
 from boss_agent_cli.output import Logger
+from boss_agent_cli.services.private_files import ensure_private_directory
 
 _SNAPSHOT_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -118,7 +119,11 @@ def save_snapshot_and_diff(
 	缺少可用身份的条目会使本次观察降级为不完整，写入时与当天已有条目合并
 	（Issue #2179）。
 	"""
-	os.makedirs(snapshot_dir, exist_ok=True)
+	# 快照目录承载沟通列表 PII（姓名 / 公司 / 聊天摘要）：新建时收紧到 0700，
+	# 与 crawl/、automation/ 同口径；裸 os.makedirs 在 umask 022 下会落成 0755，
+	# 让同机其他用户可枚举（Issue #3619）。已存在的目录不被重新收紧——调用方
+	# 可能有意锁定权限，ensure_private_directory 只管本次新建。
+	ensure_private_directory(Path(snapshot_dir))
 	today = datetime.date.today().isoformat()
 	snapshot_path = os.path.join(snapshot_dir, f"{today}.json")
 
