@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'release-receipts/*.toml'
+      - 'release-receipts/*.constraints'
 permissions:
   contents: read
 concurrency:
@@ -23,7 +24,7 @@ jobs:
           version: '0.13.12'
           enable-cache: false
       - name: Derive tag from changed release receipts
-        # 触发条件是 `release-receipts/*.toml` 变更，但重建必须用「被变更的回执」
+        # 触发条件是回执或构建约束变更，但重建必须用「被变更的回执」
         # 的版本，而不是 pyproject 版本——否则新增回执却没 bump 版本时，演练会重建
         # 旧版本、让新回执逃过校验。这里从变更文件名推导 tag，并断言它与 pyproject
         # 版本一致；不一致直接失败并给出清晰修法。
