@@ -90,6 +90,13 @@
 - **workflow-locks/**：wizard workflow 执行锁
 - **权限**：目录 0700；库文件由 `ensure_private_directory` 创建并收紧
 
+### boss_agent.db 表结构快照
+
+- **快照位置**：`docs/maintainer/state-schema.snapshot.json`，记录 `sqlite_master` 全部对象 DDL 与关键 PRAGMA（键排序、无时间戳、不含本机路径）。
+- **守卫**：`tests/test_state_schema_snapshot.py` 在临时目录按当前代码建库导出结构并与快照比对，schema 漂移未同步更新快照时测试失败。
+- **重新生成**：`uv run python scripts/generate_state_schema_snapshot.py`。
+- **破坏性变更动作**：同 PR 重新生成快照，并按 [upgrade-guide.md](upgrade-guide.md) 写升级说明；兼容性判定（是否只增不改、是否需迁移路径或重建指引）见该文件「本地状态的兼容原则」与「表结构快照与漂移守卫」两节。
+
 ### resumes/
 
 - **写入方**：`resume/store.py`（ResumeStore）、`boss resume import` 命令
