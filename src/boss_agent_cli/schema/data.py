@@ -21,6 +21,7 @@ SCHEMA_DATA = {
 		"commands": "docs/commands.md",
 		"troubleshooting": "docs/troubleshooting.md",
 		"llms_txt": "llms.txt",
+		"tool_usage_metadata": "docs/tool-usage-metadata.md",
 	},
 	"commands": {
 		"login": {

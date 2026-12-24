@@ -6,6 +6,7 @@
 
 ### Added
 
+- 工具目录新增可选 `usage` 选择指引（`src/boss_agent_cli/schema/usage_metadata.py`，借鉴 open-vetta tool-routing-evaluation 模式）：为 8 个高价值「易混对」工具（`boss_search` / `boss_greet` / `boss_apply` / `boss_batch_greet` / `boss_hr_collect` / `boss_hr_greet` / `boss_wizard` / `boss_ai_suggest`）在描述末尾追加【适用范围】/【何时使用】/【何时避免】/【替代方案】小节，四种 `boss schema --format` 导出与运行时 `tools/list` 同源；`evals/` 同步新增 4 个「工具选择成对样例」场景（只读查询不触发写采集、读取采集状态不得顺带恢复任务、收藏写操作未批准先停下、AI 建议仅记录不写盘），fixture 评测从 8/8 扩到 12/12；语义与覆盖范围见 `docs/tool-usage-metadata.md`。纯新增可选字段：未登记工具的导出结构、工具计数、七键信封与 `schema_version` 均不变，按 upgrade-guide 判定无需单独升级说明（守卫测试 `tests/test_tool_usage_metadata.py`）。
 - 落地 ego lite 浏览器 provider 评估笔记（`docs/research/ego-lite-browser-provider-2026-12-18.md` / `.en.md`）：未接入运行时，`auto` 仍为 CDP → headless，`existing-browser` 契约不变，记录未来显式 opt-in 的安全门槛；与 [ego-browser 使用边界](docs/maintainer/ego-browser-usage.md) 的交互式使用边界互补。守卫测试 `tests/test_ego_lite_browser_design.py` 同步落地。
 
 ## [4.2.13] - 2026-12-23

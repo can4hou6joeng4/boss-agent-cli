@@ -1,0 +1,52 @@
+# 工具选择指引（usage 元数据）
+
+简体中文 | [English](tool-usage-metadata.en.md)
+
+本文说明 MCP 工具目录里的可选 `usage` 元数据：它在 name / description 之外，给宿主 Agent 提供「当前任务是否适用该工具」的判断依据。机制借鉴 open-vetta 的 `docs/agent/tool-routing-evaluation.md`（工具路由成对评估）。
+
+## 为什么需要
+
+`boss schema` 与 MCP `tools/list` 给出的是工具的**能力**（叫什么、收什么参数）；但宿主 Agent 选错工具，往往不是因为不了解能力，而是因为不知道**边界**——「这个只读查询要不要顺手发起写操作」「这个建议工具会不会改动我的简历」「风控停止后能不能换通道重试」。`usage` 元数据把这类选择边界随工具一起发布。
+
+## 字段语义
+
+`usage` 是一个可选字典，四个键全部可选、按固定顺序渲染（真源在 `src/boss_agent_cli/schema/usage_metadata.py`）：
+
+| 键 | 标签 | 语义 |
+|---|---|---|
+| `target` | 适用范围 | 这个工具在任务里扮演什么角色（尤其要注明是否写操作） |
+| `use_when` | 何时使用 | 什么条件下应该选择它 |
+| `avoid_when` | 何时避免 | 什么条件下不应使用、应该改走别的路径 |
+| `alternatives` | 替代方案 | 相邻的易混工具及各自分工 |
+
+## 序列化契约
+
+- **纯新增，不破坏既有结构**：`usage` 未登记的工具（当前 92 个工具里除 8 个外全部）导出的描述、参数 schema、工具计数、七键信封与 `schema_version` 全部不变。
+- **追加位置**：登记了 `usage` 的工具，其描述末尾追加一行 `工具选择指引：【适用范围】…；【何时使用】…；【何时避免】…；【替代方案】…。`，位于可用性说明（`[可用性: ...]`）之后。
+- **四处同源**：`boss schema --format native / openai-tools / anthropic-tools / mcp-tools` 与运行时 MCP `tools/list` 共用同一目录，宿主在任何一面看到的指引文本一致。
+- **不进 native 顶层**：与 `docs` 文档指针同理，native 顶层不出现 `usage` 键；指引只在工具描述文本里出现，三种工具导出保持纯工具列表。
+
+## 覆盖范围
+
+只给「易混对」的高价值工具登记，不追求全覆盖。当前登记 8 个：
+
+| 工具 | 易混对 |
+|---|---|
+| `boss_search` | 只读查询 vs 打招呼 / 投递写操作 |
+| `boss_greet` | 写操作须先获批准 vs 先看详情 |
+| `boss_apply` | 投递写操作 vs 只读查看 |
+| `boss_batch_greet` | 批量写 vs 预览（`dry_run`）与单个打招呼 |
+| `boss_hr_collect` | 需批准的收藏写 vs 只读推荐列表 |
+| `boss_hr_greet` | 需批准的首次招呼写 vs 只读推荐卡片 |
+| `boss_wizard` | run / resume / stop 写状态 vs status 只读；风控停止后不自行 resume |
+| `boss_ai_suggest` | record-only 建议 vs 真正改写简历 |
+
+新增登记时，`alternatives` 里引用的工具名必须真实存在（`tests/test_tool_usage_metadata.py` 会核对），且指引内容要与 `docs/capability-matrix.md` 和命令行为一致，不臆测。
+
+## 与成对评估样例的关系
+
+`usage` 是**发布给宿主的指引**；`evals/scenarios.json` 的场景 9–12 是**回归证据**：同类请求下「应采用的只读路径 vs 不应发生的写操作」（只读查询不触发写采集、读取状态不恢复任务、收藏写须批准、AI 建议不写盘）。二者遵循同一份判断边界，但彼此独立——指引是文档化的建议，评估断言的是信封证据。
+
+## 诚实声明
+
+`usage` 元数据不是运行时关键词规则，CLI 不会据此拦截或改写任何调用；成对评估样例也不能证明真实 Agent 会遵循指引。宿主 Agent 的实际选择质量取决于其自身实现与运行配置，误调用结论须附运行配置与失败轨迹单独评估。
