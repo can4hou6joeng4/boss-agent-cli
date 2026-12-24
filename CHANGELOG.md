@@ -26,6 +26,10 @@
 
 - 收窄 `llms.txt` 与演示站副本的输出和数据边界表述，区分机器信封、交互式 TTY、平台请求与本地/远端 AI。
 
+### Fixed
+
+- Windows MCP 子进程取消改用独立进程组与 `CTRL_BREAK_EVENT`，让 CLI 有机会保存正常中断 checkpoint；有界强制终止兜底保持不变。
+
 ## [4.2.14] - 2026-12-24
 
 [4.2.14 发行说明 / Release notes](docs/releases/4.2.14.md)
