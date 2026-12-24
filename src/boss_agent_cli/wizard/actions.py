@@ -24,7 +24,13 @@ from boss_agent_cli.automation.storage import AutomationStore
 from boss_agent_cli.auth.identity import account_scope
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.api.endpoints import CITY_CODES
-from boss_agent_cli.ai.config import AIConfigStore, ai_float_setting, ai_int_setting, ai_text_setting
+from boss_agent_cli.ai.config import (
+	AIConfigStore,
+	DEFAULT_AI_TIMEOUT_SECONDS,
+	ai_float_setting,
+	ai_int_setting,
+	ai_text_setting,
+)
 from boss_agent_cli.ai.service import AIService, AIServiceError, recovery_action_for
 from boss_agent_cli.cache.store import (
 	CacheRecordInvalid,
@@ -1948,6 +1954,7 @@ def _ai_assist(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping
 		# 平台错误；本地配置问题给 CONFIG_INVALID 与修复命令（Issue #1209、#1525）。
 		temperature = ai_float_setting(config, "ai_temperature", 0.7)
 		max_tokens = ai_int_setting(config, "ai_max_tokens", 4096)
+		timeout_seconds = ai_int_setting(config, "ai_timeout_seconds", DEFAULT_AI_TIMEOUT_SECONDS)
 	except ValueError as exc:
 		fix = getattr(exc, "recovery_hint", None)
 		raise WorkflowActionError(
@@ -1973,6 +1980,7 @@ def _ai_assist(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping
 		model,
 		temperature=temperature,
 		max_tokens=max_tokens,
+		timeout_seconds=timeout_seconds,
 	)
 	try:
 		result = service.chat(

@@ -10,7 +10,13 @@ from json import JSONDecodeError
 from pathlib import Path
 from typing import Any
 
-from boss_agent_cli.ai.config import AIConfigStore, AIConfigValueError, ai_int_setting, ai_text_setting
+from boss_agent_cli.ai.config import (
+	AIConfigStore,
+	AIConfigValueError,
+	DEFAULT_AI_TIMEOUT_SECONDS,
+	ai_int_setting,
+	ai_text_setting,
+)
 from boss_agent_cli.ai.local_models import RUNTIME_BASE_URLS
 from boss_agent_cli.ai.service import AIService, AIServiceError
 from boss_agent_cli.automation.config import AutomationConfig, ReplyStrategy
@@ -99,6 +105,7 @@ def _draft_with_local_ai(
 	# 上限类型漂移同样走模板降级：一处本地配置写坏不能中止整轮自动化（Issue #1196）。
 	try:
 		max_tokens = ai_int_setting(ai_config, "ai_max_tokens", 512)
+		timeout_seconds = ai_int_setting(ai_config, "ai_timeout_seconds", DEFAULT_AI_TIMEOUT_SECONDS)
 	except ValueError as exc:
 		return replace(
 			decision,
@@ -111,6 +118,9 @@ def _draft_with_local_ai(
 		temperature=0.3,
 		# 上限跟随配置（ai local configure 写入 512）：思考模型写不完时可用 boss ai config --max-tokens 调大
 		max_tokens=max_tokens,
+		# 超时上限同样跟随配置（Issue #3608）：慢本地模型被 60 秒掐断时自动回复
+		# 降级模板，用户可用 boss ai config --timeout-seconds 调大。
+		timeout_seconds=timeout_seconds,
 	)
 	try:
 		raw = service.chat(_reply_messages(decision, conversation))

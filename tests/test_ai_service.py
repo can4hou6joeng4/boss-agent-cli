@@ -398,3 +398,59 @@ def test_chat_reports_missing_choices_without_python_exception_text(mock_post, b
 	with pytest.raises(AIServiceError) as exc_info:
 		service.chat([{"role": "user", "content": "hi"}])
 	assert str(exc_info.value) == "响应格式异常: 响应里没有 choices"
+
+
+# ── timeout classification（Issue #3608）────────────────────
+
+
+@patch("boss_agent_cli.ai.service.httpx.post")
+def test_chat_timeout_uses_timeout_message_not_network_failure(mock_post):
+	"""客户端超时不再落进「网络请求失败」：文案点明本地超时秒数与调优动作。"""
+	mock_post.side_effect = httpx.ReadTimeout("read timed out")
+	service = _make_service(timeout_seconds=90)
+	with pytest.raises(AIServiceError) as exc_info:
+		service.chat([{"role": "user", "content": "Hi"}])
+	message = str(exc_info.value)
+	assert "90 秒" in message
+	assert "网络请求失败" not in message
+
+
+@patch("boss_agent_cli.ai.service.httpx.post")
+def test_chat_timeout_uses_ai_timeout_code_and_recovery_hint(mock_post):
+	"""超时信封按 AI_TIMEOUT 分类，恢复建议指向 --timeout-seconds，不是查网络。"""
+	mock_post.side_effect = httpx.ConnectTimeout("connect timed out")
+	service = _make_service()
+	with pytest.raises(AIServiceError) as exc_info:
+		service.chat([{"role": "user", "content": "Hi"}])
+	assert exc_info.value.code == "AI_TIMEOUT"
+	assert exc_info.value.recoverable is True
+	assert "--timeout-seconds" in (exc_info.value.recovery_hint or "")
+	assert "--max-tokens" in (exc_info.value.recovery_hint or "")
+
+
+@patch("boss_agent_cli.ai.service.httpx.post")
+def test_chat_passes_configured_timeout_to_httpx(mock_post):
+	"""配置值必须真正传给 httpx，而不是继续用硬编码 60。"""
+	mock_post.return_value = _mock_response()
+	service = _make_service(timeout_seconds=300)
+	service.chat([{"role": "user", "content": "Hi"}])
+	assert mock_post.call_args.kwargs["timeout"] == 300
+
+
+@patch("boss_agent_cli.ai.service.httpx.post")
+def test_chat_default_timeout_is_60(mock_post):
+	"""默认超时保持历史值：不抬高默认，慢模型场景交给 ai_timeout_seconds。"""
+	mock_post.return_value = _mock_response()
+	_make_service().chat([{"role": "user", "content": "Hi"}])
+	assert mock_post.call_args.kwargs["timeout"] == 60
+
+
+@patch("boss_agent_cli.ai.service.httpx.post")
+def test_chat_connect_error_stays_network_failure(mock_post):
+	"""非超时的连接错误保持原「网络请求失败」分类，不被超时分支误吞。"""
+	mock_post.side_effect = httpx.ConnectError("Connection refused")
+	service = _make_service()
+	with pytest.raises(AIServiceError) as exc_info:
+		service.chat([{"role": "user", "content": "Hi"}])
+	assert "网络请求失败" in str(exc_info.value)
+	assert exc_info.value.code == "AI_API_ERROR"

@@ -163,6 +163,7 @@ class AIService:
 		model: str,
 		temperature: float = 0.7,
 		max_tokens: int = 4096,
+		timeout_seconds: int = 60,
 	):
 		# Normalize base_url: strip trailing slash
 		self.base_url = base_url.rstrip("/")
@@ -172,6 +173,10 @@ class AIService:
 		self.model = model.strip()
 		self.temperature = temperature
 		self.max_tokens = max_tokens
+		# 单次请求的客户端等待上限（秒）：默认 60，可用 ai_timeout_seconds 配置
+		# （Issue #3608）。慢模型 / 大输出下超时是确定性的，信封按 AI_TIMEOUT
+		# 单独分类，不再提示「检查网络后重试」。
+		self.timeout_seconds = timeout_seconds
 
 	def chat(
 		self,
@@ -206,7 +211,7 @@ class AIService:
 		payload[token_param] = token_limit
 
 		try:
-			response = httpx.post(url, json=payload, headers=headers, timeout=60)
+			response = httpx.post(url, json=payload, headers=headers, timeout=self.timeout_seconds)
 			response.raise_for_status()
 		except httpx.HTTPStatusError as exc:
 			status = exc.response.status_code
@@ -217,6 +222,19 @@ class AIService:
 				# 402 欠费是确定性失败：原样重试不会成功，不能给可重试信号
 				# （Issue #3378）。
 				recoverable=status != 402,
+			) from exc
+		except httpx.TimeoutException as exc:
+			# 客户端等待超时（Issue #3608）：请求可能已被服务端接受并在处理，
+			# 不是「网络不通」，原样重试只会再次等到同一上限。单独分类并给出
+			# 调大上限的浅层动作，不再落进下面的「网络请求失败」分支。
+			raise AIServiceError(
+				f"AI 服务超过 {self.timeout_seconds} 秒未响应（本地超时上限），请求未完成",
+				code="AI_TIMEOUT",
+				recovery_hint=(
+					"用 boss ai config --timeout-seconds <更大的值> 调大超时，"
+					"或调小 --max-tokens、换更快的模型后重试"
+				),
+				recoverable=True,
 			) from exc
 		except httpx.RequestError as exc:
 			# 与状态错误分支同口径脱敏：异常文本里出现密钥时不原样带进信封（Issue #2254）。

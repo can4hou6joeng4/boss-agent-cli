@@ -15,6 +15,7 @@ from boss_agent_cli.ai.config import (
 	AIConfigInvalidError,
 	AIConfigStore,
 	AIConfigValueError,
+	DEFAULT_AI_TIMEOUT_SECONDS,
 	PROVIDER_BASE_URLS,
 	ai_float_setting,
 	ai_int_setting,
@@ -184,12 +185,14 @@ def _create_ai_service(ctx: click.Context) -> AIService | None:
 		return None
 	temperature = ai_float_setting(config, "ai_temperature", 0.7)
 	max_tokens = ai_int_setting(config, "ai_max_tokens", 4096)
+	timeout_seconds = ai_int_setting(config, "ai_timeout_seconds", DEFAULT_AI_TIMEOUT_SECONDS)
 	return AIService(
 		base_url=base_url,
 		api_key=api_key,
 		model=model,
 		temperature=temperature,
 		max_tokens=max_tokens,
+		timeout_seconds=timeout_seconds,
 	)
 
 
@@ -551,8 +554,9 @@ def ai_group() -> None:
 @click.option("--clear-base-url", is_flag=True, default=False, help="清除已保存的自定义基础地址（与 --base-url 互斥），回到 provider 登记表里的默认端点")
 @click.option("--temperature", default=None, type=click.FloatRange(min=0), help="生成温度")
 @click.option("--max-tokens", default=None, type=click.IntRange(min=1), help="最大令牌数")
+@click.option("--timeout-seconds", default=None, type=click.IntRange(min=1), help="单次 AI 请求的等待上限（秒）")
 @click.pass_context
-def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, api_key: str | None, clear_api_key: bool, base_url: str | None, clear_base_url: bool, temperature: float | None, max_tokens: int | None) -> None:
+def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, api_key: str | None, clear_api_key: bool, base_url: str | None, clear_base_url: bool, temperature: float | None, max_tokens: int | None, timeout_seconds: int | None) -> None:
 	"""查看或设置 AI 服务配置"""
 	store = _get_ai_config_store(ctx)
 
@@ -568,6 +572,7 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 		or clear_base_url
 		or temperature is not None
 		or max_tokens is not None
+		or timeout_seconds is not None
 	)
 	if not has_updates:
 		config = store.load_config()
@@ -756,6 +761,8 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 		updates["ai_temperature"] = temperature
 	if max_tokens is not None:
 		updates["ai_max_tokens"] = max_tokens
+	if timeout_seconds is not None:
+		updates["ai_timeout_seconds"] = timeout_seconds
 	# 写后回显 _strict_resolved_base_url 会解析 provider 与 base_url；任一项漂移
 	# 都会在密钥 / 配置已落盘后报失败，调用方可能据此重试写密钥（Issue #3307、
 	# #3376）。按「本次更新后的有效值」在任何写盘前完整预检一次；显式传入的

@@ -30,6 +30,11 @@ from boss_agent_cli.services.private_files import (
 	write_private_bytes,
 )
 
+# AI 单次请求的默认客户端等待上限（秒，Issue #3608）。保持历史值 60：云端快模型
+# 用不到这么久；本地大模型场景由 ai_timeout_seconds 配置项调大，而不是把默认值
+# 抬高让所有请求都多等。
+DEFAULT_AI_TIMEOUT_SECONDS = 60
+
 PROVIDER_BASE_URLS: dict[str, str | None] = {
 	"openai": "https://api.openai.com/v1",
 	"deepseek": "https://api.deepseek.com/v1",
@@ -262,6 +267,12 @@ def validate_ai_settings(config: dict[str, Any]) -> None:
 		ai_int_setting(config, "ai_max_tokens", 4096)
 	except ValueError as exc:
 		raise AIConfigValueError(str(exc), recovery_hint="ai config --max-tokens 4096") from exc
+	try:
+		ai_int_setting(config, "ai_timeout_seconds", DEFAULT_AI_TIMEOUT_SECONDS)
+	except ValueError as exc:
+		raise AIConfigValueError(
+			str(exc), recovery_hint=f"ai config --timeout-seconds {DEFAULT_AI_TIMEOUT_SECONDS}"
+		) from exc
 
 
 _DEFAULT_CONFIG: dict[str, Any] = {
@@ -270,6 +281,7 @@ _DEFAULT_CONFIG: dict[str, Any] = {
 	"ai_base_url": None,
 	"ai_temperature": 0.7,
 	"ai_max_tokens": 4096,
+	"ai_timeout_seconds": DEFAULT_AI_TIMEOUT_SECONDS,
 }
 
 

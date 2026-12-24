@@ -14,6 +14,7 @@ from boss_agent_cli.ai.config import (
 	AIConfigInvalidError,
 	AIConfigValueError,
 	AIConfigStore,
+	DEFAULT_AI_TIMEOUT_SECONDS,
 	ai_int_setting,
 	ai_text_setting,
 	normalize_base_url,
@@ -398,6 +399,7 @@ def local_smoke_cmd(ctx: click.Context) -> None:
 	# 加「不要重试」（Issue #1196、#1525）。
 	try:
 		max_tokens = ai_int_setting(config, "ai_max_tokens", 512)
+		timeout_seconds = ai_int_setting(config, "ai_timeout_seconds", DEFAULT_AI_TIMEOUT_SECONDS)
 		model_value = ai_text_setting(config, "ai_model")
 		if not model_value or not model_value.strip():
 			# 空 / 纯空白模型名是确定性的本地配置错误（Issue #2862）：status 已按
@@ -433,6 +435,7 @@ def local_smoke_cmd(ctx: click.Context) -> None:
 		model=model,
 		temperature=0.1,
 		max_tokens=max_tokens,
+		timeout_seconds=timeout_seconds,
 	)
 	try:
 		reply = service.chat([

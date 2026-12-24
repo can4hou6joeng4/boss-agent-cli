@@ -397,6 +397,11 @@ ERROR_CODES: dict[str, dict[str, Any]] = {
 		"recoverable": True,
 		"recovery_action": "检查网络连接和密钥配置，重试",
 	},
+	"AI_TIMEOUT": {
+		"message": "AI 服务超过本地超时上限未响应，请求未完成",
+		"recoverable": True,
+		"recovery_action": "用 boss ai config --timeout-seconds 调大超时，或调小 --max-tokens、换更快的模型后重试",
+	},
 	"AI_PARSE_ERROR": {
 		"message": "AI 返回结果解析失败",
 		"recoverable": True,
