@@ -50,6 +50,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 - [信封 command 迁移设计](maintainer/envelope-command-migration.md)
 - [破坏性变更与升级指南约定](maintainer/upgrade-guide.md)
 - [ego-browser 使用边界](maintainer/ego-browser-usage.md) — 何时用 ego lite、怎么调用、不绕过风控
+- [本地状态目录布局](maintainer/state-layout.md) — 数据目录下各文件的位置与写入方
 
 ## 研究记录
 

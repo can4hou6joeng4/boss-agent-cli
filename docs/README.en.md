@@ -49,6 +49,8 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 - [Smoke testing](maintainer/smoke-testing.md)
 - [Envelope command migration design](maintainer/envelope-command-migration.en.md)
 - [Breaking changes and upgrade guide contract](maintainer/upgrade-guide.en.md)
+- [ego-browser usage boundary](maintainer/ego-browser-usage.md) — when to use ego lite, how to call it, and not bypassing risk controls
+- [Local state directory layout](maintainer/state-layout.md) — where each file under the data dir lives and who writes it
 
 ## Research notes
 
