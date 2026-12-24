@@ -1,6 +1,6 @@
 """`rehearse-receipt` 门禁不得空转（P1-1）。
 
-触发条件看 `release-receipts/*.toml`，重建却用 pyproject 版本推导的 tag。二者
+触发条件看回执 TOML/constraints，重建却用 pyproject 版本推导的 tag。二者
 不一致时演练会重建旧版本、对新增回执视而不见，却给出绿灯。这里离线覆盖 tag 推导、
 变更回执集合提取，以及 workflow 的接线方式。
 """
@@ -40,7 +40,7 @@ def test_tag_from_version_only_accepts_release_versions():
 			checker.tag_from_version(bad)
 
 
-def test_changed_receipt_tags_ignores_constraints_and_nested_paths():
+def test_changed_receipt_tags_includes_constraints_and_deduplicates_same_tag():
 	checker = _load_checker()
 	tags = checker.changed_receipt_tags(
 		[
@@ -52,6 +52,7 @@ def test_changed_receipt_tags_ignores_constraints_and_nested_paths():
 		]
 	)
 	assert tags == ["v4.3.0"]
+	assert checker.changed_receipt_tags(["release-receipts/v4.3.0.constraints"]) == ["v4.3.0"]
 
 
 def _write_pyproject(tmp_path: Path, version: str) -> Path:
@@ -65,6 +66,7 @@ def test_consistent_receipt_and_version_passes(tmp_path):
 	expected = checker.expected_tag_from_pyproject(_write_pyproject(tmp_path, "4.3.0"))
 	# 场景 A：新增回执 v4.3.0 且 pyproject 已 bump 到 4.3.0 —— 通过。
 	assert checker.assert_tag_matches_receipts(["release-receipts/v4.3.0.toml"], expected) == "v4.3.0"
+	assert checker.assert_tag_matches_receipts(["release-receipts/v4.3.0.constraints"], expected) == "v4.3.0"
 
 
 def test_receipt_without_version_bump_fails(tmp_path):
@@ -83,7 +85,7 @@ def test_multiple_receipts_in_one_changeset_fail(tmp_path):
 	expected = checker.expected_tag_from_pyproject(_write_pyproject(tmp_path, "4.3.0"))
 	with pytest.raises(SystemExit):
 		checker.assert_tag_matches_receipts(
-			["release-receipts/v4.3.0.toml", "release-receipts/v4.2.7.toml"], expected
+			["release-receipts/v4.3.0.constraints", "release-receipts/v4.2.7.toml"], expected
 		)
 
 
@@ -98,6 +100,11 @@ def test_workflow_derives_tag_from_changed_receipts_not_pyproject_version():
 	"""workflow 必须从变更回执推导 tag，并断言与 pyproject 版本一致。"""
 	workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 	assert workflow.get("permissions") == {"contents": "read"}
+	trigger = workflow.get("on", workflow.get(True))
+	assert trigger["pull_request"]["paths"] == [
+		"release-receipts/*.toml",
+		"release-receipts/*.constraints",
+	]
 
 	steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
 	# 守卫脚本负责提取回执 tag 并比对 pyproject，输出到步骤 output。
