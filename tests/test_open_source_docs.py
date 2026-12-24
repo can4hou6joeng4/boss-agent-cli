@@ -552,6 +552,7 @@ def test_update_contributors_pr_runs_required_checks():
 	create_pr = workflow["jobs"]["update-contributors"]["steps"][2]["with"]
 
 	assert create_pr["commit-message"] == "chore: 更新贡献者名单"
+	assert create_pr["title"] == "chore: 更新贡献者名单"
 	assert "skip ci" not in create_pr["commit-message"].lower()
 
 
