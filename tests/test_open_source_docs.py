@@ -148,6 +148,22 @@ def test_security_and_readme_link_platform_risk_docs():
 	assert "docs/platform-risk.md" in read("SECURITY.md")
 
 
+def test_keynote_animation_marks_historical_render_source():
+	"""旧成片源的画面计数必须明确不代表当前能力口径。"""
+	zh = read("demo/keynote-animation/README.md")
+	en = read("demo/keynote-animation/README.en.md")
+	storyboard = json.loads(read("demo/keynote-animation/storyboard.json"))
+	scenes = read("demo/keynote-animation/scenes.js")
+
+	assert "历史渲染源" in zh
+	assert "不代表当前能力口径" in zh
+	assert "historical render source" in en.lower()
+	assert "not the current capability source" in en.lower()
+	assert storyboard["metrics"] == {"commands": 39, "recruiter_subcommands": 13, "mcp_tools": 77}
+	assert "Historical render source" in storyboard["render_status"]
+	assert "Historical render source" in scenes
+
+
 def test_scripts_readme_indexes_every_script():
 	"""scripts/README.md 必须索引每个可执行脚本。
 

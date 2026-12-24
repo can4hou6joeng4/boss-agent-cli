@@ -2,7 +2,7 @@
 
 **一句命令，连接机会。** 48 秒、1920 × 1080、30 fps，采用选定的 A「极光发布会」方向，沿用项目原有 PNG 标志，搭配原创 120 BPM 电子配乐。
 
-内容依据本地代码与 schema：当前唯一注册平台为 BOSS 直聘；39 个顶层命令、16 个招聘者子命令、92 个 MCP 工具。成片画面仍按更早的计数渲染。职位、薪资与流程画面均为明确标注的示意，不调用真实平台或登录态。
+内容依据本地代码与 schema：当前唯一注册平台为 BOSS 直聘；39 个顶层命令、16 个招聘者子命令、92 个 MCP 工具。成片画面仍按更早的计数渲染；本目录是这些成片的历史渲染源，旧画面中的计数不代表当前能力口径。职位、薪资与流程画面均为明确标注的示意，不调用真实平台或登录态。
 
 [English](README.en.md)
 
@@ -60,4 +60,4 @@ uv run --no-project --with playwright --with pillow --with numpy python demo/key
 
 `verify.py` 在本地 `qa/` 保存完整解码、原尺寸确定性、慢动作帧差和播放器检查结果；渲染与审片的本地报告不提交。首版独立审片检查了 96 个半秒采样和五组转场；排除理由的可读性建议修订后复查通过。字体许可见 [assets/LICENSES.md](assets/LICENSES.md) 和 [assets/OFL.txt](assets/OFL.txt)。原始标志复制自 `docs/assets/logo.png`，配乐由 `score.py` 合成，无外部音频采样。
 
-`demo/showcase/` 的 MP4、GIF 和封面是对外展示资产。本工程是它们的当前源；`demo/promo-showcase/` 保留为历史工程。QA、方向对比导出、WAV 和重复 MP4 已在本目录 `.gitignore` 排除，避免把本地报告与重复产物发布到站点。
+`demo/showcase/` 的 MP4、GIF 和封面是对外展示资产。本目录是这些已渲染资产的历史渲染源，其中 `storyboard.json` 与 `scenes.js` 保留旧画面计数，不代表当前能力口径；当前能力以本地代码与 schema 为准。`demo/promo-showcase/` 保留为历史工程。QA、方向对比导出、WAV 和重复 MP4 已在本目录 `.gitignore` 排除，避免把本地报告与重复产物发布到站点。
