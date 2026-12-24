@@ -15,29 +15,37 @@ import pytest
 from click.testing import CliRunner
 
 
-# mcp 包可能未安装，用 mock 模块替代以允许导入 server.py
-_mcp_mock = types.ModuleType("mcp")
-_mcp_server = types.ModuleType("mcp.server")
-_mcp_stdio = types.ModuleType("mcp.server.stdio")
-_mcp_types = types.ModuleType("mcp.types")
-_mcp_server.Server = MagicMock()
-_mcp_stdio.stdio_server = MagicMock()
-_mcp_types.TextContent = MagicMock()
-_mcp_types.Tool = type("Tool", (), {"__init__": lambda self, **kw: self.__dict__.update(kw)})
-_mcp_types.ToolAnnotations = type(
-	"ToolAnnotations", (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}
-)
-# mcp 2.x 的 handler 收 (ctx, params) 并返回 Result 对象，故 mcp_server 还需要这四个类型。
-# 用能接受任意关键字的轻量替身即可——本文件不断言它们的行为，只需让 import 成立。
-for _name in ("CallToolRequestParams", "CallToolResult", "ListToolsResult", "PaginatedRequestParams"):
-	setattr(_mcp_types, _name, type(_name, (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}))
-_mcp_mock.server = _mcp_server
-_mcp_mock.types = _mcp_types
+# 只有在未安装 mcp extra 时（未 `pip install .[mcp]`）才用轻量替身，让 server.py 可导入。
+# 装了真 SDK 就直接用真的，绝不注入替身：无条件 sys.modules.setdefault 会在全局抢占
+# mcp.*，让同批次里 `from mcp.types import CallToolRequestParams` 的测试拿到没有 .arguments
+# 的假类型，制造与产品无关的假红灯（Issue #3625）。此惯例与 tests/test_agent_docs.py
+# 的 _load_mcp_tools 一致——真 SDK 优先，替身仅在 ImportError 时兜底，不产生全局污染。
+try:
+	import mcp.server.stdio  # noqa: F401
+	import mcp.types  # noqa: F401
+except ImportError:
+	_mcp_mock = types.ModuleType("mcp")
+	_mcp_server = types.ModuleType("mcp.server")
+	_mcp_stdio = types.ModuleType("mcp.server.stdio")
+	_mcp_types = types.ModuleType("mcp.types")
+	_mcp_server.Server = MagicMock()
+	_mcp_stdio.stdio_server = MagicMock()
+	_mcp_types.TextContent = MagicMock()
+	_mcp_types.Tool = type("Tool", (), {"__init__": lambda self, **kw: self.__dict__.update(kw)})
+	_mcp_types.ToolAnnotations = type(
+		"ToolAnnotations", (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}
+	)
+	# mcp 2.x 的 handler 收 (ctx, params) 并返回 Result 对象，故 mcp_server 还需要这四个类型。
+	# 用能接受任意关键字的轻量替身即可——本文件不断言它们的行为，只需让 import 成立。
+	for _name in ("CallToolRequestParams", "CallToolResult", "ListToolsResult", "PaginatedRequestParams"):
+		setattr(_mcp_types, _name, type(_name, (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}))
+	_mcp_mock.server = _mcp_server
+	_mcp_mock.types = _mcp_types
 
-sys.modules.setdefault("mcp", _mcp_mock)
-sys.modules.setdefault("mcp.server", _mcp_server)
-sys.modules.setdefault("mcp.server.stdio", _mcp_stdio)
-sys.modules.setdefault("mcp.types", _mcp_types)
+	sys.modules.setdefault("mcp", _mcp_mock)
+	sys.modules.setdefault("mcp.server", _mcp_server)
+	sys.modules.setdefault("mcp.server.stdio", _mcp_stdio)
+	sys.modules.setdefault("mcp.types", _mcp_types)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp-server"))
 import server  # noqa: E402
