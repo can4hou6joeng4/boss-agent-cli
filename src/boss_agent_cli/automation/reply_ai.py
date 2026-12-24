@@ -249,8 +249,6 @@ def _reply_messages(decision: Decision, conversation: Conversation) -> list[dict
 	payload = {
 		"chosen_action": decision.action.value,
 		"template_reply": decision.message,
-		"conversation_title": conversation.title,
-		"item_title": conversation.item_title,
 		"transcript": transcript[-3000:],
 		"output_schema": {
 			"action": decision.action.value,
