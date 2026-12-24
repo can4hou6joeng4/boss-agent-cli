@@ -130,6 +130,17 @@ RULES: tuple[Rule, ...] = (
 			"tests/test_release_workflow_invariants.py",
 			"tests/test_release_receipt.py",
 		),
+	),
+	Rule(
+		name="receipt",
+		matched="release-receipts/*.toml, release-receipts/*.constraints",
+		facets=("发布回执",),
+		tests=(
+			"tests/test_workflow_receipt_gate.py",
+			"tests/test_release_verification.py",
+			"tests/test_release_workflow_invariants.py",
+			"tests/test_release_receipt.py",
+		),
 		receipt_tags=True,
 	),
 	Rule(
@@ -378,7 +389,11 @@ def run_check(check: Check, repo: Path, base: str | None) -> tuple[bool, str, st
 		# 回执 tag 校验：check_receipt_tags.py 的 --changed-files 契约是「一个文件、每行一个路径」，
 		# 因此把过滤出的回执路径写进临时文件再传路径，而非把路径列表当值传入（Issue #3590）。
 		changed = changed_files(repo, base, include_untracked=True)
-		filtered = [p for p in changed if re.match(r"release-receipts/[^/]+\.toml$", p)]
+		filtered = [
+			p
+			for p in changed
+			if re.match(r"release-receipts/[^/]+\.(?:toml|constraints)$", p)
+		]
 		with tempfile.NamedTemporaryFile(
 			"w", suffix=".txt", delete=False, encoding="utf-8"
 		) as listing:
