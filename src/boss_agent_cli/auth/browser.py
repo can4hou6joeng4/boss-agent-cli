@@ -21,6 +21,7 @@ from boss_agent_cli.api.browser_urls import (
 	DEFAULT_CDP_URL,
 	is_valid_cdp_http_url,
 	is_valid_cdp_ws_url,
+	is_secure_zhipin_url,
 	is_zhipin_url,
 )
 from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, resolve_proxy
@@ -69,7 +70,7 @@ def _get_platform_config(platform: str) -> dict[str, str]:
 
 def _find_zhipin_page(pages: list[Any]) -> Any | None:
 	for page in pages:
-		if is_zhipin_url(getattr(page, "url", "")):
+		if is_secure_zhipin_url(getattr(page, "url", "")):
 			return page
 	return None
 

@@ -57,7 +57,7 @@ HOME_URL = "https://www.zhipin.com/"
 def _find_reusable_zhipin_page(context: Any) -> Any | None:
 	"""在用户 context 已打开的页面里找第一个 zhipin 页复用，找不到返回 None。"""
 	for page in getattr(context, "pages", None) or []:
-		if is_zhipin_url(getattr(page, "url", "")):
+		if is_secure_zhipin_url(getattr(page, "url", "")):
 			return page
 	return None
 
