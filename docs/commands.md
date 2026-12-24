@@ -396,6 +396,8 @@ AI 命令同样读取 `--data-dir` 中的 AI 配置、`resumes/`、候选池与�
 
 `config list` / `get` / `set` / `reset` 的后继命令与 `INVALID_PARAM` 恢复提示保留本次 `--data-dir` 与平台：未知配置项、非法取值与写入成功后的 `config get` / `config list` / `config set` 示例都携带经过 shell 参数转义的绝对目录，照抄即读写同一份 `config.json`，不会在默认目录另建配置。TTY 的「下一步」列表按字面渲染命令文本，目录含 `[bold]` 等 Rich 标签时不会被改写或中断输出。
 
+`config get` / `config list` 的 `value` 对结构化键（`automation` / `crawl`）同样返回运行时生效值：与标量键同口径，展示「默认 + 覆盖」合并后的完整字典（如只配 `mode` 时也能看到正在生效的 `human_review_threshold` / `auto_execute_threshold`），`automation` 走 `agent run` / `train` 的同一解析器、`crawl` 与采集命令共用同一合并。config.json 里确有该键的覆盖时，原始覆盖片段另在 `override` 字段给出；无覆盖的键不带该字段，标量键输出结构不变。手工改坏的 `automation` 段无法合并出可信生效值时，`value` 退回原始覆盖并带 `override`，`config reset` 仍是修复入口。
+
 `stats` / `interviews` / `cities` / `platforms` 的后继提示同样保留本次 `--data-dir`：漏斗统计的 `search` / `apply` / `pipeline` / `follow-up` 与 HTML 报表内的建议、面试列表后的 `search`、城市列表后的 `search --city`、平台清单逐个生成的 `--platform <名称> status`（以及兜底 `status` / `schema`）都携带经过 shell 参数转义的绝对目录，照提示执行时读写同一份缓存、登录态与索引。
 
 `platforms` 提供的 `schema` 提示还会携带本次解析出的 `--role`，以免跟随提示时回到配置里的默认角色。

@@ -10,7 +10,14 @@ import click
 
 from boss_agent_cli.api.browser_source import POLICIES as BROWSER_SOURCES
 from boss_agent_cli.automation.config import automation_config_from_dict
-from boss_agent_cli.config import CDP_URL_REQUIREMENT, DEFAULTS, ROLES, is_valid_cdp_url, validate_request_config
+from boss_agent_cli.config import (
+	CDP_URL_REQUIREMENT,
+	DEFAULTS,
+	ROLES,
+	is_valid_cdp_url,
+	merge_crawl_defaults,
+	validate_request_config,
+)
 from boss_agent_cli.crawler.service import crawl_cdp_port, crawl_chrome_path, crawl_int_setting
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
@@ -34,6 +41,62 @@ _CONFIG_CHOICES = {
 _PUBLIC_CONFIG_KEYS = tuple(key for key in DEFAULTS if key != "low_risk_mode")
 _AVAILABLE_CONFIG_MESSAGE = f"可用项: {', '.join(sorted(_PUBLIC_CONFIG_KEYS))}"
 _STRUCTURED_PLACEHOLDER = "（JSON，见下方）"
+
+
+def _structured_effective_value(key: str, raw: Any) -> dict[str, Any] | None:
+	"""结构化键的运行时生效值：与真正读取该段的运行时路径同一构造器。
+
+	- ``automation``：与 ``agent run`` / ``train`` 一样走
+	  ``automation_config_from_dict``（Issue #3606），返回 dataclass 字段形态，
+	  枚举取 value、元组转列表；解析失败返回 ``None``，由调用方退回原始覆盖。
+	- ``crawl``：与 ``crawl`` 命令的 ``_crawl_config`` 共用
+	  ``merge_crawl_defaults``。
+	"""
+	if key == "automation":
+		try:
+			config = automation_config_from_dict(raw if isinstance(raw, dict) else {})
+		except (TypeError, ValueError):
+			return None
+		effective = {
+			"mode": config.mode.value,
+			"allowed_actions": [action.value for action in config.allowed_actions],
+			"human_review_threshold": config.human_review_threshold,
+			"auto_execute_threshold": config.auto_execute_threshold,
+			"max_actions_per_run": config.max_actions_per_run,
+			"max_consecutive_errors": config.max_consecutive_errors,
+			"tabs": list(config.tabs),
+			"max_per_tab": config.max_per_tab,
+			"questionnaire_message": config.questionnaire_message,
+			"follow_up_message": config.follow_up_message,
+			"reply_strategy": config.reply_strategy.value,
+		}
+		return effective
+	if key == "crawl":
+		return merge_crawl_defaults(raw)
+	return None
+
+
+def _effective_config_value(
+	key: str, cfg: dict[str, Any], overrides: dict[str, Any]
+) -> tuple[Any, dict[str, Any] | None]:
+	"""``config get`` / ``config list`` 的 value 口径：结构化键给运行时生效值。
+
+	标量键维持既有语义（生效值即合并后的配置值）。结构化键（``automation`` /
+	``crawl``）返回「默认 + 覆盖」合并后的完整字典（Issue #3606），与运行时
+	真正读取到的值一致；config.json 里确有该键的原始覆盖时，原始覆盖片段
+	另放返回值，供调用方以 ``override`` 字段导出。覆盖存在但无法合并出
+	可信生效值时（如手改坏的 automation 段），value 退回原始覆盖并同样标注
+	``override``——展示口径不变形，也不假装给出不存在的生效值。
+	"""
+	current = cfg.get(key, DEFAULTS[key])
+	has_override = key in overrides
+	if not isinstance(current, dict):
+		# 标量键保持既有输出结构：value 即生效值，不附加 override 字段。
+		return current, None
+	effective = _structured_effective_value(key, current)
+	if effective is None:
+		return current, current if has_override else None
+	return effective, current if has_override else None
 
 
 def _config_value_text(value: Any) -> Any:
@@ -155,8 +218,8 @@ def config_list_cmd(ctx: click.Context) -> None:
 	items = []
 	for key in sorted(_PUBLIC_CONFIG_KEYS):
 		default_val = DEFAULTS[key]
-		current_val = cfg.get(key, default_val)
 		overrides = _load_user_overrides(config_path)
+		current_val, override_val = _effective_config_value(key, cfg, overrides)
 		# 旧版的 low_risk_mode 会派生 operating_mode，只看新键会把非默认值
 		# 标成「默认值」（Issue #1823）。
 		is_custom = key in overrides or (key == "operating_mode" and "low_risk_mode" in overrides)
@@ -168,6 +231,8 @@ def config_list_cmd(ctx: click.Context) -> None:
 				"source": "用户配置" if is_custom else "默认值",
 			}
 		)
+		if override_val is not None:
+			items[-1]["override"] = override_val
 
 	data = {"config_path": str(config_path), "items": items}
 	hints = {
@@ -198,16 +263,34 @@ def _render_config_result(data: dict[str, Any], *, title: str, next_actions: lis
 	if not structured:
 		return
 	payload: dict[str, Any] = {}
-	for key in ("value", "default", "previous"):
+	for key in ("value", "override", "default", "previous"):
 		if key not in structured:
 			continue
-		# 与当前值相同的字段只展开一次：默认值场景下重复打印两份相同 JSON 没有信息量。
-		if key == "value" or structured[key] != structured.get("value"):
+		# `value` 永远展开；与当前值相同的其他字段只展开一次：默认值场景下
+		# 重复打印两份相同 JSON 没有信息量。
+		if key == "value":
 			payload[key] = structured[key]
+			continue
+		if structured[key] == structured.get("value"):
+			continue
+		# `override` 是 value 的子集且逐项被 value 原样覆盖时不再重复展开
+		# （Issue #3606）。
+		if (
+			key == "override"
+			and isinstance(structured[key], dict)
+			and _is_sub_mapping(structured[key], structured["value"])
+		):
+			continue
+		payload[key] = structured[key]
 	from boss_agent_cli import display
 
 	display.console.print()
 	display.console.print_json(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+
+
+def _is_sub_mapping(override: dict[str, Any], value: dict[str, Any]) -> bool:
+	"""``override`` 的每个键值对都能在当前值里原样找到。"""
+	return all(key in value and value[key] == item for key, item in override.items())
 
 
 @config_group.command("get")
@@ -221,11 +304,17 @@ def config_get_cmd(ctx: click.Context, key: str) -> None:
 		ctx.exit(1)
 		return
 
+	# 结构化键的 value 是运行时生效值（Issue #3606）：与标量键同口径。
+	current_val, override_val = _effective_config_value(
+		key, cfg, _load_user_overrides(ctx.obj["data_dir"] / "config.json")
+	)
 	data = {
 		"key": key,
-		"value": cfg.get(key, DEFAULTS[key]),
+		"value": current_val,
 		"default": DEFAULTS[key],
 	}
+	if override_val is not None:
+		data["override"] = override_val
 	# `render=lambda d: None` 让 TTY 下的 get / set / reset 什么都不打印：真人在终端
 	# 改完配置看不到任何确认，只能再跑一次 config list 才能确认是否生效。
 	next_actions = [

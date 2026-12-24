@@ -698,6 +698,106 @@ def test_agent_rejects_invalid_automation_value(tmp_path, args, command):
 	assert "config reset automation" in (parsed["error"]["recovery_action"] or "")
 
 
+# ── 结构化键的生效值口径（Issue #3606）─────────────────────────────
+
+
+def test_config_get_structured_key_shows_runtime_effective_value(tmp_path):
+	"""部分覆盖的 automation 在 config get 里展示合并默认后的生效值。
+
+	只配 mode / max_actions_per_run 时，value 必须能看到直接决定「自动写操作
+	vs 转人工复核」的阈值等全部 11 个运行时字段；原始覆盖片段放 override。
+	"""
+	(tmp_path / "config.json").write_text(
+		'{"automation": {"mode": "training", "max_actions_per_run": 10}}', encoding="utf-8"
+	)
+	code, parsed = _invoke("config", "get", "automation", tmp_path=tmp_path)
+	assert code == 0
+	data = parsed["data"]
+	assert len(data["value"]) == len(AutomationConfig.__dataclass_fields__)
+	assert data["value"]["mode"] == "training"
+	assert data["value"]["max_actions_per_run"] == 10
+	assert data["value"]["human_review_threshold"] == 0.65
+	assert data["value"]["auto_execute_threshold"] == 0.82
+	assert data["value"]["tabs"] == ["新招呼", "未读"]
+	assert data["override"] == {"mode": "training", "max_actions_per_run": 10}
+
+
+def test_config_get_crawl_shows_runtime_effective_value(tmp_path):
+	"""crawl 与 automation 同口径：value 是默认合并后的完整预算字典。"""
+	(tmp_path / "config.json").write_text('{"crawl": {"max_requests": 5}}', encoding="utf-8")
+	code, parsed = _invoke("config", "get", "crawl", tmp_path=tmp_path)
+	assert code == 0
+	data = parsed["data"]
+	assert set(data["value"]) == set(DEFAULTS["crawl"])
+	assert data["value"]["max_requests"] == 5
+	assert data["value"]["max_details"] == 50
+	assert data["value"]["max_seconds"] == 600
+	assert data["override"] == {"max_requests": 5}
+
+
+def test_config_list_and_get_agree_on_structured_effective_value(tmp_path):
+	"""config list 与 config get 对同一结构化键给出同一 value / override。"""
+	(tmp_path / "config.json").write_text(
+		'{"automation": {"mode": "training"}, "crawl": {"max_retries": 0}}', encoding="utf-8"
+	)
+	_, listed = _invoke("config", "list", tmp_path=tmp_path)
+	items = {item["key"]: item for item in listed["data"]["items"]}
+	for key in ("automation", "crawl"):
+		_, got = _invoke("config", "get", key, tmp_path=tmp_path)
+		assert items[key]["value"] == got["data"]["value"], key
+		assert items[key]["override"] == got["data"]["override"], key
+		assert items[key]["source"] == "用户配置", key
+
+
+def test_config_structured_keys_without_override_have_no_override_field(tmp_path):
+	"""没有用户覆盖时不附加 override 字段：输出结构与旧版一致。"""
+	code, parsed = _invoke("config", "get", "automation", tmp_path=tmp_path)
+	assert code == 0
+	assert "override" not in parsed["data"]
+	assert parsed["data"]["value"] == DEFAULTS["automation"]
+	code, parsed = _invoke("config", "get", "crawl", tmp_path=tmp_path)
+	assert code == 0
+	assert "override" not in parsed["data"]
+	_, listed = _invoke("config", "list", tmp_path=tmp_path)
+	items = {item["key"]: item for item in listed["data"]["items"]}
+	assert "override" not in items["automation"]
+	assert "override" not in items["crawl"]
+
+
+def test_config_scalar_keys_keep_existing_shape(tmp_path):
+	"""标量键（含用户覆盖）不附加 override：value 语义本就是生效值。"""
+	(tmp_path / "config.json").write_text('{"log_level": "debug"}', encoding="utf-8")
+	code, parsed = _invoke("config", "get", "log_level", tmp_path=tmp_path)
+	assert code == 0
+	assert parsed["data"] == {"key": "log_level", "value": "debug", "default": "error"}
+	_, listed = _invoke("config", "list", tmp_path=tmp_path)
+	items = {item["key"]: item for item in listed["data"]["items"]}
+	assert "override" not in items["log_level"]
+
+
+def test_config_get_broken_automation_override_falls_back_to_raw(tmp_path):
+	"""手改坏的 automation 段：value 退回原始覆盖，config 子命令仍是修复入口。"""
+	(tmp_path / "config.json").write_text('{"automation": {"mode": "nonsense"}}', encoding="utf-8")
+	code, parsed = _invoke("config", "get", "automation", tmp_path=tmp_path)
+	assert code == 0
+	assert parsed["data"]["value"] == {"mode": "nonsense"}
+	assert parsed["data"]["override"] == {"mode": "nonsense"}
+	code, listed = _invoke("config", "list", tmp_path=tmp_path)
+	assert code == 0
+	items = {item["key"]: item for item in listed["data"]["items"]}
+	assert items["automation"]["value"] == {"mode": "nonsense"}
+	assert items["automation"]["override"] == {"mode": "nonsense"}
+
+
+def test_crawl_config_matches_config_list_effective_value(tmp_path):
+	"""crawl 命令的运行时合并与 config list 展示同一字典（防双实现漂移）。"""
+	from boss_agent_cli.config import merge_crawl_defaults
+
+	(tmp_path / "config.json").write_text('{"crawl": {"max_requests": 5}}', encoding="utf-8")
+	_, got = _invoke("config", "get", "crawl", tmp_path=tmp_path)
+	assert got["data"]["value"] == merge_crawl_defaults({"max_requests": 5})
+
+
 def test_config_set_unknown_key(tmp_path):
 	"""设置未知配置项应返回 Agent 可消费的 stdout JSON 错误包络。"""
 	runner = separated_cli_runner()
