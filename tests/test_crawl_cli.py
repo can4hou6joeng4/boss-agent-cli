@@ -2305,6 +2305,7 @@ def test_export_directory_blocked_by_a_file_returns_local_io_error(tmp_path, mon
 	error = _envelope(result)["error"]
 	assert error["code"] == "LOCAL_IO_ERROR"
 	assert error["recoverable"] is False
-	assert str(output_dir) in error["message"]
+	assert str(output_dir.parent) in error["message"]
+	assert "FileExistsError" in error["message"]
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
 		assert cache.get_crawl_run(run_id)["status"] == "stopped"

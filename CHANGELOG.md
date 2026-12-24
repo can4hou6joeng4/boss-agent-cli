@@ -12,6 +12,10 @@
 
 - 工具目录新增可选 `usage` 选择指引：为 8 个高价值「易混对」工具在三种工具格式导出与运行时 `tools/list` 的描述末尾追加选择边界；新增 4 个成对 fixture eval 场景，覆盖只读与写操作分离、状态查询不恢复任务、未批准写操作停下、AI 建议不写盘。fixture 从 8/8 扩至 12/12。native schema 不承载本批 usage 提示；未登记工具、工具计数、参数 schema、七键信封与 `schema_version` 不变（见 `docs/tool-usage-metadata.md`）。
 
+### Fixed
+
+- 修正采集本地写出错误测试对随机 run ID 的原样断言；手机号脱敏可能遮盖恰好匹配手机号格式的 ID，测试现改为核对稳定目录与错误类型。
+
 ## [4.2.14] - 2026-12-24
 
 [4.2.14 发行说明 / Release notes](docs/releases/4.2.14.md)
