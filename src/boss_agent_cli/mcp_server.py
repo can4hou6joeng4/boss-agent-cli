@@ -1038,10 +1038,10 @@ async def _stop_cli_process(
 	output: "asyncio.Task[tuple[bytes, bytes]]",
 ) -> tuple[bytes, bytes]:
 	if process.returncode is None:
-		# SIGINT gives wizard/automation their normal interruption checkpoint
-		# path. Never signal the user's attached browser process.
+		# The platform-specific console interrupt gives wizard/automation their
+		# normal interruption checkpoint path. Never signal the attached browser.
 		try:
-			process.send_signal(signal.SIGINT)
+			process.send_signal(_cli_interrupt_signal())
 		except ProcessLookupError:
 			pass
 		except ValueError:
@@ -1073,6 +1073,18 @@ async def _stop_cli_process(
 			output.cancel()
 			await asyncio.gather(output, return_exceptions=True)
 			return b"", b""
+
+
+def _cli_interrupt_signal() -> int:
+	if sys.platform == "win32":
+		return signal.CTRL_BREAK_EVENT
+	return signal.SIGINT
+
+
+def _cli_process_creation_flags() -> int | None:
+	if sys.platform == "win32":
+		return subprocess.CREATE_NEW_PROCESS_GROUP
+	return None
 
 
 def _interrupted_failure(
@@ -1132,15 +1144,25 @@ async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
 	# handler 校验工具参数；实际启动前还要覆盖宿主注入的全局选项和可执行文件名。
 	if unsafe_reason := _unsafe_argv_reason(cmd):
 		return _invalid_launch_args(args, unsafe_reason)
-	spawn = asyncio.create_task(
-		asyncio.create_subprocess_exec(
+	creation_flags = _cli_process_creation_flags()
+	if creation_flags is None:
+		spawn_coroutine = asyncio.create_subprocess_exec(
 			*cmd,
 			stdout=asyncio.subprocess.PIPE,
 			stderr=asyncio.subprocess.PIPE,
 			stdin=asyncio.subprocess.DEVNULL,
 			env=_boss_child_env(),
 		)
-	)
+	else:
+		spawn_coroutine = asyncio.create_subprocess_exec(
+			*cmd,
+			stdout=asyncio.subprocess.PIPE,
+			stderr=asyncio.subprocess.PIPE,
+			stdin=asyncio.subprocess.DEVNULL,
+			env=_boss_child_env(),
+			creationflags=creation_flags,
+		)
+	spawn = asyncio.create_task(spawn_coroutine)
 	try:
 		process = await asyncio.shield(spawn)
 	except OSError as exc:
