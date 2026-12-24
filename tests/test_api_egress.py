@@ -79,22 +79,28 @@ def test_ensure_egress_consistent_raises_on_mismatch() -> None:
 
 
 class _Response:
-	def __init__(self, payload):
+	def __init__(self, payload, status_code=200):
 		self._payload = payload
+		self.status_code = status_code
+
+	def raise_for_status(self):
+		if self.status_code >= 400:
+			raise RuntimeError(f"HTTP {self.status_code}")
 
 	def json(self):
 		return self._payload
 
 
 class _Client:
-	def __init__(self, payload):
+	def __init__(self, payload, status_code=200):
 		self._payload = payload
+		self._status_code = status_code
 		self.requested: list[str] = []
 		self.closed = False
 
 	def get(self, url):
 		self.requested.append(url)
-		return _Response(self._payload)
+		return _Response(self._payload, self._status_code)
 
 	def close(self):
 		self.closed = True
@@ -116,6 +122,16 @@ def test_probe_reads_country_from_configured_endpoint() -> None:
 
 	assert client.requested == ["https://probe.test/json"]
 	assert verdict.exit_country == "JP"
+
+
+def test_probe_ignores_country_from_non_success_http_response() -> None:
+	client = _Client({"country": "US"}, status_code=503)
+
+	verdict = probe_egress(environ={"BOSS_EGRESS_PROBE_URL": "https://probe.test/json"}, client=client)
+
+	assert verdict.status == "unknown"
+	assert verdict.exit_country == ""
+	assert "RuntimeError" in verdict.detail
 
 
 def test_probe_reports_unknown_on_transport_failure() -> None:
@@ -186,3 +202,26 @@ def test_crawl_service_starts_when_no_probe_configured(monkeypatch, tmp_path) ->
 			hook_profile="none",
 		)
 	)
+
+
+def test_crawl_service_does_not_check_locale_when_probe_http_fails(monkeypatch, tmp_path) -> None:
+	from boss_agent_cli.api import egress
+	from boss_agent_cli.cache.store import CacheStore
+	from boss_agent_cli.crawler.service import CrawlService
+
+	client = _Client({"country": "US"}, status_code=503)
+	monkeypatch.setattr(
+		egress,
+		"probe_egress",
+		lambda: probe_egress(environ={"BOSS_EGRESS_PROBE_URL": "https://probe.test/json"}, client=client),
+	)
+	monkeypatch.setattr(egress, "ensure_egress_consistent", lambda **kwargs: pytest.fail("unexpected locale comparison"))
+	monkeypatch.setenv("BOSS_EGRESS_PROBE_URL", "https://probe.test/json")
+
+	service = CrawlService(
+		CacheStore(tmp_path / "cache.sqlite3"),
+		data_dir=tmp_path,
+		transport_factory=lambda _settings: None,
+	)
+
+	service._check_egress_consistency()
