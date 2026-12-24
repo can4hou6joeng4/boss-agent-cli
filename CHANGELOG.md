@@ -19,6 +19,10 @@
 
 - 修正采集本地写出错误测试对随机 run ID 的原样断言；手机号脱敏可能遮盖恰好匹配手机号格式的 ID，测试现改为核对稳定目录与错误类型。
 
+### Fixed
+
+- Windows MCP 子进程取消改用独立进程组与 `CTRL_BREAK_EVENT`，让 CLI 有机会保存正常中断 checkpoint；有界强制终止兜底保持不变。
+
 ## [4.2.14] - 2026-12-24
 
 [4.2.14 发行说明 / Release notes](docs/releases/4.2.14.md)

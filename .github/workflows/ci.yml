@@ -95,7 +95,7 @@ jobs:
         run: uv run pytest -q
 
   windows-entry:
-    name: Windows console argv
+    name: Windows console argv and MCP lifecycle
     runs-on: windows-latest
     timeout-minutes: 10
     env:
@@ -106,4 +106,4 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --all-extras
-      - run: uv run pytest -q tests/test_console_argv_809.py
+      - run: uv run pytest -q tests/test_console_argv_809.py tests/test_mcp_child_lifecycle.py
