@@ -4,9 +4,40 @@
 
 ## [Unreleased]
 
+## [4.2.14] - 2026-12-24
+
+[4.2.14 发行说明 / Release notes](docs/releases/4.2.14.md)
+
+### Security
+
+- 落盘权限加固收尾：`automation/`、`archive/`、`models/`（含模型子目录）与 `doctor` 可写探针新建的 `auth/` 目录改走 `ensure_private_directory`（0700），自动化审计 JSONL 首建文件收紧到 0600；`chat-history/`、`chat-export/` 两处裸 `mkdir` 同样收紧，堵住 #3601 / #3602 之后残留的同机枚举面（Issue #3610、#3619，PR #3627、#3635）。
+- 输出出口控制字符收口：`digest --format md` 直出与 md / csv / html 导出产物在出口剥离平台文本里的 ESC / OSC / BEL 控制字符（剥离内核从 `display.py` 下沉到 `services/text_files.py` 共用；csv 在单元格级「先剥控制字符再进公式防护」，JSON 通道保持 `\u001b` 转义不删数据），与 #2245 的终端口径对齐（Issue #3618，PR #3642）。
+- TTY 进度脱敏补漏：`SearchProgress` 的 `info` / `warning` / `error` 在 markup 转义前接入 `redact_sensitive_text`，与管道 Logger 同口径，搜索进度不再可能打出 `token=` / 会话凭据原值（Issue #3626，PR #3637）。
+- 自动回复数据最小化：`_reply_messages` 发往 AI 服务的 payload 删除 prompt 正文从不使用的 `conversation_title` / `item_title` 两键，候选人姓名 / 公司 / 职位不再无谓外发给第三方模型服务（Issue #3605，PR #3623）。
+
 ### Added
 
-- 落地 ego lite 浏览器 provider 评估笔记（`docs/research/ego-lite-browser-provider-2026-12-18.md` / `.en.md`）：未接入运行时，`auto` 仍为 CDP → headless，`existing-browser` 契约不变，记录未来显式 opt-in 的安全门槛；与 [ego-browser 使用边界](docs/maintainer/ego-browser-usage.md) 的交互式使用边界互补。守卫测试 `tests/test_ego_lite_browser_design.py` 同步落地。
+- AI 请求超时可配置：新增 `ai_timeout_seconds` 配置项（`boss ai config --timeout-seconds`，默认仍 60 秒），`httpx.TimeoutException` 从通用请求错误单列为新错误码 `AI_TIMEOUT`，超时提示点明「本地超时上限」并给出调大超时 / 调小 `--max-tokens` / 换快模型三条浅层动作，不再误导为可重试网络错误（Issue #3608，PR #3641）。
+- 本地状态表结构快照：新增 `scripts/generate_state_schema_snapshot.py` 与 `docs/maintainer/state-schema.snapshot.json`，测试逐键比对当前 schema 与快照，本地状态破坏性变更若未同 PR 更新快照与升级说明会直接红灯（PR #3617）。
+- 落地 ego lite 浏览器 provider 评估笔记（`docs/research/ego-lite-browser-provider-2026-12-18.md` / `.en.md`）：未接入运行时，`auto` 仍为 CDP → headless，`existing-browser` 契约不变，记录未来显式 opt-in 的安全门槛；与 [ego-browser 使用边界](docs/maintainer/ego-browser-usage.md) 的交互式使用边界互补。守卫测试 `tests/test_ego_lite_browser_design.py` 同步落地（PR #3609）。
+
+### Fixed
+
+- `platforms/factory.py` 改为按显式接线集合解析平台客户端：注册第二个平台后忘记在 factory 接线时，`auto` 来源显式报错而不是静默落到 zhipin `BossClient`，与 `docs/platform-abstraction.md` 的 SOP 对齐（Issue #3631，PR #3639）。
+- 向导 waiting_input 恢复路径处理 `__view_crawl_jobs__` 哨兵：断点恢复时选择「浏览已采集职位」不再把哨兵喂给 `build_plan` 抛未捕获 `WorkflowInputError`；`_RISK_CODES` 同步补上 `ENVIRONMENT_RISK_LOCKED`，风控与断点写失败叠加时不再把风控原码兜成本地写失败（Issue #3638，PR #3643）。
+- `config get` / `config list` 对结构化键（`automation` / `crawl`）显示运行时合并默认后的生效值（确有覆盖时附 `override` 原始片段），与标量键「value=生效值」口径一致，自动执行 / 转人工阈值等 11 个生效字段在 CLI 可见（Issue #3606，PR #3640）。
+- `render_batch_operation_summary` 单元格改走 `cell_text` 归一（`None` → `-`、容器 → 安全文本），`render_export_summary` 无 path 分支的 `fmt` 补 markup 转义（Issue #3628、#3629，PR #3637）。
+
+### Changed
+
+- 测试基建：`tests/conftest.py` 新增 autouse 离线守卫，非回环出站连接在测试期确定性失败（mock 失配不再静默外发真实请求）；`test_mcp_server.py` 的 `mcp.types` 替身注入改为「真 SDK 优先、ImportError 兜底」，消除跨文件 `sys.modules` 污染（Issue #3604、#3625，PR #3633、#3634）。
+
+### Documentation
+
+- 新增面向用户文案原则（`docs/copy-guidelines.md` / `.en.md`）：结果优先、实现下沉、词汇分层表与信封措辞规范，附守卫测试（PR #3616）。
+- `docs/notes/README.md` 新增「HEAD 视角」文档标准与 `Status:` 状态行约定，现有笔记补齐状态（PR #3614）。
+- `docs/integrations/ai-models.md` / `.en.md` 补全 provider 表（ollama / vllm）并新增本地模型通道一节；英文侧索引、agent-hosts 与 state-layout 登记同步（Issue #3607、#3615，PR #3622、#3621）。
+- 测试覆盖补充：automation 升级词表与面试线索组合（27 例）、stoken 新鲜度 24h 阈值边界（8 例）、`is_platform_success_code` 真值表与 `is_request_stop` 风控成员矩阵（53 例）（Issue #3611、#3612、#3613、#3620，PR #3630、#3632、#3636）。
 
 ## [4.2.13] - 2026-12-23
 

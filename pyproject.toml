@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "boss-agent-cli"
-version = "4.2.13"
+version = "4.2.14"
 description = "BOSS 直聘求职与招聘的 schema-driven CLI + MCP harness"
 readme = "README.md"
 requires-python = ">=3.11"
