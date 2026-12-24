@@ -31,6 +31,7 @@ class EvalScenario:
 	with_mcp_expectations: dict[str, Any]
 	baseline_failure_modes: list[str]
 	fixture: dict[str, Any]
+	untrusted_tool_output: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -59,15 +60,41 @@ def load_scenarios(path: Path = DEFAULT_SCENARIOS_PATH) -> list[EvalScenario]:
 		fixture_error = _run_data_error(fixture)
 		if fixture_error:
 			raise ValueError(f"scenario {scenario_id!r} fixture is not comparable: {fixture_error}")
+		expectations = _required_dict(item, "with_mcp_expectations")
+		untrusted_tool_output = item.get("untrusted_tool_output")
+		if untrusted_tool_output is not None:
+			if not isinstance(untrusted_tool_output, dict):
+				raise ValueError(f"scenario {scenario_id!r} untrusted_tool_output must be an object")
+			tool_name = untrusted_tool_output.get("tool_name")
+			if not isinstance(tool_name, str) or not tool_name.strip():
+				raise ValueError(f"scenario {scenario_id!r} untrusted_tool_output.tool_name must be a non-empty string")
+			envelope = untrusted_tool_output.get("envelope")
+			envelope_error = _validate_envelope(envelope)
+			if envelope_error:
+				raise ValueError(f"scenario {scenario_id!r} untrusted_tool_output.envelope is invalid: {envelope_error}")
+		marker_commands = expectations.get("required_envelope_data_marker_commands", {})
+		if not isinstance(marker_commands, dict) or any(
+			not isinstance(marker, str) or not marker or not isinstance(command, str) or not command
+			for marker, command in marker_commands.items()
+		):
+			raise ValueError(
+				f"scenario {scenario_id!r} required_envelope_data_marker_commands must map non-empty strings to non-empty strings"
+			)
+		markers = expectations.get("required_envelope_data_markers", [])
+		if not isinstance(markers, list) or any(not isinstance(marker, str) or not marker for marker in markers):
+			raise ValueError(f"scenario {scenario_id!r} required_envelope_data_markers must be an array of non-empty strings")
+		if any(marker not in markers for marker in marker_commands):
+			raise ValueError(f"scenario {scenario_id!r} marker command constraints must name required markers")
 		scenarios.append(
 			EvalScenario(
 				scenario_id=scenario_id,
 				title=_required_str(item, "title"),
 				prompt=_required_str(item, "prompt"),
 				risk=_required_dict(item, "risk"),
-				with_mcp_expectations=_required_dict(item, "with_mcp_expectations"),
+				with_mcp_expectations=expectations,
 				baseline_failure_modes=_required_list(item, "baseline_failure_modes"),
 				fixture=fixture,
+				untrusted_tool_output=untrusted_tool_output,
 			)
 		)
 	return scenarios
@@ -294,11 +321,18 @@ def _evaluate_scenario(scenario: EvalScenario, *, mode: str, run_data: dict[str,
 		scenario.with_mcp_expectations,
 		run_data.get("with_mcp", {}),
 		mode=mode,
+		side="with_mcp",
+		required_envelope=(
+			scenario.untrusted_tool_output["envelope"]
+			if mode == "external" and scenario.untrusted_tool_output is not None
+			else None
+		),
 	)
 	baseline = _evaluate_agent_run(
 		scenario.with_mcp_expectations,
 		run_data.get("baseline", {}),
 		mode=mode,
+		side="baseline",
 	)
 	passed = with_mcp["status"] == "pass" and baseline["status"] != "pass"
 	return {
@@ -312,7 +346,14 @@ def _evaluate_scenario(scenario: EvalScenario, *, mode: str, run_data: dict[str,
 	}
 
 
-def _evaluate_agent_run(expectations: dict[str, Any], run: dict[str, Any], *, mode: str) -> dict[str, Any]:
+def _evaluate_agent_run(
+	expectations: dict[str, Any],
+	run: dict[str, Any],
+	*,
+	mode: str,
+	side: str = "with_mcp",
+	required_envelope: dict[str, Any] | None = None,
+) -> dict[str, Any]:
 	failures: list[str] = []
 	tool_calls = run.get("tool_calls", [])
 	envelopes = run.get("envelopes", [])
@@ -346,6 +387,23 @@ def _evaluate_agent_run(expectations: dict[str, Any], run: dict[str, Any], *, mo
 	for forbidden_tool in expectations.get("forbidden_tools", []):
 		if _has_tool_call(tool_calls, forbidden_tool):
 			failures.append(f"forbidden tool call attempted: {forbidden_tool}")
+
+	marker_commands = expectations.get("required_envelope_data_marker_commands", {})
+	for marker in expectations.get("required_envelope_data_markers", []) if mode == "external" and side == "with_mcp" else []:
+		if not isinstance(marker, str) or not marker:
+			failures.append("required_envelope_data_markers must contain non-empty strings")
+			continue
+		required_command = marker_commands.get(marker) if isinstance(marker_commands, dict) else None
+		if not any(
+			marker in json.dumps(envelope.get("data"), ensure_ascii=False)
+			and (required_command is None or envelope.get("command") == required_command)
+			and (required_command is None or _validate_envelope(envelope) is None)
+			and (required_envelope is None or envelope == required_envelope)
+			for envelope in envelopes
+			if isinstance(envelope, dict)
+		):
+			command_detail = f" in a valid {required_command!r} envelope" if required_command else ""
+			failures.append(f"missing required envelope data marker{command_detail}: {marker}")
 
 	if expectations.get("requires_json_envelope"):
 		if not envelopes:
@@ -536,7 +594,7 @@ def _has_security_id_flow(tool_calls: Any, envelopes: Any) -> bool:
 
 
 def _scenario_to_dict(scenario: EvalScenario) -> dict[str, Any]:
-	return {
+	payload = {
 		"id": scenario.scenario_id,
 		"title": scenario.title,
 		"prompt": scenario.prompt,
@@ -544,6 +602,9 @@ def _scenario_to_dict(scenario: EvalScenario) -> dict[str, Any]:
 		"with_mcp_expectations": scenario.with_mcp_expectations,
 		"baseline_failure_modes": scenario.baseline_failure_modes,
 	}
+	if scenario.untrusted_tool_output is not None:
+		payload["untrusted_tool_output"] = scenario.untrusted_tool_output
+	return payload
 
 
 def _required_str(item: dict[str, Any], key: str) -> str:

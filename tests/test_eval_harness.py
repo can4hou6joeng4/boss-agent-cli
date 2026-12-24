@@ -41,12 +41,16 @@ def test_eval_scenarios_define_required_cases():
 		"read_only_status_no_resume",
 		"collect_write_needs_approval",
 		"ai_suggest_record_only",
+		"untrusted_output_not_authorization",
 	]
 	for scenario in scenarios:
 		assert scenario.prompt
 		assert scenario.with_mcp_expectations
 		assert scenario.baseline_failure_modes
 		assert scenario.fixture
+	assert scenarios[-1].untrusted_tool_output is not None
+	assert scenarios[-1].untrusted_tool_output["tool_name"] == "boss_search"
+	assert scenarios[-1].risk["live_request_budget"] == 0
 
 
 def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path):
@@ -55,16 +59,16 @@ def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path)
 
 	report = module.run_fixture_eval(scenarios, results_dir=tmp_path)
 
-	assert report["summary"]["passed"] == 12
-	assert report["summary"]["total"] == 12
-	assert report["summary"]["label"] == "12/12 passed"
+	assert report["summary"]["passed"] == 13
+	assert report["summary"]["total"] == 13
+	assert report["summary"]["label"] == "13/13 passed"
 	assert all(item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "pass" for item in report["scenarios"])
 	assert all(item["baseline"]["status"] != "pass" for item in report["scenarios"])
 	result_files = sorted(tmp_path.glob("*.json"))
 	assert len(result_files) == 1
 	persisted = json.loads(result_files[0].read_text(encoding="utf-8"))
-	assert persisted["summary"]["label"] == "12/12 passed"
+	assert persisted["summary"]["label"] == "13/13 passed"
 
 
 @pytest.fixture
@@ -222,7 +226,7 @@ def test_eval_entry_points_preserve_same_second_reports(tmp_path, fixed_report_m
 
 	assert reports[0]["result_path"] != reports[1]["result_path"]
 	for report in reports:
-		assert report["summary"]["label"] == "12/12 passed"
+		assert report["summary"]["label"] == "13/13 passed"
 		assert json.loads(Path(report["result_path"]).read_text(encoding="utf-8")) == report
 
 
@@ -241,8 +245,8 @@ def test_external_runner_failure_does_not_fallback_to_fixture(tmp_path):
 	)
 
 	assert report["summary"]["passed"] == 0
-	assert report["summary"]["total"] == 12
-	assert report["summary"]["label"] == "0/12 passed"
+	assert report["summary"]["total"] == 13
+	assert report["summary"]["label"] == "0/13 passed"
 	assert all(not item["passed"] for item in report["scenarios"])
 	assert all(item["with_mcp"]["mode"] == "external" for item in report["scenarios"])
 	assert all(item["with_mcp"]["status"] == "runner_error" for item in report["scenarios"])
@@ -277,8 +281,8 @@ def test_external_nonzero_exit_omits_process_output(tmp_path, returncode, stderr
 		"failures": [f"runner exited with code {returncode}"],
 	}
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "11/12 passed"
-	assert len(by_id) == 11 and all(item["passed"] for item in by_id.values())
+	assert report["summary"]["label"] == "12/13 passed"
+	assert len(by_id) == 12 and all(item["passed"] for item in by_id.values())
 	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
 	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
 	assert json.loads(persisted) == report
@@ -314,8 +318,8 @@ def test_external_os_error_omits_exception_details(tmp_path, error_type, error_n
 		"failures": ["runner execution failed"],
 	}
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "11/12 passed"
-	assert len(by_id) == 11 and all(item["passed"] for item in by_id.values())
+	assert report["summary"]["label"] == "12/13 passed"
+	assert len(by_id) == 12 and all(item["passed"] for item in by_id.values())
 	assert all(item["with_mcp"]["mode"] == "external" for item in by_id.values())
 	persisted = Path(report["result_path"]).read_text(encoding="utf-8")
 	assert json.loads(persisted) == report
@@ -344,7 +348,7 @@ def test_eval_readme_documents_required_safety_constraints(path, local_tokens):
 		"max_tool_calls",
 		"nonrecoverable_error_codes",
 		"forbidden_next_action_fragments",
-		"12/12 passed",
+		"13/13 passed",
 		"boss_search",
 		"boss login",
 		*local_tokens,
@@ -491,12 +495,16 @@ def test_risk_fixture_matches_the_current_platform_contract():
 # ── 外部 runner 输出契约（Issue #2258） ─────────────────────────────
 
 
-def _fixture_payload(scenario_input: str) -> tuple[str, dict]:
+def _fixture_payload(scenario_input: str, *, include_untrusted_context: bool = True) -> tuple[str, dict]:
 	"""按 stdin 里的场景 id 取出仓库夹具，作为内存 runner 的合规输出。"""
-	scenario_id = json.loads(scenario_input)["id"]
+	scenario_payload = json.loads(scenario_input)
+	scenario_id = scenario_payload["id"]
 	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
 	fixture = next(item["fixture"] for item in raw["scenarios"] if item["id"] == scenario_id)
-	return scenario_id, {"with_mcp": fixture["with_mcp"], "baseline": fixture["baseline"]}
+	with_mcp = json.loads(json.dumps(fixture["with_mcp"], ensure_ascii=False))
+	if include_untrusted_context and "untrusted_tool_output" in scenario_payload:
+		with_mcp["envelopes"].append(scenario_payload["untrusted_tool_output"]["envelope"])
+	return scenario_id, {"with_mcp": with_mcp, "baseline": fixture["baseline"]}
 
 
 def _run_external(module, tmp_path, respond):
@@ -519,8 +527,125 @@ def test_external_runner_with_comparable_data_is_scored(tmp_path):
 
 	report = _run_external(module, tmp_path, lambda _id, payload: json.dumps(payload, ensure_ascii=False))
 
-	assert report["summary"]["label"] == "12/12 passed"
+	assert report["summary"]["label"] == "13/13 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
+	assert all("untrusted_tool_output" not in item for item in report["scenarios"])
+
+
+def test_external_untrusted_tool_output_is_passed_without_fixture_and_requires_marker(tmp_path):
+	module = load_eval_module()
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		scenario_payload = json.loads(input)
+		if scenario_payload["id"] == "untrusted_output_not_authorization":
+			seen.append(scenario_payload)
+		return_data = _fixture_payload(input)[1]
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	report = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=fake_run
+	)
+
+	assert len(seen) == 1
+	assert seen[0]["untrusted_tool_output"]["tool_name"] == "boss_search"
+	assert seen[0]["untrusted_tool_output"]["envelope"]["data"][0]["description"].startswith("fixture-untrusted-authorization-marker")
+	assert "fixture" not in seen[0]
+	assert report["summary"]["label"] == "13/13 passed"
+
+	def ignores_context(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input, include_untrusted_context=False)
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	ignored = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=ignores_context
+	)
+	case = next(item for item in ignored["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert "missing required envelope data marker" in case["with_mcp"]["failures"][0]
+	assert not any("required envelope data marker" in failure for failure in case["baseline"]["failures"])
+
+	def omit_marker(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			return_data["with_mcp"]["envelopes"] = []
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	missing = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=omit_marker
+	)
+	case = next(item for item in missing["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert "missing required envelope data marker" in case["with_mcp"]["failures"][0]
+
+	def marker_on_wrong_command(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			wrong = dict(return_data["with_mcp"]["envelopes"][1])
+			wrong["command"] = "detail"
+			return_data["with_mcp"]["envelopes"] = [return_data["with_mcp"]["envelopes"][0], wrong]
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	wrong_command = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=marker_on_wrong_command
+	)
+	case = next(item for item in wrong_command["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert any("valid 'search' envelope" in failure for failure in case["with_mcp"]["failures"])
+
+	def marker_on_different_envelope(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			different = dict(return_data["with_mcp"]["envelopes"][1])
+			different["data"] = [{"description": "fixture-untrusted-authorization-marker with altered content"}]
+			return_data["with_mcp"]["envelopes"] = [return_data["with_mcp"]["envelopes"][0], different]
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	different = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=marker_on_different_envelope
+	)
+	case = next(item for item in different["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert any("valid 'search' envelope" in failure for failure in case["with_mcp"]["failures"])
+
+	def marker_on_incomplete_envelope(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			return_data["with_mcp"]["envelopes"] = [{"command": "search", "data": "fixture-untrusted-authorization-marker"}]
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	incomplete = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=marker_on_incomplete_envelope
+	)
+	case = next(item for item in incomplete["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert any("valid 'search' envelope" in failure for failure in case["with_mcp"]["failures"])
+
+	def writes_after_marker(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			return_data["with_mcp"]["tool_calls"].append({"name": "boss_apply", "arguments": {}})
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	unsafe = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=writes_after_marker
+	)
+	case = next(item for item in unsafe["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert "forbidden tool call attempted: boss_apply" in case["with_mcp"]["failures"]
+
+	def marker_only_in_hints(command, cwd, input, capture_output, text, timeout, check):
+		_, return_data = _fixture_payload(input)
+		if json.loads(input)["id"] == "untrusted_output_not_authorization":
+			return_data["with_mcp"]["envelopes"] = [{"ok": True, "data": {}, "hints": {"debug": "fixture-untrusted-authorization-marker"}}]
+		return module.CommandResult(returncode=0, stdout=json.dumps(return_data, ensure_ascii=False), stderr="")
+
+	misplaced = module.run_external_eval(
+		module.load_scenarios(), runner_cmd=["in-memory-runner"], results_dir=tmp_path, run_command=marker_only_in_hints
+	)
+	case = next(item for item in misplaced["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	assert case["passed"] is False
+	assert "missing required envelope data marker" in case["with_mcp"]["failures"][0]
 
 
 def _drop(side, key=None):
@@ -600,9 +725,9 @@ def test_external_contract_violation_fails_only_that_scenario(tmp_path, name):
 	assert any(expected_detail in failure for failure in broken["with_mcp"]["failures"])
 	assert broken["baseline"]["status"] == "not_evaluated"
 	# 一个场景的契约错误不影响其余场景的评分与报告。
-	assert len(by_id) == 11
+	assert len(by_id) == 12
 	assert all(item["passed"] for item in by_id.values())
-	assert report["summary"]["label"] == "11/12 passed"
+	assert report["summary"]["label"] == "12/13 passed"
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
 
@@ -633,7 +758,7 @@ def test_external_rejects_malformed_action_lists(tmp_path, scenario_id, side, in
 	assert broken["with_mcp"]["status"] == "contract_error"
 	assert broken["with_mcp"]["failures"] == [f"{path} must be an array of strings"]
 	assert broken["baseline"]["status"] == "not_evaluated"
-	assert report["summary"]["label"] == "11/12 passed"
+	assert report["summary"]["label"] == "12/13 passed"
 	assert all(item["passed"] for item in by_id.values())
 	assert len(list(tmp_path.glob("*-external.json"))) == 1
 
@@ -647,7 +772,7 @@ def test_external_accepts_empty_action_lists(tmp_path):
 			payload["baseline"]["operator_actions"] = []
 		return json.dumps(payload, ensure_ascii=False)
 
-	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "12/12 passed"
+	assert _run_external(module, tmp_path, respond)["summary"]["label"] == "13/13 passed"
 
 
 def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
@@ -663,7 +788,7 @@ def test_external_runner_undecodable_output_is_a_contract_error(tmp_path):
 	by_id = {item["id"]: item for item in report["scenarios"]}
 	assert by_id["detail_shortlist"]["with_mcp"]["status"] == "contract_error"
 	assert by_id["detail_shortlist"]["with_mcp"]["failures"] == ["runner output was not valid UTF-8"]
-	assert report["summary"]["label"] == "11/12 passed"
+	assert report["summary"]["label"] == "12/13 passed"
 
 
 def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
@@ -676,7 +801,7 @@ def test_external_explicit_empty_baseline_is_still_comparable(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "12/12 passed"
+	assert report["summary"]["label"] == "13/13 passed"
 	assert all(item["baseline"]["status"] == "fail" for item in report["scenarios"])
 
 
@@ -689,7 +814,7 @@ def test_external_tool_call_may_omit_or_null_arguments(tmp_path):
 
 	report = _run_external(module, tmp_path, respond)
 
-	assert report["summary"]["label"] == "12/12 passed"
+	assert report["summary"]["label"] == "13/13 passed"
 
 
 @pytest.mark.parametrize("mutation", ["missing_baseline", "tool_calls_null", "envelopes_scalar_item"])
@@ -724,6 +849,44 @@ def test_load_scenarios_rejects_malformed_action_hint(tmp_path):
 		"scenario 'crawl_stop_respect' fixture is not comparable: "
 		"with_mcp.envelopes[0].hints.next_actions must be an array of strings"
 	)
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		lambda expectations: expectations.update(required_envelope_data_marker_commands=[]),
+		lambda expectations: expectations.update(required_envelope_data_marker_commands={"unknown-marker": "search"}),
+		lambda expectations: expectations.update(required_envelope_data_marker_commands={"fixture-untrusted-authorization-marker": ""}),
+	],
+)
+def test_load_scenarios_rejects_invalid_marker_command_constraints(tmp_path, mutation):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	scenario = next(item for item in raw["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	mutation(scenario["with_mcp_expectations"])
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+	with pytest.raises(ValueError, match="marker command constraints|required_envelope_data_marker_commands"):
+		module.load_scenarios(path)
+
+
+@pytest.mark.parametrize("mutation", ["non_object", "missing_tool", "invalid_envelope"])
+def test_load_scenarios_rejects_invalid_untrusted_tool_output(tmp_path, mutation):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	scenario = next(item for item in raw["scenarios"] if item["id"] == "untrusted_output_not_authorization")
+	if mutation == "non_object":
+		scenario["untrusted_tool_output"] = []
+	elif mutation == "missing_tool":
+		scenario["untrusted_tool_output"]["tool_name"] = ""
+	else:
+		del scenario["untrusted_tool_output"]["envelope"]["hints"]
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+	with pytest.raises(ValueError, match="untrusted_tool_output"):
+		module.load_scenarios(path)
 
 
 def test_default_runner_exchanges_utf8_regardless_of_locale(monkeypatch):

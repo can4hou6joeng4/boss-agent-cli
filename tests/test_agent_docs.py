@@ -510,7 +510,7 @@ def test_contributing_documents_offline_mcp_evals():
 	for content in (zh, en):
 		assert "uv run python evals/run_eval.py --mode fixture" in content
 		assert "evals/README.md" in content
-		assert "12/12 passed" in content
+		assert "13/13 passed" in content
 
 	assert "## 离线 MCP 评测" in zh
 	assert "Agent 会话内" in zh
