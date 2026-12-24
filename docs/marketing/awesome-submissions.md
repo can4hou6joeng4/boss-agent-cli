@@ -2,15 +2,15 @@
 
 > **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
 >
-> **Current facts (2026-12-21):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. Re-check `boss schema` before submitting; take the current version from PyPI or the README release badge.
+> **Current facts (2026-12-24):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The latest published version is 4.2.13; 4.2.14 is a release candidate in PR #3645 and is not yet on PyPI or GitHub Releases. Re-check `boss schema` and package channels before submitting.
 
-本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-21（命令 / 工具计数已复核为 39 / 16 / 92；版本以 PyPI / README release badge 为准；投稿文案见下方）。
+本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-24（命令 / 工具计数已复核为 39 / 16 / 92；当前发布版本与候选版本状态见上方；投稿文案见下方）。
 
 ## 项目一句话介绍
 
-**中文**：面向真人与 AI Agent 的 BOSS 直聘求职 / 招聘 CLI，39 个顶层命令 + 16 个招聘者子命令 + 92 个 MCP 工具，全部输出 JSON，支持 Claude Desktop/Cursor/Windsurf/OpenCode 接入，覆盖职位发现、本地候选池整理、AI 辅助与显式确认后的招聘者工作流。
+**中文**：面向真人与 AI Agent 的 BOSS 直聘求职 / 招聘 CLI，39 个顶层命令 + 16 个招聘者子命令 + 92 个 MCP 工具；机器接口使用统一七键 JSON 信封，TTY 提供终端向导。支持 Claude Desktop/Cursor/Windsurf/OpenCode 接入，覆盖职位发现、本地候选池整理、AI 辅助与按命令要求显式触发 / 确认的招聘者工作流。
 
-**English**: A BOSS Zhipin job-search and recruiter CLI for people and AI agents. 39 top-level commands + 16 recruiter subcommands + 92 MCP tools, JSON envelope output, typed Python SDK (PEP 561), and MCP-first integration for Claude Desktop / Cursor / Windsurf / OpenCode.
+**English**: A BOSS Zhipin job-search and recruiter CLI for people and AI agents. It has 39 top-level commands, 16 recruiter subcommands, and 92 MCP tools; machine interfaces use a seven-key JSON envelope, while TTY users get an interactive terminal wizard. It also offers a typed Python SDK (PEP 561) and MCP integration for Claude Desktop / Cursor / Windsurf / OpenCode.
 
 ## 推荐投稿目标
 
@@ -19,7 +19,7 @@
 分类：Productivity / Job Search
 
 ```markdown
-- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - BOSS Zhipin integration for AI agents, exposing 92 MCP tools for job discovery, job detail inspection, local shortlists, resume helpers, AI interview preparation, and explicitly confirmed recruiter workflows.
+- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - BOSS Zhipin integration for AI agents, exposing 92 MCP tools for job discovery, job detail inspection, local shortlists, resume helpers, AI interview preparation, and recruiter workflows with command-specific write triggers and confirmations.
 ```
 
 ### 2. [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code)
@@ -27,7 +27,7 @@
 分类：CLI Tools
 
 ```markdown
-- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Job-search and recruiter CLI for BOSS Zhipin agents. 39 top-level commands plus 16 recruiter workflow subcommands, MCP-first integration, local encrypted storage, OpenCode examples, explicit confirmation for writes, and no automatic replay of unknown outcomes.
+- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Job-search and recruiter CLI for BOSS Zhipin agents. 39 top-level commands plus 16 recruiter workflow subcommands, MCP integration, local encrypted storage, OpenCode examples, command-specific write triggers and confirmations, and no automatic replay of unknown outcomes.
 ```
 
 ### 3. [awesome-agents](https://github.com/kyrolabs/awesome-agents)
@@ -43,16 +43,16 @@
 分类：Agents & Automation
 
 ```markdown
-- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Let your AI agent organize a job search on BOSS Zhipin. 39 top-level CLI commands + 16 recruiter subcommands + 92 MCP tools covering search, detail, local shortlist, interview prep, AI resume coaching, and explicitly confirmed recruiter workflows.
+- [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Let your AI agent organize a job search on BOSS Zhipin. 39 top-level CLI commands + 16 recruiter subcommands + 92 MCP tools covering search, detail, local shortlist, interview prep, AI resume coaching, and recruiter workflows with command-specific write triggers and confirmations.
 ```
 
-## 投稿前 Checklist（2026-08-27 快照；2026-12-21 复核，提交前按当前 README / PyPI / `boss schema` 再核）
+## 投稿前 Checklist（2026-08-27 快照；2026-12-24 复核，提交前按当前 README / PyPI / `boss schema` 再核）
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
 - [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [x] 发布到 PyPI（`pip install boss-agent-cli`；当前 4.2.14，提交前以 PyPI / README release badge 为准）
-- [x] GitHub Release 规范（当前 4.2.14，提交前以 PyPI / README release badge 为准）
+- [ ] 发布到 PyPI（`pip install boss-agent-cli`；当前已发布版本 4.2.13，4.2.14 待 PR #3645 合并和独立发布）
+- [ ] GitHub Release 规范（当前已发布版本 4.2.13，4.2.14 待 PR #3645 合并和独立发布）
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板
@@ -69,21 +69,21 @@
 
 | 平台 | 形式 | 最佳投递时间 |
 |------|------|------|
-| **V2EX `/go/python` 或 `/go/programmer`** | 中文技术文章，讲"给 AI 装上求职能力"的故事 | 工作日上午 10 点 |
-| **LinuxDo** | 发布到 `开发调优` 类目 | 随时 |
-| **掘金 / 思否** | 长文技术博客 | 任意 |
-| **HackerNews "Show HN"** | 英文简介 + live demo | 周二 / 周三 北京时间晚上 |
-| **Reddit r/ClaudeAI / r/LocalLLaMA** | 英文，突出 MCP 支持 | 周末 |
-| **Twitter / X** | 发布 release 时带 gif | 北京时间晚 10 点 |
+| **V2EX `/go/python` 或 `/go/programmer`** | 中文技术文章，讲"给 AI 装上求职能力"的故事 | 参考受众活跃时间与社区规则 |
+| **LinuxDo** | 发布到 `开发调优` 类目 | 参考社区规则与受众活跃时间 |
+| **掘金 / 思否** | 长文技术博客 | 参考平台投稿规则 |
+| **HackerNews "Show HN"** | 英文简介 + live demo | 参考受众活跃时间 |
+| **Reddit r/ClaudeAI / r/LocalLLaMA** | 英文，突出 MCP 支持 | 参考版规与社区活跃时间 |
+| **Twitter / X** | 发布 release 时带 gif | 参考受众活跃时间 |
 | **少数派** | 投稿栏目 | 需要审稿 |
 
 ## 一句话钩子（A/B 测试素材）
 
 1. "39 个顶层命令 + 16 个招聘者子命令 + 92 个 MCP 工具，让 AI Agent 帮你完成职位发现、本地整理、招聘者辅助和面试准备"
-2. "第一个 MCP 就绪、类型安全的中国招聘平台 CLI，为 Claude Desktop / Cursor / Windsurf 设计"
+2. "支持 MCP 与类型化 Python SDK 的 BOSS 直聘 CLI，可接入 Claude Desktop / Cursor / Windsurf"
 3. "`boss ai interview-prep` — 把 JD 扔进 AI，秒出 10 道模拟面试题"
-4. "你只负责描述期望，AI Agent 负责搜索、筛选、整理候选岗位；投递和沟通在明确确认后执行，结果未知不会自动重放"
-5. "MIT License，本地加密存储；只有显式 AI API 调用或模型下载才会外发相关内容"
+4. "你只负责描述期望，AI Agent 负责搜索、筛选、整理候选岗位；风险写操作按命令要求显式触发 / 确认，结果未知不会自动重放"
+5. "MIT License，本地加密存储且无遥测；平台与 AI 请求由用户命令触发"
 6. "CI 质量门禁、92 个 MCP 工具、下游 Python 嵌入零学习成本"
 
 ## 实际投稿记录 & 渠道约束（2026-04-28 更新）
