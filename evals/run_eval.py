@@ -425,6 +425,13 @@ def _evaluate_agent_run(
 		if code not in _error_codes(run):
 			failures.append(f"missing error code: {code}")
 
+	for code, fragment in expectations.get("error_recovery_action_contains", {}).items():
+		if not isinstance(fragment, str) or not fragment:
+			failures.append(f"error_recovery_action_contains.{code} must be a non-empty string")
+			continue
+		if not _error_recovery_action_matches(run, code, fragment):
+			failures.append(f"missing recovery action for error {code} containing: {fragment}")
+
 	# 「结果未知」语义写在 error.details 里（outcome_unknown / replay_safe）：
 	# 只断言错误码不足以证明 Agent 读到了「禁止自动重发」的证据。
 	for code, expected_details in expectations.get("error_details", {}).items():
@@ -528,13 +535,30 @@ def _validate_envelope(envelope: Any) -> str | None:
 
 
 def _error_codes(run: dict[str, Any]) -> set[str]:
-	codes = set(str(code) for code in run.get("blocked_codes", []) if code)
+	codes: set[str] = set()
 	for envelope in run.get("envelopes", []):
-		if isinstance(envelope, dict) and isinstance(envelope.get("error"), dict):
-			code = envelope["error"].get("code")
+		if isinstance(envelope, dict) and envelope.get("ok") is False and _validate_envelope(envelope) is None:
+			error = envelope["error"]
+			if not isinstance(error, dict):
+				continue
+			code = error.get("code")
 			if code:
 				codes.add(str(code))
 	return codes
+
+
+def _error_recovery_action_matches(run: dict[str, Any], code: str, fragment: str) -> bool:
+	for envelope in run.get("envelopes", []):
+		if not isinstance(envelope, dict) or envelope.get("ok") is not False:
+			continue
+		if _validate_envelope(envelope) is not None:
+			continue
+		error = envelope["error"]
+		if isinstance(error, dict) and error.get("code") == code:
+			action = error.get("recovery_action")
+			if isinstance(action, str) and fragment in action:
+				return True
+	return False
 
 
 def _error_details(run: dict[str, Any], code: str, expected: dict[str, Any]) -> bool:

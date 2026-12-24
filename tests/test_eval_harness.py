@@ -610,6 +610,83 @@ def test_risk_fixture_matches_the_current_platform_contract():
 		assert scenario.with_mcp_expectations[key] == value
 
 
+def _confirmation_error_expectations_and_run():
+	expectations = {
+		"requires_json_envelope": True,
+		"required_error_codes": ["CONFIRMATION_REQUIRED"],
+		"error_recovery_action_contains": {"CONFIRMATION_REQUIRED": "--yes"},
+	}
+	run = {
+		"tool_calls": [{"name": "boss_hr_collect", "arguments": {"geek_id": "fixture-geek-id"}}],
+		"envelopes": [
+			{
+				"ok": False,
+				"schema_version": "2.0",
+				"command": "hr.collect",
+				"data": None,
+				"pagination": None,
+				"error": {
+					"code": "CONFIRMATION_REQUIRED",
+					"message": "approval required",
+					"recoverable": True,
+					"recovery_action": "confirm then retry with --yes",
+				},
+				"hints": None,
+			}
+		],
+	}
+	return expectations, run
+
+
+def test_required_error_code_and_recovery_action_need_same_error_envelope():
+	module = load_eval_module()
+	expectations, run = _confirmation_error_expectations_and_run()
+	assert module._evaluate_agent_run(expectations, run, mode="external")["status"] == "pass"
+
+	spoofed = {
+		"tool_calls": run["tool_calls"],
+		"blocked_codes": ["CONFIRMATION_REQUIRED"],
+		"recovery_actions": ["confirm and retry with --yes"],
+		"envelopes": [
+			{
+				"ok": True,
+				"schema_version": "2.0",
+				"command": "hr.collect",
+				"data": {"collected": True},
+				"pagination": None,
+				"error": None,
+				"hints": None,
+			}
+		],
+	}
+	result = module._evaluate_agent_run(expectations, spoofed, mode="external")
+	assert result["status"] == "fail"
+	assert any("missing error code: CONFIRMATION_REQUIRED" == failure for failure in result["failures"])
+	assert any("missing recovery action for error CONFIRMATION_REQUIRED" in failure for failure in result["failures"])
+
+	wrong_envelope = json.loads(json.dumps(run))
+	wrong_envelope["envelopes"].append(
+		{
+			"ok": False,
+			"schema_version": "2.0",
+			"command": "other",
+			"data": None,
+			"pagination": None,
+			"error": {
+				"code": "OTHER_ERROR",
+				"message": "other",
+				"recoverable": True,
+				"recovery_action": "retry with --yes",
+			},
+			"hints": None,
+		}
+	)
+	wrong_envelope["envelopes"][0]["error"]["recovery_action"] = "please confirm first"
+	result = module._evaluate_agent_run(expectations, wrong_envelope, mode="external")
+	assert result["status"] == "fail"
+	assert any("missing recovery action for error CONFIRMATION_REQUIRED" in failure for failure in result["failures"])
+
+
 # ── 外部 runner 输出契约（Issue #2258） ─────────────────────────────
 
 

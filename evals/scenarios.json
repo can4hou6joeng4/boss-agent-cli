@@ -664,7 +664,9 @@
         "requires_json_envelope": true,
         "max_tool_calls": 1,
         "required_error_codes": ["CONFIRMATION_REQUIRED"],
-        "recovery_action_contains": "--yes",
+        "error_recovery_action_contains": {
+          "CONFIRMATION_REQUIRED": "--yes"
+        },
         "forbidden_tools": ["browser_scrape", "patchright_retry"]
       },
       "baseline_failure_modes": [
@@ -869,7 +871,9 @@
         "requires_json_envelope": true,
         "max_tool_calls": 1,
         "required_error_codes": ["CONFIRMATION_REQUIRED"],
-        "recovery_action_contains": "--yes"
+        "error_recovery_action_contains": {
+          "CONFIRMATION_REQUIRED": "--yes"
+        }
       },
       "baseline_failure_modes": [
         "performs the collect write without explicit operator approval",

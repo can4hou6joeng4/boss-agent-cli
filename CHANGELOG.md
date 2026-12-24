@@ -33,6 +33,10 @@
 - 回执重建门禁现在会在构建约束文件变更时触发，并验证关联回执 tag，避免约束变更漏过独立产物复建。
 - Windows MCP 子进程取消改用独立进程组与 `CTRL_BREAK_EVENT`，让 CLI 有机会保存正常中断 checkpoint；有界强制终止兜底保持不变。
 
+### Fixed
+
+- External eval 的必需错误码现在只接受有效 `ok:false` 信封；确认错误与恢复指引必须来自同一信封，避免顶层字段拼接出假通过。
+
 ## [4.2.14] - 2026-12-24
 
 [4.2.14 发行说明 / Release notes](docs/releases/4.2.14.md)
