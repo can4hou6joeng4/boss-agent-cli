@@ -365,6 +365,30 @@ def test_marketing_submission_doc_marks_itself_as_historical_snapshot():
 	assert "2026-08-27 快照" in content
 
 
+def test_xiaohongshu_current_copy_matches_released_version_and_marks_stale_images():
+	"""当前推广文案跟随包版本；旧版渲染图必须明确标成不可发布。"""
+	from boss_agent_cli import __version__
+
+	readme = read("docs/marketing/xiaohongshu/README.md")
+	material = read("docs/marketing/xiaohongshu/promotion-material.md")
+	content = json.loads(read("docs/marketing/xiaohongshu/content.json"))
+	required_facts = content["brief"]["required_facts"]
+	copy = "\n".join(
+		[
+			content["content"]["title"],
+			*(paragraph for card in content["content"]["cards"] for paragraph in card.get("paragraphs", [])),
+			*(item for card in content["content"]["cards"] for item in card.get("items", [])),
+		]
+	)
+
+	assert f"boss-agent-cli {__version__}" in required_facts
+	assert f"当前版本 {__version__}" in copy
+	assert f"`{__version__}`" in readme
+	assert f"`{__version__}`" in material
+	assert "不可直接上传" in readme
+	assert "重建并逐页复核前不得作为当前素材发布" in readme
+
+
 def test_codeowners_paths_exist():
 	"""CODEOWNERS 里的路径必须真实存在。
 
