@@ -222,6 +222,18 @@ def test_llms_txt_reports_current_version_and_counts():
 	assert f"{len(_load_mcp_tools())} implemented MCP tools" in content
 
 
+def test_llms_files_describe_stdout_and_data_boundaries_accurately():
+	for path in ("llms.txt", "demo/llms.txt"):
+		content = _read(path)
+		assert "structured results in non-interactive or Agent machine mode (excluding help and version output)" in content
+		assert "interactive TTY wizard renders to stderr and leaves stdout empty" in content
+		assert "No runtime telemetry is collected" in content
+		assert "Platform business requests are sent to BOSS Zhipin" in content
+		assert "remote AI" in content or "remote AI provider" in content
+		assert "data stays on this machine" not in content
+		assert "Every command emits" not in content
+
+
 def test_llms_txt_doc_links_resolve():
 	"""`llms.txt` 里的文档链接必须都指向仓库内真实存在的文件。"""
 	content = _read("llms.txt")

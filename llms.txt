@@ -24,11 +24,11 @@ Run `boss schema` (also supports `--format native | openai-tools | anthropic-too
 
 ## Contract
 
-Every command emits exactly one JSON envelope to stdout: `{ok, schema_version, command, data, pagination, error, hints}`. Logs and terminal displays go to stderr. `exit 0` ⇔ `ok=true`; `exit 1` ⇔ `ok=false` by default — opt-in `--exit-codes sysexits` maps error classes to sysexits codes (77 auth, 75 temp-fail, 78 config, 69 unavailable). Errors carry `code`, `recoverable` and `recovery_action`.
+When a command returns structured results in non-interactive or Agent machine mode (excluding help and version output), it emits exactly one JSON envelope to stdout: `{ok, schema_version, command, data, pagination, error, hints}`. The interactive TTY wizard renders to stderr and leaves stdout empty. Other logs go to stderr. `exit 0` ⇔ `ok=true`; `exit 1` ⇔ `ok=false` by default — opt-in `--exit-codes sysexits` maps error classes to sysexits codes (77 auth, 75 temp-fail, 78 config, 69 unavailable). Errors carry `code`, `recoverable` and `recovery_action`.
 
 ## Boundaries
 
-Platform risk codes or security pages stop the workflow and save a checkpoint; resume is explicit and user-driven. Do not bypass risk controls, parallelize requests, or retry indefinitely. Local-first: no telemetry, data stays on this machine.
+Platform risk codes or security pages stop the workflow and save a checkpoint; resume is explicit and user-driven. Do not bypass risk controls, parallelize requests, or retry indefinitely. No runtime telemetry is collected. Platform business requests are sent to BOSS Zhipin; when a remote AI provider is configured, AI prompts and context are sent to that provider. Local Ollama/vLLM requests go to the configured local service.
 
 ## Links
 
