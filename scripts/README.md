@@ -126,3 +126,14 @@ uv run scripts/package_portable.py --wheel dist/boss_agent_cli-*.whl   # 复用�
 ```bash
 uv run python scripts/update_contributors.py
 ```
+
+## generate_state_schema_snapshot.py
+
+生成 `cache/boss_agent.db` 的表结构快照，写入 `docs/maintainer/state-schema.snapshot.json`（`sqlite_master` 全部对象 DDL + 关键 PRAGMA，键排序、无时间戳、不含本机路径）。在临时目录用 `CacheStore` 走一遍全新库初始化路径导出，不触碰真实数据目录。
+
+```bash
+uv run python scripts/generate_state_schema_snapshot.py            # 写入快照文件
+uv run python scripts/generate_state_schema_snapshot.py --stdout   # 只打印不落盘
+```
+
+表结构变更后必须同 PR 重新生成快照，并按 `docs/maintainer/upgrade-guide.md` 写升级说明；守卫测试 `tests/test_state_schema_snapshot.py` 在快照漂移时失败。

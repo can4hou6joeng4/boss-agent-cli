@@ -1,0 +1,117 @@
+{
+	"meta": {
+		"database": "cache/boss_agent.db",
+		"note": "由 scripts/generate_state_schema_snapshot.py 生成；表结构变更后须同 PR 重新生成。",
+		"source": "src/boss_agent_cli/cache/store.py (CacheStore._init_tables)"
+	},
+	"objects": [
+		{
+			"name": "crawl_jobs_run_selector",
+			"sql": "CREATE UNIQUE INDEX crawl_jobs_run_selector ON crawl_jobs(run_id, selector)",
+			"type": "index"
+		},
+		{
+			"name": "workflow_steps_run_ordinal",
+			"sql": "CREATE INDEX workflow_steps_run_ordinal\n\t\t\t\t\tON workflow_steps(run_id, ordinal)",
+			"type": "index"
+		},
+		{
+			"name": "apply_records",
+			"sql": "CREATE TABLE apply_records (\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\taccount TEXT NOT NULL DEFAULT '',\n\t\t\t\tsecurity_id TEXT NOT NULL,\n\t\t\t\tapplied_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (account, job_id, security_id)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "candidate_action_claims",
+			"sql": "CREATE TABLE candidate_action_claims (\n\t\t\t\taccount TEXT NOT NULL DEFAULT '',\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\taction TEXT NOT NULL,\n\t\t\t\tsecurity_id TEXT NOT NULL DEFAULT '',\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL,\n\t\t\t\trecovery_id TEXT NOT NULL DEFAULT '',\n\t\t\t\tPRIMARY KEY (account, job_id, action)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "crawl_budget",
+			"sql": "CREATE TABLE crawl_budget (\n\t\t\t\t\tbudget_key TEXT PRIMARY KEY,\n\t\t\t\t\tlast_request_at REAL NOT NULL\n\t\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "crawl_jobs",
+			"sql": "CREATE TABLE crawl_jobs (\n\t\t\t\trun_id TEXT NOT NULL,\n\t\t\t\tjob_key TEXT NOT NULL,\n\t\t\t\tselector TEXT,\n\t\t\t\tpage_no INTEGER NOT NULL,\n\t\t\t\tpayload TEXT NOT NULL,\n\t\t\t\tdetail_done INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tupdated_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (run_id, job_key)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "crawl_runs",
+			"sql": "CREATE TABLE crawl_runs (\n\t\t\t\trun_id TEXT PRIMARY KEY,\n\t\t\t\tparams TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tstop_requested INTEGER NOT NULL DEFAULT 0,\n\t\t\t\trequests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tdetail_requests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\telapsed_seconds INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tnext_page INTEGER NOT NULL,\n\t\t\t\tlist_finished INTEGER NOT NULL DEFAULT 0,\n\t\t\t\toutput_dir TEXT NOT NULL,\n\t\t\t\terror TEXT NOT NULL DEFAULT '',\n\t\t\t\thook_results TEXT NOT NULL DEFAULT '[]',\n\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "greet_records",
+			"sql": "CREATE TABLE greet_records (\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\taccount TEXT NOT NULL DEFAULT '',\n\t\t\t\tsecurity_id TEXT NOT NULL,\n\t\t\t\tgreeted_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (account, job_id, security_id)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "job_desc_cache",
+			"sql": "CREATE TABLE job_desc_cache (\n\t\t\t\tjob_id TEXT PRIMARY KEY,\n\t\t\t\tdescription TEXT NOT NULL,\n\t\t\t\tcreated_at REAL NOT NULL\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "recruiter_applications",
+			"sql": "CREATE TABLE recruiter_applications (\n\t\t\t\tid TEXT PRIMARY KEY,\n\t\t\t\tgeek_id TEXT,\n\t\t\t\tjob_id TEXT,\n\t\t\t\tstatus TEXT,\n\t\t\t\tresume_shared INTEGER DEFAULT 0,\n\t\t\t\tapplied_at TEXT,\n\t\t\t\tcached_at TEXT\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "recruiter_greet_records",
+			"sql": "CREATE TABLE recruiter_greet_records (\n\t\t\t\tgeek_id TEXT NOT NULL,\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (geek_id, job_id)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "recruiter_jobs",
+			"sql": "CREATE TABLE recruiter_jobs (\n\t\t\t\tjob_id TEXT PRIMARY KEY,\n\t\t\t\ttitle TEXT,\n\t\t\t\tstatus TEXT,\n\t\t\t\tapplicant_count INTEGER DEFAULT 0,\n\t\t\t\tcached_at TEXT\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "recruiter_location_records",
+			"sql": "CREATE TABLE recruiter_location_records (\n\t\t\t\tfriend_id TEXT NOT NULL PRIMARY KEY,\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\tname TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "resume_job_links",
+			"sql": "CREATE TABLE resume_job_links (\n\t\t\t\tresume_name TEXT NOT NULL,\n\t\t\t\tsecurity_id TEXT NOT NULL,\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\tjob_title TEXT NOT NULL,\n\t\t\t\tcompany TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL DEFAULT 'prepared',\n\t\t\t\tnotes TEXT DEFAULT '',\n\t\t\t\tlinked_at REAL NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (resume_name, security_id, job_id)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "saved_searches",
+			"sql": "CREATE TABLE saved_searches (\n\t\t\t\tname TEXT PRIMARY KEY,\n\t\t\t\tparams TEXT NOT NULL,\n\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "search_cache",
+			"sql": "CREATE TABLE search_cache (\n\t\t\t\tcache_key TEXT PRIMARY KEY,\n\t\t\t\tresponse TEXT NOT NULL,\n\t\t\t\tcreated_at REAL NOT NULL\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "shortlist_records",
+			"sql": "CREATE TABLE shortlist_records (\n\t\t\t\tsecurity_id TEXT NOT NULL,\n\t\t\t\tjob_id TEXT NOT NULL,\n\t\t\t\ttitle TEXT NOT NULL,\n\t\t\t\tcompany TEXT NOT NULL,\n\t\t\t\tcity TEXT NOT NULL,\n\t\t\t\tsalary TEXT NOT NULL,\n\t\t\t\tsource TEXT NOT NULL,\n\t\t\t\ttags TEXT DEFAULT '',\n\t\t\t\tnote TEXT DEFAULT '',\n\t\t\t\tlid TEXT NOT NULL DEFAULT '',\n\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (security_id, job_id)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "watch_hits",
+			"sql": "CREATE TABLE watch_hits (\n\t\t\t\tsearch_name TEXT NOT NULL,\n\t\t\t\tjob_key TEXT NOT NULL,\n\t\t\t\tpayload TEXT NOT NULL,\n\t\t\t\tfirst_seen_at REAL NOT NULL,\n\t\t\t\tlast_seen_at REAL NOT NULL,\n\t\t\t\tPRIMARY KEY (search_name, job_key)\n\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "workflow_runs",
+			"sql": "CREATE TABLE workflow_runs (\n\t\t\t\t\trun_id TEXT PRIMARY KEY,\n\t\t\t\t\trole TEXT NOT NULL,\n\t\t\t\t\tplatform TEXT NOT NULL,\n\t\t\t\t\tgoal TEXT NOT NULL,\n\t\t\t\t\tmode TEXT NOT NULL,\n\t\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\t\tcurrent_step TEXT,\n\t\t\t\t\tparams TEXT NOT NULL,\n\t\t\t\t\tlast_result TEXT,\n\t\t\t\t\terror TEXT,\n\t\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t\t)",
+			"type": "table"
+		},
+		{
+			"name": "workflow_steps",
+			"sql": "CREATE TABLE workflow_steps (\n\t\t\t\t\trun_id TEXT NOT NULL,\n\t\t\t\t\tstep_name TEXT NOT NULL,\n\t\t\t\t\tordinal INTEGER NOT NULL,\n\t\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\t\tresult TEXT,\n\t\t\t\t\terror TEXT,\n\t\t\t\t\tstarted_at REAL,\n\t\t\t\t\tfinished_at REAL,\n\t\t\t\t\tPRIMARY KEY (run_id, step_name)\n\t\t\t\t)",
+			"type": "table"
+		}
+	],
+	"pragma": {
+		"foreign_keys": 0,
+		"integrity_check": "ok",
+		"legacy_alter_table": 0,
+		"recursive_triggers": 0,
+		"user_version": 0
+	},
+	"sqlite_master_rows": 20
+}

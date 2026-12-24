@@ -59,6 +59,17 @@
 
 涉及 SQLite 结构变更的 PR，附带「旧库升级」与「全新库初始化」两条路径的回归测试；涉及登录态或配置格式的，附带旧文件可读性测试。
 
+## 表结构快照与漂移守卫
+
+`cache/boss_agent.db` 的完整表结构快照登记在 `docs/maintainer/state-schema.snapshot.json`（含 `sqlite_master` 全部对象 DDL 与关键 PRAGMA，键排序、无时间戳、不含本机路径）。守卫测试 `tests/test_state_schema_snapshot.py` 在临时目录按当前代码建库导出结构，与该快照逐键比对：表结构变了而快照没更新即失败。
+
+开发者动作：
+
+- 改动 `CacheStore._init_tables` 或任一 `_migrate_*` 迁移后，重新生成快照：`uv run python scripts/generate_state_schema_snapshot.py`，并把再生成结果与本 PR 的 schema 变更一起提交。
+- 快照更新与 schema 变更必须在**同一 PR**；若变更对外可感知（旧库升级路径、数据语义、需用户动作），同时按本文件上文写升级说明与迁移映射。
+- 兼容性判定沿用「本地状态的兼容原则」：只增不改旧语义的加列属非破坏性，但快照仍须更新；重建主键、删列、改语义属破坏性，必须给出降级/迁移路径或明确的重新初始化指引。
+- 守卫失败且变更并非有意时，先怀疑迁移代码本身出错，不要为了绿灯顺手更新快照。
+
 ## 与 release-checklist 的挂接点
 
 - [发布清单](release-checklist.md)第 1 节（Confirm scope）在合入前核对：本 PR 若含破坏性变更，`docs/releases/<version>.md` 与迁移映射已就位并被链接。
