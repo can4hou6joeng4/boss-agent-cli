@@ -226,6 +226,7 @@ def probe_egress(
 			# 都返回 unknown（Issue #2278）。
 			client = httpx.Client(timeout=10)
 		response = client.get(target)
+		response.raise_for_status()
 		payload = response.json()
 	except Exception as exc:
 		return EgressVerdict(status="unknown", detail=f"出口探测失败：{type(exc).__name__}")
