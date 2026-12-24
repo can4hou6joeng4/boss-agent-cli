@@ -190,6 +190,25 @@ _REGISTRY: dict[str, type[Platform]] = {
 }
 ```
 
+### Step 3.5: wire up client construction in `platforms/factory.py`
+
+`_REGISTRY` only decides the *platform class*; the internal client is constructed
+in `platforms/factory.py`, and the two are **independent gates**. The factory
+only returns a matching client for platforms whose construction is already wired
+up (`_CANDIDATE_CLIENT_PLATFORMS` / `_RECRUITER_CLIENT_PLATFORMS`); a platform
+that is registered in `_REGISTRY` but not wired up raises an explicit
+`NotImplementedError` when instantiated, instead of silently receiving zhipin's
+`BossClient` (Issue #3631). When onboarding a new platform:
+
+1. Add a client-construction branch for the platform name in
+   `factory._build_client` / `build_recruiter_platform_instance` (or fold the
+   client factories into the registry — pick one and keep both sides aligned);
+2. Add the platform name to `_CANDIDATE_CLIENT_PLATFORMS` (and to
+   `_RECRUITER_CLIENT_PLATFORMS` on the recruiter side as well);
+3. Platforms without a browser channel need no extra handling: non-auto sources
+   already raise `BrowserSourceUnsupported` (→ `NOT_SUPPORTED`) via the existing
+   guard.
+
 ### Step 4: contract tests in `tests/test_<name>_stub.py`
 
 Cover:
