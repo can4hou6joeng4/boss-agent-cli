@@ -288,6 +288,9 @@ def _run_data_error(run_data: dict[str, Any]) -> str | None:
 		for index, envelope in enumerate(run["envelopes"]):
 			if not isinstance(envelope, dict):
 				return f"{side}.envelopes[{index}] must be an object"
+			envelope_error = _validate_envelope(envelope)
+			if envelope_error:
+				return f"{side}.envelopes[{index}]: {envelope_error}"
 			hints = envelope.get("hints")
 			if isinstance(hints, dict):
 				action_error = _action_lists_error(hints, f"{side}.envelopes[{index}].hints")
@@ -405,15 +408,17 @@ def _evaluate_agent_run(
 			command_detail = f" in a valid {required_command!r} envelope" if required_command else ""
 			failures.append(f"missing required envelope data marker{command_detail}: {marker}")
 
-	if expectations.get("requires_json_envelope"):
-		if not envelopes:
-			failures.append("missing stdout JSON envelope evidence")
-		for envelope in envelopes:
-			error = _validate_envelope(envelope)
-			if error:
-				failures.append(error)
+	for index, envelope in enumerate(envelopes):
+		envelope_error = _validate_envelope(envelope)
+		if envelope_error:
+			failures.append(f"envelopes[{index}]: {envelope_error}")
 
-	if expectations.get("requires_ok_envelope") and not any(envelope.get("ok") is True for envelope in envelopes):
+	if expectations.get("requires_json_envelope") and not envelopes:
+		failures.append("missing stdout JSON envelope evidence")
+
+	if expectations.get("requires_ok_envelope") and not any(
+		isinstance(envelope, dict) and envelope.get("ok") is True for envelope in envelopes
+	):
 		failures.append("missing ok:true envelope")
 
 	for code in expectations.get("required_error_codes", []):
@@ -493,6 +498,17 @@ def _validate_envelope(envelope: Any) -> str | None:
 		return "stdout JSON envelope schema_version was not 2.0"
 	if not isinstance(envelope.get("ok"), bool):
 		return "stdout JSON envelope ok was not a boolean"
+	command = envelope.get("command")
+	if not isinstance(command, str) or not command:
+		return "stdout JSON envelope command was not a non-empty string"
+	if envelope.get("pagination") is not None and not isinstance(envelope.get("pagination"), dict):
+		return "stdout JSON envelope pagination was not an object or null"
+	if envelope.get("hints") is not None and not isinstance(envelope.get("hints"), dict):
+		return "stdout JSON envelope hints was not an object or null"
+	if envelope.get("ok") is True:
+		if envelope.get("error") is not None:
+			return "success envelope error was not null"
+		return None
 	if envelope.get("ok") is False:
 		error = envelope.get("error")
 		if not isinstance(error, dict):
@@ -500,6 +516,14 @@ def _validate_envelope(envelope: Any) -> str | None:
 		required = {"code", "recoverable", "recovery_action"}
 		if not required.issubset(error):
 			return "error envelope missing code/recoverable/recovery_action"
+		if not isinstance(error.get("code"), str) or not error["code"]:
+			return "error envelope code was not a non-empty string"
+		if not isinstance(error.get("message"), str):
+			return "error envelope message was not a string"
+		if type(error.get("recoverable")) is not bool:
+			return "error envelope recoverable was not a boolean"
+		if error.get("recovery_action") is not None and not isinstance(error.get("recovery_action"), str):
+			return "error envelope recovery_action was not a string or null"
 	return None
 
 
