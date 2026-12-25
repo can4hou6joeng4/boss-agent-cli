@@ -10,6 +10,8 @@ mkdir "$out"
 src=$(mktemp -d)
 trap 'rm -rf "$src"' EXIT
 git archive HEAD | tar -x -C "$src"
-SOURCE_DATE_EPOCH="$epoch" uv build --python "$python" --build-constraints "$src/release-receipts/$tag.constraints" \
+constraints="$src/release-receipts/$tag.constraints"
+python3 -c 'import os, stat, sys; path = sys.argv[1]; sys.exit(0 if stat.S_ISREG(os.lstat(path).st_mode) else "build constraints are not a regular file")' "$constraints"
+SOURCE_DATE_EPOCH="$epoch" uv build --python "$python" --build-constraints "$constraints" \
   --no-create-gitignore --wheel --sdist --out-dir "$out" "$src"
 python3 scripts/release_receipt.py "$tag" --artifacts "$out"
