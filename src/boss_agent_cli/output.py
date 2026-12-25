@@ -356,24 +356,20 @@ def _loose_host_after_userinfo_matches(host: str) -> bool:
 
 def _redact_url_userinfo(match: re.Match[str]) -> str:
 	userinfo = match.group("userinfo")
-	authority_end = len(userinfo)
-	for marker in "/?#":
-		position = userinfo.find(marker)
-		if position >= 0:
-			authority_end = min(authority_end, position)
-	at = userinfo[:authority_end].rfind("@")
-	if at <= 0:
-		return match.group(0)
-	password, host = userinfo[:at], userinfo[at + 1:]
-	if "/" in password or "@" in password:
-		# 多 @ 的单标签主机仍按 userinfo 处理；含 / 时必须能确认是域名 / 端口。
-		if _HOST_AFTER_USERINFO.match(host) is None and not (
-			"@" in password and _loose_host_after_userinfo_matches(host)
-		):
-			return match.group(0)
-	elif not _loose_host_after_userinfo_matches(host):
-		return match.group(0)
-	return f"{match.group('prefix')}{_REDACTED}@{host}"
+	for at in (position for position, char in enumerate(userinfo) if char == "@"):
+		if at <= 0:
+			continue
+		password, host = userinfo[:at], userinfo[at + 1:]
+		if "/" in password or "@" in password:
+			# 多 @ 的单标签主机仍按 userinfo 处理；含 / 时必须能确认是域名 / 端口。
+			if _HOST_AFTER_USERINFO.match(host) is None and not (
+				"@" in password and _loose_host_after_userinfo_matches(host)
+			):
+				continue
+		elif not _loose_host_after_userinfo_matches(host):
+			continue
+		return f"{match.group('prefix')}{_REDACTED}@{host}"
+	return match.group(0)
 
 
 #: 没有冒号的 userinfo（`scheme://token@host`）：凭据当用户名、没有口令段，
