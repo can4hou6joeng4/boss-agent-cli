@@ -329,19 +329,48 @@ _LOOSE_HOST_AFTER_USERINFO = re.compile(
 )
 
 
+def _loose_host_after_userinfo_matches(host: str) -> bool:
+	authority, separator, _ = host.partition("/")
+	if not separator:
+		authority, separator, _ = host.partition("?")
+	if not separator:
+		authority, separator, _ = host.partition("#")
+	if not authority or "@" in authority:
+		return False
+	if _LOOSE_HOST_AFTER_USERINFO.match(authority) is not None:
+		return True
+	if any(char in authority for char in "[]\\") or authority.count(":") > 1:
+		return False
+	name, separator, port = authority.partition(":")
+	if separator and (not port.isdigit() or int(port) > 65535):
+		return False
+	if not name:
+		return False
+	try:
+		name.encode("idna").decode("ascii")
+	except UnicodeError:
+		return False
+	return True
+
+
 def _redact_url_userinfo(match: re.Match[str]) -> str:
 	userinfo = match.group("userinfo")
-	at = userinfo.rfind("@")
+	authority_end = len(userinfo)
+	for marker in "/?#":
+		position = userinfo.find(marker)
+		if position >= 0:
+			authority_end = min(authority_end, position)
+	at = userinfo[:authority_end].rfind("@")
 	if at <= 0:
 		return match.group(0)
 	password, host = userinfo[:at], userinfo[at + 1:]
 	if "/" in password or "@" in password:
 		# 多 @ 的单标签主机仍按 userinfo 处理；含 / 时必须能确认是域名 / 端口。
 		if _HOST_AFTER_USERINFO.match(host) is None and not (
-			"@" in password and _LOOSE_HOST_AFTER_USERINFO.match(host)
+			"@" in password and _loose_host_after_userinfo_matches(host)
 		):
 			return match.group(0)
-	elif _LOOSE_HOST_AFTER_USERINFO.match(host) is None:
+	elif not _loose_host_after_userinfo_matches(host):
 		return match.group(0)
 	return f"{match.group('prefix')}{_REDACTED}@{host}"
 
@@ -356,9 +385,14 @@ _URL_TOKEN_USERINFO = re.compile(
 
 def _redact_token_userinfo(match: re.Match[str]) -> str:
 	userinfo = match.group("userinfo")
-	at = userinfo.rfind("@")
+	authority_end = len(userinfo)
+	for marker in "/?#":
+		position = userinfo.find(marker)
+		if position >= 0:
+			authority_end = min(authority_end, position)
+	at = userinfo[:authority_end].rfind("@")
 	host = userinfo[at + 1:]
-	if at <= 0 or _LOOSE_HOST_AFTER_USERINFO.match(host) is None:
+	if at <= 0 or not _loose_host_after_userinfo_matches(host):
 		return match.group(0)
 	return f"{match.group('prefix')}{_REDACTED}@{host}"
 
