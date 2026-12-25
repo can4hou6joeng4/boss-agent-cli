@@ -1,0 +1,30 @@
+{
+  "_comment": "测试 skip 治理基线（tests/test_skip_governance.py 维护）。每类平台/环境相关的合法 skip 登记容量上限与复核期限：同类计数超过 count 即失败（新增同类 skip 必须走登记评审，更新本文件并给出理由）；review-by 过期即失败（到期必须人工复核该类 skip 是否仍必要，续期或删减）。基线只许收紧不许放宽：调大 count 或延后 review-by 的提交必须在评审中说明原因。",
+  "categories": {
+    "windows-nt": {
+      "count": 57,
+      "review-by": "2027-03-31",
+      "reason": "Windows 专属行为差异（路径语义、控制台编码、taskkill 等）在 POSIX runner 上无法验证，跳过属预期；定期复核能否用 mock/契约测试替代。"
+    },
+    "fs-feature": {
+      "count": 38,
+      "review-by": "2027-03-31",
+      "reason": "依赖文件系统特性（FIFO、符号链接、硬链接、大小写敏感、非 UTF-8 文件名），CI 镜像或本地 FS 不支持时跳过属预期。"
+    },
+    "environment-capability": {
+      "count": 12,
+      "review-by": "2027-03-31",
+      "reason": "依赖运行环境能力（git 工作副本、SQLite dbstat、pwd 数据库、/dev/zero、解释器整数上限、macOS 文件旗标、锁定 Click 版本等），环境不满足时跳过属预期。"
+    },
+    "external-tool": {
+      "count": 15,
+      "review-by": "2027-03-31",
+      "reason": "依赖外部工具（node 等）执行离线脚本回归，工具缺失时跳过属预期。"
+    },
+    "root-or-perm": {
+      "count": 5,
+      "review-by": "2027-03-31",
+      "reason": "权限位语义在 root 或特定平台（Windows ACL）下不成立，跳过属预期。"
+    }
+  }
+}

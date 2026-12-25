@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增两个测试守卫：`postmortem/` 索引守卫（`tests/test_postmortem_index_guard.py`，校验索引覆盖每篇复盘、编号连续、模板元信息格式，补上此前「索引由人工维护、暂无脚本校验」的缺口）；测试跳过治理守卫（`tests/test_skip_governance.py` + `tests/skip-governance-baseline.json`，对 tests/ 下全部 `skip`/`skipif` 按平台/环境类别登记容量上限与复核期限，未归类新增、容量溢出、复核过期、死条目都会让 CI 红灯）。
+
 ## [4.2.17] - 2026-12-25
 
 [4.2.17 发行说明 / Release notes](docs/releases/4.2.17.md)
