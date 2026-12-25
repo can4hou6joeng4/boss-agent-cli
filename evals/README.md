@@ -111,6 +111,8 @@ runner 失败、超时、返回非 JSON 或缺少可比较数据时，评估记�
 
 `external` 模式还有一个总预算（`--deadline`，默认 3600 秒，上限 11700 秒）：总预算优先于单场景 `--timeout`，最后一个场景只使用剩余预算；预算耗尽后未运行的场景直接记为 `deadline_exceeded` 并计入失败，不会继续启动 runner。
 
+单场景可以用 `--max-attempts` 有限重试（默认 1 即不重试，上限 5）。只有 `timeout` 与执行层 `OSError` 这类瞬态失败会重试；`contract_error`（输出超限、返回非 JSON、非法 UTF-8）是确定性失败，重试没有意义，因此只运行一次。每次重试前都会重新检查总预算，预算不足即停止重试并按 `deadline_exceeded` 收口；耗尽尝试后的诊断会标注 `attempt N of M`。
+
 进程非零退出时，报告仅记录 `runner_error` 与数值返回码，不保存原始 stdout/stderr；执行层抛出 `OSError` 时，仅记录 `runner_error` 与固定诊断，不保存异常详情。失败场景的基线保持 `not_evaluated`，其余场景继续评分。这不代表整份报告已脱敏：场景文本、评分失败信息与结果路径仍需由调用方检查，输入应使用合成数据或预先脱敏的记录。
 
 ## 运行边界

@@ -1505,3 +1505,208 @@ def test_windows_terminate_ignores_taskkill_failure(monkeypatch, error):
 	module._terminate_process_tree(process)
 
 	process.kill.assert_called_once_with()
+
+
+@pytest.mark.parametrize("max_attempts", [0, -1, 6, True, 1.5, "2"])
+def test_external_runner_max_attempts_is_bounded(max_attempts, tmp_path):
+	module = load_eval_module()
+	with pytest.raises(ValueError, match="external runner attempts"):
+		module.run_external_eval(
+			[], runner_cmd=["runner"], results_dir=tmp_path, max_attempts=max_attempts
+		)
+
+
+@pytest.mark.parametrize("value", ["abc", "-1", "0", "6"])
+def test_external_runner_cli_rejects_invalid_max_attempts(capsys, value):
+	module = load_eval_module()
+	with pytest.raises(SystemExit) as raised:
+		module.main(["--mode", "external", "--runner-cmd", "runner", "--max-attempts", value])
+	assert raised.value.code == 2
+	assert "external runner attempts" in capsys.readouterr().err
+
+
+def test_external_runner_default_max_attempts_does_not_retry(tmp_path):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	calls = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		raise module.subprocess.TimeoutExpired("runner", timeout)
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+	)
+
+	# 默认不重试：只调用一次，且报告不带尝试次数标注。
+	assert len(calls) == 1
+	assert report["scenarios"][0]["with_mcp"]["status"] == "timeout"
+	assert "attempt" not in report["scenarios"][0]["with_mcp"]["failures"][0]
+
+
+def test_external_eval_retries_timeout_then_succeeds(tmp_path):
+	"""timeout 属于瞬态失败：第二次尝试成功即判定通过。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	attempts = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		attempts.append(timeout)
+		if len(attempts) == 1:
+			raise module.subprocess.TimeoutExpired("runner", timeout)
+		return module.CommandResult(returncode=0, stdout=json.dumps(_fixture_payload(input)[1]), stderr="")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=2,
+	)
+
+	assert len(attempts) == 2
+	assert report["summary"]["passed"] == 1
+
+
+def test_external_eval_reports_attempt_count_when_retries_exhausted(tmp_path):
+	"""重试耗尽后仍收口为 timeout，并在 failures 里标注尝试次数。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	attempts = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		attempts.append(timeout)
+		raise module.subprocess.TimeoutExpired("runner", timeout)
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=2,
+	)
+
+	assert len(attempts) == 2
+	assert report["scenarios"][0]["with_mcp"]["status"] == "timeout"
+	assert "attempt 2 of 2" in report["scenarios"][0]["with_mcp"]["failures"][0]
+
+
+def test_external_eval_does_not_retry_contract_error(tmp_path):
+	"""输出超限是确定性失败：不重试，只调用一次。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	calls = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		raise module.RunnerOutputLimitError("stdout", 1024)
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=3,
+	)
+
+	assert len(calls) == 1
+	assert report["scenarios"][0]["with_mcp"]["status"] == "contract_error"
+
+
+def test_external_eval_does_not_retry_oserror_contract_boundary(tmp_path):
+	"""非法 UTF-8 属于契约失败：不重试，只调用一次。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	calls = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=3,
+	)
+
+	assert len(calls) == 1
+	assert report["scenarios"][0]["with_mcp"]["status"] == "contract_error"
+
+
+def test_external_eval_retries_oserror_and_reports_runner_error(tmp_path):
+	"""OSError 属于瞬态失败：重试耗尽后收口为 runner_error 并标注尝试次数。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	calls = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		raise OSError("spawn failed")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=2,
+	)
+
+	assert len(calls) == 2
+	assert report["scenarios"][0]["with_mcp"]["status"] == "runner_error"
+	assert "attempt 2 of 2" in report["scenarios"][0]["with_mcp"]["failures"][0]
+
+
+def test_external_eval_stops_retrying_when_deadline_exhausted(tmp_path, monkeypatch):
+	"""剩余预算耗尽时不再重试，直接按 deadline_exceeded 收口。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	clock = {"now": 0.0}
+	attempts = []
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		attempts.append(timeout)
+		clock["now"] += 600.0
+		raise module.subprocess.TimeoutExpired("runner", timeout)
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		timeout_seconds=900,
+		deadline_seconds=600,
+		max_attempts=3,
+	)
+
+	# 第一次尝试跑满预算后，重试前的预算检查即中止，不再消耗后续尝试。
+	assert len(attempts) == 1
+	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
+
+
+@pytest.mark.parametrize("max_attempts", [1, 5])
+def test_external_runner_accepts_max_attempts_bounds(tmp_path, max_attempts):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	calls = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		return module.CommandResult(returncode=0, stdout=json.dumps(_fixture_payload(input)[1]), stderr="")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		max_attempts=max_attempts,
+	)
+
+	assert len(calls) == 1
+	assert report["summary"]["passed"] == 1
