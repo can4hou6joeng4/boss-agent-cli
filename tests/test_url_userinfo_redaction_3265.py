@@ -19,6 +19,13 @@ def test_password_with_slash_is_fully_redacted() -> None:
     )
 
 
+def test_password_with_slash_preserves_path_at_sign() -> None:
+    assert (
+        redact_sensitive_text("https://alice:p/ss@proxy.example/v1/a@b")
+        == "https://alice:[REDACTED]@proxy.example/v1/a@b"
+    )
+
+
 def test_existing_userinfo_shapes_are_preserved() -> None:
     assert (
         redact_sensitive_text("https://alice:s3cretPass@proxy.example/v1")
