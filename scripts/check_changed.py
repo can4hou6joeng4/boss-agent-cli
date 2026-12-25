@@ -238,7 +238,9 @@ def select_checks(hits: dict[str, RuleHit]) -> Selected:
 				f"命令面暴露到 MCP（{' '.join(p for p in hit.files if p.endswith(('register.py', 'mcp_tools.py', 'mcp_args.py')))}）",
 			)
 		if rule.tests:
-			pytest_batch.extend(rule.tests)
+			for test in rule.tests:
+				if test not in pytest_batch:
+					pytest_batch.append(test)
 			pytest_reasons.append(f"命中{facet}：{' '.join(hit.files)}")
 
 	flush_pytest()
