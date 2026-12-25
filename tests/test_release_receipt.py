@@ -64,6 +64,21 @@ def test_incomplete_or_changed_batch_stops(sample, fault):
 	assert result.returncode != 0 and "Release receipt rejected" in result.stderr
 
 
+def test_receipt_symlink_is_rejected(sample, tmp_path):
+	invoke, _, receipt = sample
+	target = tmp_path / "outside.toml"
+	target.write_text(receipt.read_text(encoding="utf-8"), encoding="utf-8")
+	receipt.unlink()
+	try:
+		receipt.symlink_to(target)
+	except OSError as exc:
+		pytest.skip(f"symlink creation unavailable: {exc}")
+
+	result = invoke("--epoch")
+	assert result.returncode != 0
+	assert "receipt is not a regular file" in result.stderr
+
+
 def test_all_publishers_receive_the_verified_batch():
 	workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
 	assert workflow["permissions"] == {"contents": "read"}
