@@ -8,6 +8,10 @@
 
 - External eval runner 现在有界执行：stdout 与 stderr 各限 1 MiB，超限即终止进程树并收口为 `contract_error`，不在成功路径静默截断；跨平台清理进程树，POSIX 对进程组发 `SIGKILL` 以回收仍继承输出管道的后代，Windows 用 `taskkill /T /F` 尽力清理并记录父进程先退出时可能残留孤立后代的已知限制；`text=False` 保留 `subprocess` 的 bytes 返回契约，`text=True` 按 UTF-8 解码。
 
+### Fixed
+
+- 补充 external eval runner Windows 清理路径的 mock 测试：验证 `taskkill /PID /T /F` 调用参数与失败竞态下仍会 `process.kill()` 兜底；纯测试改动，无生产代码变更。
+
 ## [4.2.15] - 2026-12-25
 
 [4.2.15 发行说明 / Release notes](docs/releases/4.2.15.md)
