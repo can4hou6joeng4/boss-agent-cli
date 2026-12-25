@@ -424,6 +424,79 @@ def test_at_file_permission_error_returns_envelope(tmp_path, monkeypatch):
 	assert "读取" in parsed["error"]["message"]
 
 
+
+def test_at_file_exceeding_size_limit_returns_envelope(tmp_path, monkeypatch):
+	"""@file 超过字节上限时按 INVALID_PARAM 拒绝，错误信息给出实际大小与上限"""
+	from boss_agent_cli.commands import ai_cmd
+
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+
+	limit = ai_cmd._MAX_AI_FILE_ARGUMENT_BYTES
+	captured: list[str] = []
+	original_read_text = Path.read_text
+
+	def _capture_read_text(self, *args, **kwargs):
+		if str(self) == str(jd_file):
+			captured.append("read_text")
+		return original_read_text(self, *args, **kwargs)
+
+	monkeypatch.setattr(Path, "read_text", _capture_read_text)
+
+	jd_file = tmp_path / "huge.txt"
+	with jd_file.open("w", encoding="utf-8") as fh:
+		fh.truncate(limit + 1)
+
+	result = _invoke(runner, tmp_path, ["analyze-jd", f"@{jd_file}", "--resume", "test-resume"])
+
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert str(limit + 1) in parsed["error"]["message"]
+	assert str(limit) in parsed["error"]["message"]
+	# 预检必须发生在读取之前：超限文件的内容不应被读进内存。
+	assert captured == []
+
+
+def test_at_file_at_size_limit_passes_precheck(tmp_path, monkeypatch):
+	"""恰好等于上限的 @file 通过预检并正常读取内容"""
+	from boss_agent_cli.commands import ai_cmd
+
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+
+	limit = ai_cmd._MAX_AI_FILE_ARGUMENT_BYTES
+	jd_file = tmp_path / "exact.txt"
+	with jd_file.open("w", encoding="utf-8") as fh:
+		fh.truncate(limit)
+
+	with patch("boss_agent_cli.ai.service.httpx.post", return_value=_mock_ai_response({"match_score": 60})):
+		result = _invoke(runner, tmp_path, ["analyze-jd", f"@{jd_file}", "--resume", "test-resume"])
+
+	assert result.exit_code == 0
+	parsed = json.loads(result.output)
+	assert parsed["data"]["match_score"] == 60
+
+
+def test_at_file_plain_argument_unaffected_by_size_limit(tmp_path, monkeypatch):
+	"""非 @ 的普通文本参数不经过文件预检，行为不受上限影响"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+
+	long_text = "需要五年经验的后端工程师" * 40000
+	assert len(long_text.encode("utf-8")) > 1024 * 1024
+
+	with patch("boss_agent_cli.ai.service.httpx.post", return_value=_mock_ai_response({"match_score": 55})):
+		result = _invoke(runner, tmp_path, ["analyze-jd", long_text, "--resume", "test-resume"])
+
+	assert result.exit_code == 0
+	parsed = json.loads(result.output)
+	assert parsed["data"]["match_score"] == 55
+
+
 # ── markdown 代码块包裹的 JSON ────────────────────────────
 
 
