@@ -2,9 +2,9 @@
 
 > **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
 >
-> **Current facts (2026-12-25):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The release candidate version is 4.2.17; verify the tag, PyPI, and GitHub Release channels before submitting. Re-check `boss schema` and package channels before submitting.
+> **Current facts (2026-12-26):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The release candidate version is 4.2.18; verify the tag, PyPI, and GitHub Release channels before submitting. Re-check `boss schema` and package channels before submitting.
 
-本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-25（命令 / 工具计数已复核为 39 / 16 / 92；当前发布版本与渠道状态见上方；投稿文案见下方）。
+本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-26（命令 / 工具计数已复核为 39 / 16 / 92；当前发布版本与渠道状态见上方；投稿文案见下方）。
 
 ## 项目一句话介绍
 
@@ -51,8 +51,8 @@
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
 - [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [ ] 发布到 PyPI（`pip install boss-agent-cli`；候选版本 4.2.17，待 tag 与 CI 完成后核对）
-- [ ] GitHub Release 规范（候选版本 4.2.17，待 tag 与 CI 完成后核对）
+- [ ] 发布到 PyPI（`pip install boss-agent-cli`；候选版本 4.2.18，待 tag 与 CI 完成后核对）
+- [ ] GitHub Release 规范（候选版本 4.2.18，待 tag 与 CI 完成后核对）
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板
