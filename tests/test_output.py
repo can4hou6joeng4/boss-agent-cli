@@ -994,6 +994,19 @@ def test_redaction_leaves_urls_without_userinfo_password(text):
 
 
 @pytest.mark.parametrize(
+	"text",
+	[
+		"https://user:pass@foo_bar.例子/",
+		"https://user:pass@例子.测试:１２３/",
+		"https://token@foo_bar.例子/",
+		"https://token@例子.测试:１２３/",
+	],
+)
+def test_redaction_rejects_nonstandard_unicode_authority(text):
+	assert redact_sensitive_text(text) == text
+
+
+@pytest.mark.parametrize(
 	("text", "expected"),
 	[
 		("https://user:pass@example.com/a@b", "https://user:[REDACTED]@example.com/a@b"),
