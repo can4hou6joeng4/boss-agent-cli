@@ -123,7 +123,7 @@ For vLLM: start a local OpenAI-compatible server, then run `boss ai local config
 |---------|--------------|
 | `boss ai local status` | Show the local model configuration, recommendations, and import registry |
 | `boss ai local configure --runtime ollama\|vllm --model <model-name>` | Configure a local OpenAI-compatible model service; `--base-url` falls back to the runtime default |
-| `boss ai local pull --model <model-name> --confirm-download` | Download model weights through Ollama (refuses to run without `--confirm-download`) |
+| `boss ai local pull --model <model-name> --confirm-download` | Download model weights through Ollama (refuses to run without `--confirm-download`); downloads running longer than 30 minutes are terminated and reported as a structured `LOCAL_MODEL_PULL_FAILED` error |
 | `boss ai local import --path <file-or-dir> --model <registry-name>` | Import an offline model file and register it; does not change the active AI configuration |
 | `boss ai local smoke` | Run one health-check call against the local model |
 
