@@ -438,7 +438,9 @@ def test_auto_probe_disabled_source_only_tries_the_explicit_endpoint(monkeypatch
 	monkeypatch.setattr(session, "_try_connect", fake_connect)
 	monkeypatch.setattr(session, "_fetch_ws_url", lambda *a, **k: None)
 	monkeypatch.setattr(
-		BrowserSession, "_read_devtools_active_port", staticmethod(lambda: "ws://127.0.0.1:9222/should-not-be-used")
+		BrowserSession,
+		"_read_devtools_active_port",
+		staticmethod(lambda logger=None: "ws://127.0.0.1:9222/should-not-be-used"),
 	)
 
 	assert session._try_cdp() is False
@@ -453,7 +455,9 @@ def test_auto_probes_default_endpoint_and_devtools_port(monkeypatch):
 	monkeypatch.setattr(session, "_try_connect", lambda url, *, explicit=True: tried.append(url) or False)
 	monkeypatch.setattr(session, "_fetch_ws_url", lambda *a, **k: None)
 	monkeypatch.setattr(
-		BrowserSession, "_read_devtools_active_port", staticmethod(lambda: "ws://127.0.0.1:9222/devtools/browser/x")
+		BrowserSession,
+		"_read_devtools_active_port",
+		staticmethod(lambda logger=None: "ws://127.0.0.1:9222/devtools/browser/x"),
 	)
 
 	assert session._try_cdp() is False
