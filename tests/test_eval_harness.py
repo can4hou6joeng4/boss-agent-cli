@@ -1109,3 +1109,39 @@ def test_default_runner_exchanges_utf8_regardless_of_locale(monkeypatch):
 	assert seen["encoding"] == "utf-8"
 	assert seen["text"] is True
 	assert result == module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+
+@pytest.mark.parametrize("timeout", [0, -1, 901, True, 1.5, "120"])
+def test_external_runner_timeout_is_bounded(timeout, tmp_path):
+	module = load_eval_module()
+	with pytest.raises(ValueError, match="external runner timeout"):
+		module.run_external_eval([], runner_cmd=["runner"], results_dir=tmp_path, timeout_seconds=timeout)
+
+
+@pytest.mark.parametrize("timeout", ["abc", "-1", "0", "901"])
+def test_external_runner_cli_rejects_invalid_timeout(capsys, timeout):
+	module = load_eval_module()
+	with pytest.raises(SystemExit) as raised:
+		module.main(["--mode", "external", "--runner-cmd", "runner", "--timeout", timeout])
+	assert raised.value.code == 2
+	assert "external runner timeout" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("timeout", [1, 900])
+def test_external_runner_accepts_timeout_bounds(tmp_path, timeout):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		return module.CommandResult(returncode=0, stdout=json.dumps(_fixture_payload(input)[1]), stderr="")
+
+	module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		timeout_seconds=timeout,
+	)
+	assert seen == [timeout]
