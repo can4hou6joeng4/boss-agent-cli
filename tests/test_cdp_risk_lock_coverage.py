@@ -165,6 +165,38 @@ def test_tracker_records_business_code9_as_rate_limit_not_risk():
 	]
 
 
+def test_tracker_ignores_plain_http_zhipin_responses():
+	"""HTTP 降级的 BOSS 响应不得进入风控分类与冷却反馈：明文中间人响应可伪造风险。"""
+	tracker = _PageRiskResponseTracker()
+	assert _feed(tracker, "http://www.zhipin.com/wapi/zpchat/x", json.dumps({"code": 37, "message": "环境异常"})) is None
+	assert _feed(tracker, "http://www.zhipin.com/wapi/zpchat/x", "", status=429, headers={"Retry-After": "9"}) is None
+	assert _feed(tracker, "http://www.zhipin.com/wapi/zpchat/x", "", status=403) is None
+	assert tracker.events == []
+
+
+def test_tracker_ignores_plain_http_zhipin_risk_page():
+	"""HTTP 的 /wapi/ 响应同样不算平台风险证据；官方风险页 URL 分类只认 HTTPS 最终地址。"""
+	tracker = _PageRiskResponseTracker()
+	assert _feed(tracker, "http://www.zhipin.com/wapi/zpchat/x", "", status=403, mime="text/html") is None
+	assert tracker.events == []
+
+
+def test_tracker_still_records_https_risk_after_https_gating():
+	"""HTTPS 收口不把功能改死：同路径 HTTPS 风控码、官方限制页与 429 冷却仍按既有口径记录。"""
+	tracker = _PageRiskResponseTracker()
+	_feed(tracker, "https://www.zhipin.com/wapi/zpchat/x", json.dumps({"code": 37, "message": "环境异常"}))
+	_feed(tracker, "https://www.zhipin.com/web/passport/zp/403.html?code=31", "", mime="text/html")
+	_feed(tracker, "https://www.zhipin.com/wapi/zpchat/x", "", status=429, headers={"Retry-After": "9"})
+	assert tracker.events == [
+		{"kind": "http_risk", "path": "/wapi/zpchat/x", "code": 37, "message": "环境异常"},
+		{"kind": "http_risk", "path": "/web/passport/zp/403.html", "code": 31,
+		 "message": "平台限制当前访问环境 (code 31)，请在官方页面核实后显式恢复",
+		 "__cli_platform_code__": 31, "__cli_risk_source__": "access_restricted_page"},
+		{"kind": "http_rate_limit", "path": "/wapi/zpchat/x", "code": 9, "message": "HTTP 429 rate limited",
+		 "retry_after": "9"},
+	]
+
+
 def test_read_cdp_stoken_hash_uses_storage_get_cookies_and_fails_closed():
 	class FakeWs:
 		def __init__(self):

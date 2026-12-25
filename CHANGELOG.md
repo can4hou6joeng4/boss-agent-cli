@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- 聊天页风控事件追踪现在只把 HTTPS 的 BOSS 响应当作平台证据：302 明文降级的 `/wapi/` 响应不再进入风控分类、403/429 判定与冷却反馈，避免明文中间人响应被误判为平台风险。
 - `ai local pull` 现在以有界方式运行 `ollama pull`：30 分钟超时后终止整棵进程树并返回结构化 `LOCAL_MODEL_PULL_FAILED`，stderr 仅保留尾部 4096 字节用于诊断；POSIX 用进程组 SIGKILL 回收后代，Windows 用 taskkill 尽力清理并记录已知残留限制。
 - 补充 external eval runner Windows 清理路径的 mock 测试：验证 `taskkill /PID /T /F` 调用参数与失败竞态下仍会 `process.kill()` 兜底；纯测试改动，无生产代码变更。
 
