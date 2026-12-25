@@ -1214,6 +1214,125 @@ def test_external_runner_uses_default_timeout_constant(tmp_path):
 	assert seen == [module.DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS]
 
 
+@pytest.mark.parametrize("deadline", [0, -1, 46801, True, 1.5, "120"])
+def test_external_runner_deadline_is_bounded(deadline, tmp_path):
+	module = load_eval_module()
+	with pytest.raises(ValueError, match="external eval deadline"):
+		module.run_external_eval(
+			[], runner_cmd=["runner"], results_dir=tmp_path, deadline_seconds=deadline
+		)
+
+
+@pytest.mark.parametrize("deadline", ["abc", "-1", "0", "46801"])
+def test_external_runner_cli_rejects_invalid_deadline(capsys, deadline):
+	module = load_eval_module()
+	with pytest.raises(SystemExit) as raised:
+		module.main(["--mode", "external", "--runner-cmd", "runner", "--deadline", deadline])
+	assert raised.value.code == 2
+	assert "external eval deadline" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("deadline", [1, 13 * 900])
+def test_external_runner_accepts_deadline_bounds(tmp_path, deadline):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		return module.CommandResult(returncode=0, stdout=json.dumps(_fixture_payload(input)[1]), stderr="")
+
+	module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		deadline_seconds=deadline,
+	)
+	assert seen == [min(deadline, 120)]
+
+
+def test_external_runner_default_deadline_does_not_tighten_scenario_timeout(tmp_path):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		return module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+	module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+	)
+
+	# 默认场景 timeout 120 秒小于默认总预算 3600 秒，不触发裁剪。
+	assert seen == [module.DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS]
+
+
+def test_external_eval_deadline_marks_remaining_scenarios_and_clamps_timeout(tmp_path, monkeypatch):
+	"""总预算耗尽后剩余场景记为 deadline_exceeded，且末场景 timeout 被剩余预算裁剪。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:3]
+	clock = {"now": 0.0}
+	seen = []
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		clock["now"] += 600.0
+		return module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		timeout_seconds=900,
+		deadline_seconds=600,
+	)
+
+	# 第一个场景拿到 min(900, 600) = 600 秒；跑满 600 秒后预算耗尽，
+	# 剩余场景全部 deadline_exceeded，不再启动 runner。
+	assert seen == [600]
+	assert report["summary"]["passed"] == 0
+	assert report["summary"]["total"] == 3
+	statuses = [item["with_mcp"]["status"] for item in report["scenarios"]]
+	assert statuses[0] == "contract_error"
+	assert statuses[1] == statuses[2] == "deadline_exceeded"
+	for item in report["scenarios"][1:]:
+		assert "eval deadline of 600s exhausted" in item["with_mcp"]["failures"][0]
+		assert item["baseline"]["status"] == "not_evaluated"
+
+
+def test_external_eval_without_deadline_keeps_full_scenario_timeout(tmp_path, monkeypatch):
+	"""deadline_seconds=None 表示不限总预算，每个场景仍拿到完整 timeout。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:2]
+	clock = {"now": 0.0}
+	seen = []
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: clock["now"])
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		clock["now"] += 9999.0
+		return module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+	module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		timeout_seconds=900,
+		deadline_seconds=None,
+	)
+	assert seen == [900, 900]
+
+
 def test_default_runner_enforces_stdout_limit(tmp_path):
 	"""stdout 超过单流上限时终止进程并抛 RunnerOutputLimitError，不静默截断。"""
 	module = load_eval_module()
