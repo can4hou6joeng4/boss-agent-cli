@@ -10,6 +10,7 @@
 - 新增两个测试守卫：`postmortem/` 索引守卫（`tests/test_postmortem_index_guard.py`，校验索引覆盖每篇复盘、编号连续、模板元信息格式，补上此前「索引由人工维护、暂无脚本校验」的缺口）；测试跳过治理守卫（`tests/test_skip_governance.py` + `tests/skip-governance-baseline.json`，对 tests/ 下全部 `skip`/`skipif` 按平台/环境类别登记容量上限与复核期限，未归类新增、容量溢出、复核过期、死条目都会让 CI 红灯）。
 - 新增工具目录完备性守卫 `tests/test_tool_catalog_completeness.py`：tool-usage-metadata 双语文档表格点名的工具必须真实存在；两份 llms.txt 声明的信封版本必须与运行时 `SCHEMA_VERSION` 一致；native 内嵌 crawl 工具与三种工具格式导出（openai / anthropic / mcp-tools）及运行时 `TOOLS` 必须同名同序——新工具不可能静默缺席某个导出表面，文档拼写漂移与信封版本漂移直接红灯。纯测试改动，无生产代码变更。
 - 平台 HTTPS 地址校验现在拒绝包含 URL userinfo 的地址（包括空用户名），避免可信 BOSS 地址判断接受内嵌凭据。
+- External eval 总预算剩余不足 1 秒时现在直接记为 `deadline_exceeded`，不再给 runner 额外 1 秒超时，避免尾部越过总 deadline。
 
 ## [4.2.17] - 2026-12-25
 
