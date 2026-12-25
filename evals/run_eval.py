@@ -15,6 +15,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SCENARIOS_PATH = ROOT / "evals" / "scenarios.json"
 DEFAULT_RESULTS_DIR = ROOT / "evals" / "results"
+DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 120
+MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 900
 ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
 RUN_SIDES = ("with_mcp", "baseline")
 REQUIRED_RUN_LISTS = ("tool_calls", "envelopes")
@@ -117,6 +119,7 @@ def run_external_eval(
 	run_command=None,
 	timeout_seconds: int = 120,
 ) -> dict[str, Any]:
+	timeout_seconds = _validate_timeout_seconds(timeout_seconds)
 	run_command = run_command or _default_run_command
 	results = []
 	for scenario in scenarios:
@@ -150,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
 	parser.add_argument("--mode", choices=("fixture", "external"), default="fixture")
 	parser.add_argument("--runner-cmd", default="", help="External runner command for --mode external.")
-	parser.add_argument("--timeout", type=int, default=120)
+	parser.add_argument("--timeout", type=_timeout_argument, default=DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS)
 	args = parser.parse_args(argv)
 
 	scenarios = load_scenarios(args.scenarios)
@@ -184,6 +187,25 @@ def _default_run_command(command, cwd, input, capture_output, text, timeout, che
 		check=check,
 	)
 	return CommandResult(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
+
+
+def _validate_timeout_seconds(value: Any) -> int:
+	if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS:
+		raise ValueError(
+			f"external runner timeout must be an integer from 1 to {MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS}"
+		)
+	return value
+
+
+def _timeout_argument(value: str) -> int:
+	try:
+		parsed = int(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError("external runner timeout must be an integer") from exc
+	try:
+		return _validate_timeout_seconds(parsed)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def _build_report(scenarios: list[EvalScenario], *, mode: str) -> dict[str, Any]:
