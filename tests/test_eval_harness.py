@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import time as time_monotonic_module
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -1336,3 +1337,52 @@ def test_default_runner_reclaims_descendant_holding_pipe_after_parent_exit(tmp_p
 
 	assert result.returncode == 0
 	assert elapsed < 2.5
+
+
+def test_windows_terminate_calls_taskkill_with_correct_args(monkeypatch):
+	"""Windows 分支用 taskkill /T /F 递归强杀并二次 process.kill，参数与超时正确。
+
+macOS 无法真实执行 Windows syscall，用 mock 在 CI 验证调用路径：taskkill 参数、
+check=False、timeout=10、DEVNULL 重定向，以及随后的 process.kill() 二次保障。
+"""
+	module = load_eval_module()
+	monkeypatch.setattr(module.os, "name", "nt")
+	calls: list[tuple[list, dict]] = []
+
+	def fake_run(cmd, **kwargs):
+		calls.append((cmd, kwargs))
+		return Mock(returncode=0)
+
+	monkeypatch.setattr(module.subprocess, "run", fake_run)
+	process = Mock()
+	process.pid = 4321
+
+	module._terminate_process_tree(process)
+
+	assert len(calls) == 1
+	cmd, kwargs = calls[0]
+	assert cmd == ["taskkill", "/PID", "4321", "/T", "/F"]
+	assert kwargs["stdin"] is module.subprocess.DEVNULL
+	assert kwargs["stdout"] is module.subprocess.DEVNULL
+	assert kwargs["stderr"] is module.subprocess.DEVNULL
+	assert kwargs["timeout"] == 10
+	assert kwargs["check"] is False
+	process.kill.assert_called_once_with()
+
+
+@pytest.mark.parametrize("error", [OSError("boom"), subprocess.TimeoutExpired("taskkill", 10)])
+def test_windows_terminate_ignores_taskkill_failure(monkeypatch, error):
+	"""taskkill 抛 OSError 或 SubprocessError 时仍二次 process.kill，异常不外泄。"""
+	module = load_eval_module()
+	monkeypatch.setattr(module.os, "name", "nt")
+
+	def fake_run(cmd, **kwargs):
+		raise error
+
+	monkeypatch.setattr(module.subprocess, "run", fake_run)
+	process = Mock()
+	process.pid = 8765
+
+	module._terminate_process_tree(process)
+
+	process.kill.assert_called_once_with()
