@@ -9,7 +9,7 @@
     "page_target": 8,
     "narrative": "先给定位与真实终端证据，再讲福利筛选、双角色、Agent 契约、风控边界、本地优先与安装 CTA",
     "required_facts": [
-      "boss-agent-cli 4.2.16",
+      "boss-agent-cli 4.2.17",
       "39 个顶层命令",
       "16 个一级招聘者子命令",
       "92 个 MCP 工具",
@@ -70,7 +70,7 @@
           "stdout 只输出七键 JSON 信封；错误带 code、recoverable、recovery_action，便于程序化恢复。",
           "92 个 MCP 工具可直接被发现和调用；也支持 OpenAI / Anthropic 工具定义与 Python API。",
           "hints.next_actions 交给 Agent，operator_actions 交给真人；扫码、确认等动作边界清楚。",
-          "4.2.16 使用信封 2.0，按 schema_version 选择解析器；写操作不因超时就盲目重放。"
+          "4.2.17 使用信封 2.0，按 schema_version 选择解析器；写操作不因超时就盲目重放。"
         ]
       },
       {
@@ -98,7 +98,7 @@
           "安装：uv tool install boss-agent-cli，要求 Python ≥ 3.11。",
           "先核验：boss schema --format native，无需登录，也不会请求招聘平台。",
           "接入 MCP：uvx --from \"boss-agent-cli[mcp]\" boss-mcp。",
-          "GitHub：can4hou6joeng4/boss-agent-cli；MIT 开源，核对时当前版本 4.2.16 候选。",
+          "GitHub：can4hou6joeng4/boss-agent-cli；MIT 开源，核对时当前版本 4.2.17 候选。",
           "真人与 Agent 共用一套 workflow；登录由你在官方页面完成，之后按自己的条件开始。"
         ]
       }
