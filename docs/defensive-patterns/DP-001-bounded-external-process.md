@@ -45,7 +45,7 @@
 
 ## 正误示例
 
-正例一（双维度收口 + 结构化错误）：
+正例一（三维度收口 + 结构化错误）：
 [`src/boss_agent_cli/commands/ai_local.py`](../../src/boss_agent_cli/commands/ai_local.py)
 `_run_ollama_pull` —— `_OLLAMA_PULL_TIMEOUT_SECONDS = 1800`、stderr 尾部裁剪
 `_OLLAMA_PULL_STDERR_LIMIT_BYTES = 4096`、独立排空线程带
