@@ -721,6 +721,67 @@ def test_fetch_script_marks_non_json_body(tmp_path, body, content_type):
 	assert response["code"] == -1
 
 
+@pytest.mark.parametrize("final_url", ["http://www.zhipin.com/wapi/test", "https://evil.example/wapi/test"])
+def test_fetch_script_marks_unsafe_final_url(tmp_path, final_url):
+	"""重定向到明文或外域时保留安全页元数据并拒绝普通 JSON。"""
+	node = shutil.which("node")
+	if node is None:
+		pytest.skip("此离线 JavaScript 回归需要 Node")
+	probe = f"""
+globalThis.fetch = async () => ({{
+	status: 200, url: {json.dumps(final_url)},
+	headers: {{get: () => 'application/json'}},
+	text: async () => '{{"code":0,"zpData":{{}}}}'
+}});
+const response = await ({_FETCH_SCRIPT})({{method:'GET', url:'/test', timeoutMs:100}});
+process.stdout.write(JSON.stringify(response));
+"""
+	path = tmp_path / "unsafe-final-url.mjs"
+	path.write_text(probe, encoding="utf-8")
+	result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=30, check=True)
+	response = json.loads(result.stdout)
+	assert response["__cli_unsafe_final_url__"] is True
+	assert response["__cli_security_response__"]["url"] == final_url
+
+
+def test_fetch_script_preserves_security_metadata_on_unsafe_final_url(tmp_path):
+	node = shutil.which("node")
+	if node is None:
+		pytest.skip("此离线 JavaScript 回归需要 Node")
+	final_url = "https://evil.example/security.html"
+	probe = f"""
+globalThis.fetch = async () => ({{
+	status: 200, url: {json.dumps(final_url)},
+	headers: {{get: () => 'text/html'}},
+	text: async () => '<html><title>安全验证</title></html>'
+}});
+const response = await ({_FETCH_SCRIPT})({{method:'GET', url:'/test', timeoutMs:100}});
+process.stdout.write(JSON.stringify(response));
+"""
+	path = tmp_path / "unsafe-security-final-url.mjs"
+	path.write_text(probe, encoding="utf-8")
+	result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=30, check=True)
+	response = json.loads(result.stdout)
+	assert response["__cli_unsafe_final_url__"] is True
+	assert response["__cli_security_response__"]["title"] == "安全验证"
+
+
+@pytest.mark.parametrize("method,expected_code", [("GET", "NETWORK_ERROR"), ("POST", "ACTION_UNCONFIRMED")])
+def test_request_unsafe_final_url_keeps_write_uncertainty(method, expected_code):
+	page = MagicMock()
+	page.url = HOME_URL
+	page.evaluate.return_value = {
+		"code": -1,
+		"__cli_unsafe_final_url__": True,
+		"__cli_security_response__": {"url": "https://evil.example/wapi/test", "content_type": "application/json"},
+	}
+	session = _started_cdp_session_with_page(page)
+	path = "/wapi/zpgeek/job/detail.json" if method == "GET" else "/wapi/zpgeek/friend/add.json"
+	response = session.request(method, f"https://www.zhipin.com{path}")
+	assert response["__cli_error_code__"] == expected_code
+	assert response["__cli_error_details__"]["replay_safe"] is (method == "GET")
+
+
 def test_is_context_destroyed_error_matches_navigation_races():
 	from boss_agent_cli.api.browser_client import _is_context_destroyed_error
 
