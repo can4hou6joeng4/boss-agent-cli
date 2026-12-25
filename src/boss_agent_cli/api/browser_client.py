@@ -36,7 +36,6 @@ from boss_agent_cli.api.browser_urls import (
 	is_secure_zhipin_url,
 	is_valid_cdp_http_url,
 	is_valid_cdp_ws_url,
-	is_zhipin_url,
 )
 from boss_agent_cli.api.endpoints_loader import EndpointSpec, endpoint_for_request
 from boss_agent_cli.api.httpx_helpers import new_trace_id
@@ -51,7 +50,7 @@ from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_
 
 HOME_URL = "https://www.zhipin.com/"
 
-# is_zhipin_url 来自 api.browser_urls 的精确 hostname 校验（单一实现，避免多处漂移）。
+# is_secure_zhipin_url 来自 api.browser_urls 的精确 hostname + HTTPS 校验（单一实现，避免多处漂移）。
 
 
 def _find_reusable_zhipin_page(context: Any) -> Any | None:
@@ -1491,12 +1490,14 @@ class _PageRiskResponseTracker:
 			url = str(response.get("url") or "")
 			mime = str(response.get("mimeType") or "").lower()
 			request_id = params.get("requestId")
-			if is_zhipin_url(url):
+			# 只有 HTTPS 的 BOSS 响应才是平台风险证据：302 明文降级的响应可能来自
+			# 中间人，不能进入风控分类或冷却反馈（与业务 fetch / 复用探测同口径）。
+			if is_secure_zhipin_url(url):
 				page_risk = platform_risk_page_response(url=url)
 				if page_risk is not None:
 					self._record_page_risk(urlsplit(url).path, page_risk)
 					return None
-			is_business_api = is_zhipin_url(url) and urlsplit(url).path.startswith("/wapi/")
+			is_business_api = is_secure_zhipin_url(url) and urlsplit(url).path.startswith("/wapi/")
 			if is_business_api and response.get("status") == 403:
 				# 不等 loadingFinished 或正文：403 可能没有可读取的响应体。
 				self.events.append(
