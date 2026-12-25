@@ -1,8 +1,12 @@
 from unittest.mock import patch, MagicMock
 
+import errno
 import json
+import os
 import shutil
 import subprocess
+import threading
+from pathlib import Path
 
 import pytest
 
@@ -90,6 +94,70 @@ def test_read_devtools_active_port_found(tmp_path):
 	with patch("boss_agent_cli.api.browser_client._CHROME_USER_DATA_CANDIDATES", [tmp_path]):
 		ws = BrowserSession._read_devtools_active_port()
 		assert ws == "ws://127.0.0.1:9222/devtools/browser/test-id"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 不提供 os.mkfifo")
+def test_read_devtools_active_port_fifo_is_skipped_without_blocking(tmp_path):
+	"""FIFO 会在 open 阶段永久阻塞，必须在读取前按类型跳过。"""
+	port_file = tmp_path / "DevToolsActivePort"
+	os.mkfifo(port_file)
+	with patch("boss_agent_cli.api.browser_client._CHROME_USER_DATA_CANDIDATES", [tmp_path]):
+		result: list = []
+
+		def read_with_deadline() -> None:
+			result.append(BrowserSession._read_devtools_active_port())
+
+		thread = threading.Thread(target=read_with_deadline, daemon=True)
+		thread.start()
+		thread.join(timeout=10)
+		assert not thread.is_alive(), "FIFO 候选被读取并阻塞，未按非普通文件跳过"
+	assert result == [None]
+	assert port_file.exists()
+
+
+def test_read_devtools_active_port_directory_is_skipped(tmp_path):
+	port_dir = tmp_path / "DevToolsActivePort"
+	port_dir.mkdir()
+	with patch("boss_agent_cli.api.browser_client._CHROME_USER_DATA_CANDIDATES", [tmp_path]):
+		assert BrowserSession._read_devtools_active_port() is None
+
+
+def test_read_devtools_active_port_metadata_error_is_logged_and_skipped(tmp_path):
+	"""lstat 权限错误不再被吞成「文件不存在」：跳过但必须留可诊断输出。"""
+	port_file = tmp_path / "DevToolsActivePort"
+	port_file.write_text("9222\n/devtools/browser/test-id\n")
+	real_lstat = Path.lstat
+
+	def lstat_fails(self, *args, **kwargs):
+		if self == port_file:
+			raise PermissionError(errno.EACCES, "Permission denied", str(self))
+		return real_lstat(self, *args, **kwargs)
+
+	logger = MagicMock()
+	with patch("boss_agent_cli.api.browser_client._CHROME_USER_DATA_CANDIDATES", [tmp_path]):
+		with patch("pathlib.Path.lstat", lstat_fails):
+			assert BrowserSession._read_devtools_active_port(logger) is None
+	logger.debug.assert_called_once()
+	assert "DevToolsActivePort 读取失败" in logger.debug.call_args[0][0]
+
+
+def test_read_devtools_active_port_read_error_is_logged_and_skipped(tmp_path):
+	"""读取阶段权限错误按「候选拿不到」跳过，但诊断通道留痕而非静默。"""
+	port_file = tmp_path / "DevToolsActivePort"
+	port_file.write_text("9222\n/devtools/browser/test-id\n")
+	real_read_text = Path.read_text
+
+	def read_text_fails(self, *args, **kwargs):
+		if self == port_file:
+			raise PermissionError(errno.EACCES, "Permission denied", str(self))
+		return real_read_text(self, *args, **kwargs)
+
+	logger = MagicMock()
+	with patch("boss_agent_cli.api.browser_client._CHROME_USER_DATA_CANDIDATES", [tmp_path]):
+		with patch("pathlib.Path.read_text", read_text_fails):
+			assert BrowserSession._read_devtools_active_port(logger) is None
+	logger.debug.assert_called_once()
+	assert "DevToolsActivePort 读取失败" in logger.debug.call_args[0][0]
 
 
 def test_close_cdp_mode_reused_context_not_closed():

@@ -12,6 +12,7 @@ Supports two modes:
 import base64
 import json
 import sqlite3
+import stat
 import sys
 import time
 import urllib.request
@@ -47,6 +48,7 @@ from boss_agent_cli.api.request_budget import (
 	retry_after_seconds,
 )
 from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
+from boss_agent_cli.services.json_files import path_mode
 
 HOME_URL = "https://www.zhipin.com/"
 
@@ -647,7 +649,7 @@ class BrowserSession:
 			urls_to_try.append((DEFAULT_CDP_URL, False))
 
 			# 从 DevToolsActivePort 文件读取 WebSocket URL
-			ws_url = self._read_devtools_active_port()
+			ws_url = self._read_devtools_active_port(self._logger)
 			if ws_url:
 				urls_to_try.append((ws_url, False))
 
@@ -831,19 +833,40 @@ class BrowserSession:
 			return None
 
 	@staticmethod
-	def _read_devtools_active_port() -> str | None:
-		"""Read Chrome's DevToolsActivePort file to get WS endpoint."""
+	def _read_devtools_active_port(logger: Any = None) -> str | None:
+		"""从 Chrome 的 DevToolsActivePort 文件读取 WebSocket 端点。
+
+		按 lstat 先判类型再读取（与 index_cache #1732、cdp_risk_lock #1686
+		同口径）：FIFO / 设备直接 open 会永久阻塞在打开阶段，且不在
+		request_control 检查点内、无法被 stop 打断；目录、悬空链接同样给不出
+		端口内容，非普通文件一律跳过、绝不尝试打开。
+
+		`exists()` 在 3.14 下会把权限等元数据错误吞成「文件不存在」；这里改用
+		lstat 预检后，权限 / 元数据错误与读取错误一样会记录到诊断通道再跳过
+		该候选，不再被 `except Exception: continue` 静默吞掉——本函数是 CDP
+		自动探测的一环，单候选失败可降级，不能让异常打断整条通道。
+		"""
 		for user_data_dir in _CHROME_USER_DATA_CANDIDATES:
 			port_file = user_data_dir / "DevToolsActivePort"
-			if port_file.exists():
-				try:
-					lines = port_file.read_text().strip().splitlines()
-					if len(lines) >= 2:
-						port = lines[0].strip()
-						ws_path = lines[1].strip()
-						return f"ws://127.0.0.1:{port}{ws_path}"
-				except Exception:
+			try:
+				mode = path_mode(port_file)
+				if mode is None or not stat.S_ISREG(mode):
 					continue
+				lines = port_file.read_text().strip().splitlines()
+			# 到这里已经确认是普通文件：剩下的只有权限 / 元数据 / 读取阶段
+			# 的 OSError。按「这个候选拿不到」跳过，但记录到诊断通道，
+			# 权限错误不再表现为无声的「没有端口文件」。
+			except OSError as exc:
+				if logger is not None:
+					try:
+						logger.debug(f"[boss] DevToolsActivePort 读取失败，跳过 {port_file}：{exc}")
+					except Exception:
+						pass
+				continue
+			if len(lines) >= 2:
+				port = lines[0].strip()
+				ws_path = lines[1].strip()
+				return f"ws://127.0.0.1:{port}{ws_path}"
 		return None
 
 	def _start_headless(self) -> None:
