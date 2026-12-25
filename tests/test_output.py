@@ -973,6 +973,8 @@ def test_redact_sensitive_truncates_deep_list_and_tuple(wrap) -> None:
 		("https://alice:secret@[::1]:8080/v1", "https://alice:[REDACTED]@[::1]:8080/v1"),
 		("https://token@[2001:db8::1]/v1", "https://[REDACTED]@[2001:db8::1]/v1"),
 		("https://alice:secret@[fe80::1%25eth0]/v1", "https://alice:[REDACTED]@[fe80::1%25eth0]/v1"),
+		("https://alice:secret@[::ffff:192.0.2.1]/v1", "https://alice:[REDACTED]@[::ffff:192.0.2.1]/v1"),
+		("https://token@[::ffff:192.0.2.1]:8443/v1", "https://[REDACTED]@[::ffff:192.0.2.1]:8443/v1"),
 	],
 )
 def test_redaction_masks_url_userinfo_password(text, expected):
