@@ -123,7 +123,7 @@ vLLM 场景：本地起 OpenAI 兼容服务后用 `boss ai local configure --run
 |------|------|
 | `boss ai local status` | 查看本地模型配置、推荐清单和导入登记 |
 | `boss ai local configure --runtime ollama\|vllm --model <模型名>` | 配置本地 OpenAI 兼容模型服务；`--base-url` 省略时按 runtime 取默认地址 |
-| `boss ai local pull --model <模型名> --confirm-download` | 通过 Ollama 下载模型权重（缺 `--confirm-download` 时拒绝执行） |
+| `boss ai local pull --model <模型名> --confirm-download` | 通过 Ollama 下载模型权重（缺 `--confirm-download` 时拒绝执行）；下载超过 30 分钟会被自动终止，返回结构化 `LOCAL_MODEL_PULL_FAILED` 错误 |
 | `boss ai local import --path <文件或目录> --model <登记名>` | 导入离线模型文件并登记，不改当前 AI 配置 |
 | `boss ai local smoke` | 调用一次本地模型做健康检查 |
 
