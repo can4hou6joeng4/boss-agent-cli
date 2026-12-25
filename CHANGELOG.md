@@ -7,6 +7,7 @@
 ### Added
 
 - External eval runner 现在有界执行：stdout 与 stderr 各限 1 MiB，超限即终止进程树并收口为 `contract_error`，不在成功路径静默截断；跨平台清理进程树，POSIX 对进程组发 `SIGKILL` 以回收仍继承输出管道的后代，Windows 用 `taskkill /T /F` 尽力清理并记录父进程先退出时可能残留孤立后代的已知限制；`text=False` 保留 `subprocess` 的 bytes 返回契约，`text=True` 按 UTF-8 解码。
+- External eval 现在有总预算 `--deadline`（默认 3600 秒，上限 11700 秒）：总预算优先于单场景 `--timeout`，剩余预算耗尽后未运行的场景直接记为 `deadline_exceeded` 并计入失败，不再启动 runner；`deadline_seconds=None` 表示不限总预算。
 
 ### Fixed
 

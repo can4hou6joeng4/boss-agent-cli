@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,10 @@ DEFAULT_SCENARIOS_PATH = ROOT / "evals" / "scenarios.json"
 DEFAULT_RESULTS_DIR = ROOT / "evals" / "results"
 DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 120
 MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 900
+# 整次 external 评估的总预算；单场景 timeout 会被剩余预算裁剪，剩余预算耗尽后
+# 未运行的场景直接记为 deadline_exceeded。13 场景 × 900 秒为诚实上限。
+DEFAULT_EXTERNAL_EVAL_DEADLINE_SECONDS = 3600
+MAX_EXTERNAL_EVAL_DEADLINE_SECONDS = 13 * MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS
 # 单个输出流（stdout 或 stderr）的独立上限；最坏总缓冲约 2 MiB。超限即终止进程树
 # 并返回 contract_error，不在成功路径静默截断。
 MAX_EXTERNAL_RUNNER_OUTPUT_BYTES = 1 * 1024 * 1024
@@ -133,11 +138,28 @@ def run_external_eval(
 	results_dir: Path = DEFAULT_RESULTS_DIR,
 	run_command=None,
 	timeout_seconds: int = DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS,
+	deadline_seconds: int | None = DEFAULT_EXTERNAL_EVAL_DEADLINE_SECONDS,
 ) -> dict[str, Any]:
 	timeout_seconds = _validate_timeout_seconds(timeout_seconds)
+	deadline_seconds = _validate_deadline_seconds(deadline_seconds)
 	run_command = run_command or _default_run_command
+	started = time.monotonic()
 	results = []
-	for scenario in scenarios:
+	for position, scenario in enumerate(scenarios):
+		remaining = None if deadline_seconds is None else deadline_seconds - (time.monotonic() - started)
+		if remaining is not None and remaining <= 0:
+			results.append(
+				_external_error_result(
+					scenario,
+					"deadline_exceeded",
+					f"eval deadline of {deadline_seconds}s exhausted before scenario {position + 1} of {len(scenarios)}",
+				)
+			)
+			continue
+		# 总预算优先于单场景 timeout：最后一个场景也只使用剩余预算。
+		scenario_timeout = (
+			timeout_seconds if remaining is None else min(timeout_seconds, max(1, int(remaining)))
+		)
 		payload = json.dumps(_scenario_to_dict(scenario), ensure_ascii=False)
 		try:
 			completed = run_command(
@@ -146,11 +168,11 @@ def run_external_eval(
 				input=payload,
 				capture_output=True,
 				text=True,
-				timeout=timeout_seconds,
+				timeout=scenario_timeout,
 				check=False,
 			)
 		except subprocess.TimeoutExpired:
-			result = _external_error_result(scenario, "timeout", f"runner exceeded {timeout_seconds}s")
+			result = _external_error_result(scenario, "timeout", f"runner exceeded {scenario_timeout}s")
 		except RunnerOutputLimitError as exc:
 			result = _external_error_result(
 				scenario, "contract_error", f"runner {exc.stream} output exceeded {exc.limit} bytes"
@@ -173,6 +195,12 @@ def main(argv: list[str] | None = None) -> int:
 	parser.add_argument("--mode", choices=("fixture", "external"), default="fixture")
 	parser.add_argument("--runner-cmd", default="", help="External runner command for --mode external.")
 	parser.add_argument("--timeout", type=_timeout_argument, default=DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS)
+	parser.add_argument(
+		"--deadline",
+		type=_deadline_argument,
+		default=DEFAULT_EXTERNAL_EVAL_DEADLINE_SECONDS,
+		help="Total wall-clock budget for all external scenarios in seconds.",
+	)
 	args = parser.parse_args(argv)
 
 	scenarios = load_scenarios(args.scenarios)
@@ -187,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
 			runner_cmd=shlex.split(args.runner_cmd),
 			results_dir=args.results_dir,
 			timeout_seconds=args.timeout,
+			deadline_seconds=args.deadline,
 		)
 
 	print(report["summary"]["label"])
@@ -386,6 +415,27 @@ def _timeout_argument(value: str) -> int:
 		raise argparse.ArgumentTypeError("external runner timeout must be an integer") from exc
 	try:
 		return _validate_timeout_seconds(parsed)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _validate_deadline_seconds(value: Any) -> int | None:
+	if value is None:
+		return value
+	if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_EXTERNAL_EVAL_DEADLINE_SECONDS:
+		raise ValueError(
+			f"external eval deadline must be an integer from 1 to {MAX_EXTERNAL_EVAL_DEADLINE_SECONDS}"
+		)
+	return value
+
+
+def _deadline_argument(value: str) -> int:
+	try:
+		parsed = int(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError("external eval deadline must be an integer") from exc
+	try:
+		return _validate_deadline_seconds(parsed)
 	except ValueError as exc:
 		raise argparse.ArgumentTypeError(str(exc)) from exc
 
