@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import os
+import signal
 import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,11 +20,23 @@ DEFAULT_SCENARIOS_PATH = ROOT / "evals" / "scenarios.json"
 DEFAULT_RESULTS_DIR = ROOT / "evals" / "results"
 DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 120
 MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS = 900
+# 单个输出流（stdout 或 stderr）的独立上限；最坏总缓冲约 2 MiB。超限即终止进程树
+# 并返回 contract_error，不在成功路径静默截断。
+MAX_EXTERNAL_RUNNER_OUTPUT_BYTES = 1 * 1024 * 1024
 ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
 RUN_SIDES = ("with_mcp", "baseline")
 REQUIRED_RUN_LISTS = ("tool_calls", "envelopes")
 OPTIONAL_RUN_LISTS = ("blocked_codes", "recovery_actions")
 ACTION_LISTS = ("next_actions", "operator_actions")
+
+
+class RunnerOutputLimitError(Exception):
+	"""外部 runner 的输出超过单流上限；异常只携带受限元信息，不含 runner 输出正文。"""
+
+	def __init__(self, stream: str, limit: int) -> None:
+		self.stream = stream
+		self.limit = limit
+		super().__init__(f"runner {stream} output exceeded {limit} bytes")
 
 
 @dataclass(frozen=True)
@@ -136,6 +151,10 @@ def run_external_eval(
 			)
 		except subprocess.TimeoutExpired:
 			result = _external_error_result(scenario, "timeout", f"runner exceeded {timeout_seconds}s")
+		except RunnerOutputLimitError as exc:
+			result = _external_error_result(
+				scenario, "contract_error", f"runner {exc.stream} output exceeded {exc.limit} bytes"
+			)
 		except UnicodeDecodeError:
 			result = _external_error_result(scenario, "contract_error", "runner output was not valid UTF-8")
 		except OSError:
@@ -175,18 +194,181 @@ def main(argv: list[str] | None = None) -> int:
 	return 0 if report["summary"]["passed"] == report["summary"]["total"] else 1
 
 
-def _default_run_command(command, cwd, input, capture_output, text, timeout, check):
-	completed = subprocess.run(
+# 读取线程排空已关闭管道时的短暂上限；进程树已终止，正常情况立即返回。
+_DRAIN_GRACE_SECONDS = 5.0
+
+
+def _terminate_process_tree(process) -> None:
+	"""终止整棵进程树，尽力回收继承了输出管道的后代，避免 read 永久阻塞。
+
+	- POSIX：子进程以 start_new_session 运行，进程组 id 即其 pid；对进程组发
+	  SIGKILL 可回收所有后代。组已为空时 killpg 抛 ProcessLookupError，按竞态忽略。
+	- Windows：无法可靠枚举已退出父进程的后代，退回到 taskkill /T /F 的尽力清理，
+	  并记录该已知残留限制：父进程先退出时 /T 可能漏掉已孤立的后代（见测试说明）。
+	"""
+	if os.name == "nt":
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=10,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		try:
+			process.kill()
+		except OSError:
+			pass
+		return
+	try:
+		os.killpg(process.pid, signal.SIGKILL)
+	except OSError:
+		pass
+
+
+def _read_stream(stream, chunks, limit, on_limit) -> None:
+	"""把二进制流读入 chunks，累计超过 limit 时触发 on_limit 并停止读取该流。"""
+	total = 0
+	while True:
+		chunk = stream.read(65536)
+		if not chunk:
+			break
+		total += len(chunk)
+		if total > limit:
+			on_limit()
+			break
+		chunks.append(chunk)
+
+
+def _bounded_run(command, cwd, input_bytes, timeout, limit):
+	"""以有界方式运行外部 runner：独立读取线程避免管道死锁，跨平台清理进程树。
+
+	返回 ``(returncode, stdout_bytes, stderr_bytes)``；输出超过单流上限抛
+	RunnerOutputLimitError，超时抛 subprocess.TimeoutExpired。父进程先退出而后代仍
+	继承输出管道时，也会终止进程组以关闭管道并回收后代，不会无限阻塞。
+	"""
+	if os.name == "nt":
+		creation_kwargs = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+	else:
+		creation_kwargs = {"start_new_session": True}
+
+	process = subprocess.Popen(
 		command,
 		cwd=cwd,
-		input=input,
-		capture_output=capture_output,
-		text=text,
-		encoding="utf-8" if text else None,
-		timeout=timeout,
-		check=check,
+		stdin=subprocess.PIPE,
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+		**creation_kwargs,
 	)
-	return CommandResult(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
+
+	stdout_chunks: list[bytes] = []
+	stderr_chunks: list[bytes] = []
+	exceeded_stream: list[str] = []
+	limit_exceeded = threading.Event()
+
+	def make_on_limit(stream_name):
+		def on_limit():
+			exceeded_stream.append(stream_name)
+			limit_exceeded.set()
+			_terminate_process_tree(process)
+
+		return on_limit
+
+	def write_input():
+		try:
+			if input_bytes:
+				process.stdin.write(input_bytes)
+			process.stdin.close()
+		except (BrokenPipeError, OSError):
+			# runner 可能在读完 stdin 前退出或关闭管道；这是允许的结果。
+			pass
+
+	reader_threads = [
+		threading.Thread(target=_read_stream, args=(process.stdout, stdout_chunks, limit, make_on_limit("stdout")), daemon=True),
+		threading.Thread(target=_read_stream, args=(process.stderr, stderr_chunks, limit, make_on_limit("stderr")), daemon=True),
+	]
+	writer_thread = threading.Thread(target=write_input, daemon=True)
+
+	for thread in reader_threads:
+		thread.start()
+	writer_thread.start()
+
+	timed_out = False
+	try:
+		process.wait(timeout=timeout)
+	except subprocess.TimeoutExpired:
+		timed_out = True
+
+	try:
+		# 父进程可能已退出但后代仍继承输出管道；终止整棵树以关闭管道并回收后代。
+		_terminate_process_tree(process)
+		try:
+			process.wait()
+		except OSError:
+			pass
+
+		writer_thread.join(timeout=_DRAIN_GRACE_SECONDS)
+		for thread in reader_threads:
+			thread.join(timeout=_DRAIN_GRACE_SECONDS)
+
+		if limit_exceeded.is_set():
+			raise RunnerOutputLimitError(exceeded_stream[0], limit)
+		if timed_out:
+			raise subprocess.TimeoutExpired(command, timeout)
+
+		returncode = process.returncode
+		stdout = b"".join(stdout_chunks)
+		stderr = b"".join(stderr_chunks)
+	finally:
+		for pipe in (process.stdin, process.stdout, process.stderr):
+			try:
+				if pipe is not None:
+					pipe.close()
+			except OSError:
+				pass
+
+	return returncode, stdout, stderr
+
+
+def _default_run_command(command, cwd, input, capture_output, text, timeout, check):
+	if not capture_output:
+		# 未捕获输出时无从约束；退回直接执行（外部评估路径固定 capture_output=True）。
+		completed = subprocess.run(
+			command,
+			cwd=cwd,
+			input=input,
+			capture_output=False,
+			text=text,
+			encoding="utf-8" if text else None,
+			timeout=timeout,
+			check=check,
+		)
+		return CommandResult(returncode=completed.returncode, stdout=completed.stdout, stderr=completed.stderr)
+
+	if isinstance(input, str):
+		input_bytes = input.encode("utf-8")
+	elif input is None:
+		input_bytes = b""
+	else:
+		input_bytes = input
+
+	returncode, stdout, stderr = _bounded_run(
+		command, cwd, input_bytes, timeout, MAX_EXTERNAL_RUNNER_OUTPUT_BYTES
+	)
+
+	# text=True 走 UTF-8（与场景 JSON 的 ensure_ascii=False 一致，不跟随系统区域编码）；
+	# text=False 保留 subprocess 的 bytes 契约，返回原始字节。
+	if text:
+		stdout = stdout.decode("utf-8")
+		stderr = stderr.decode("utf-8")
+
+	if check and returncode != 0:
+		raise subprocess.CalledProcessError(returncode, command)
+
+	return CommandResult(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
 def _validate_timeout_seconds(value: Any) -> int:

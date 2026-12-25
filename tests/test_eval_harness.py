@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import time as time_monotonic_module
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 EVAL_SCRIPT = ROOT / "evals" / "run_eval.py"
 SCENARIOS_PATH = ROOT / "evals" / "scenarios.json"
+time_monotonic = time_monotonic_module.monotonic
 README_PATH = ROOT / "evals" / "README.md"
 
 
@@ -1086,29 +1088,75 @@ def test_load_scenarios_rejects_invalid_untrusted_tool_output(tmp_path, mutation
 		module.load_scenarios(path)
 
 
-def test_default_runner_exchanges_utf8_regardless_of_locale(monkeypatch):
-	"""场景 JSON 含中文且 ensure_ascii=False；不能跟随系统区域编码（如 GBK）。"""
+def test_default_runner_decodes_utf8_bytes_to_text(monkeypatch):
+	"""有界执行返回字节；text=True 时按 UTF-8 解码，不跟随系统区域编码（如 GBK）。"""
 	module = load_eval_module()
 	seen = {}
 
-	class Completed:
-		returncode = 0
-		stdout = "{}"
-		stderr = ""
+	def fake_bounded_run(command, cwd, input_bytes, timeout, limit):
+		seen["command"] = command
+		seen["input"] = input_bytes
+		seen["limit"] = limit
+		# 场景 JSON 含中文；有界层只搬运字节，解码交给 _default_run_command。
+		return 0, "中文输出".encode("utf-8"), " stderr\t".encode("utf-8")
 
-	def fake_subprocess_run(command, **kwargs):
-		seen.update(kwargs)
-		return Completed()
-
-	monkeypatch.setattr(module.subprocess, "run", fake_subprocess_run)
+	monkeypatch.setattr(module, "_bounded_run", fake_bounded_run)
 
 	result = module._default_run_command(
 		["runner"], cwd=ROOT, input="{}", capture_output=True, text=True, timeout=5, check=False
 	)
 
-	assert seen["encoding"] == "utf-8"
-	assert seen["text"] is True
-	assert result == module.CommandResult(returncode=0, stdout="{}", stderr="")
+	assert seen["input"] == "{}".encode("utf-8")
+	assert seen["limit"] == module.MAX_EXTERNAL_RUNNER_OUTPUT_BYTES
+	assert result == module.CommandResult(returncode=0, stdout="中文输出", stderr=" stderr\t")
+
+
+def test_default_runner_text_false_returns_bytes(monkeypatch):
+	"""保留 subprocess 的 bytes 契约：text=False 时不解码，返回原始字节。"""
+	module = load_eval_module()
+
+	def fake_bounded_run(command, cwd, input_bytes, timeout, limit):
+		return 0, b'{"ok": true}', b"warn\xff"
+
+	monkeypatch.setattr(module, "_bounded_run", fake_bounded_run)
+
+	result = module._default_run_command(
+		["runner"], cwd=ROOT, input="{}", capture_output=True, text=False, timeout=5, check=False
+	)
+
+	assert result == module.CommandResult(returncode=0, stdout=b'{"ok": true}', stderr=b"warn\xff")
+
+
+def test_default_runner_bytes_input_is_passed_through(monkeypatch):
+	"""bytes 输入原样交给有界层，不做二次编码。"""
+	module = load_eval_module()
+	seen = {}
+
+	def fake_bounded_run(command, cwd, input_bytes, timeout, limit):
+		seen["input"] = input_bytes
+		return 0, b"", b""
+
+	monkeypatch.setattr(module, "_bounded_run", fake_bounded_run)
+
+	module._default_run_command(
+		["runner"], cwd=ROOT, input=b"\x00\x01", capture_output=True, text=False, timeout=5, check=False
+	)
+
+	assert seen["input"] == b"\x00\x01"
+
+
+def test_default_runner_check_raises_on_nonzero(monkeypatch):
+	"""check=True 且非零退出码时抛 CalledProcessError。"""
+	module = load_eval_module()
+
+	monkeypatch.setattr(module, "_bounded_run", lambda *a, **k: (3, b"out", b"err"))
+
+	with pytest.raises(module.subprocess.CalledProcessError) as raised:
+		module._default_run_command(
+			["runner"], cwd=ROOT, input="", capture_output=True, text=True, timeout=5, check=True
+		)
+
+	assert raised.value.returncode == 3
 
 
 @pytest.mark.parametrize("timeout", [0, -1, 901, True, 1.5, "120"])
@@ -1164,3 +1212,127 @@ def test_external_runner_uses_default_timeout_constant(tmp_path):
 	)
 
 	assert seen == [module.DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS]
+
+
+def test_default_runner_enforces_stdout_limit(tmp_path):
+	"""stdout 超过单流上限时终止进程并抛 RunnerOutputLimitError，不静默截断。"""
+	module = load_eval_module()
+
+	with pytest.raises(module.RunnerOutputLimitError) as raised:
+		module._default_run_command(
+			["python3", "-c", "import sys; sys.stdout.write('x' * 4000000)"],
+			cwd=tmp_path,
+			input="",
+			capture_output=True,
+			text=True,
+			timeout=10,
+			check=False,
+		)
+
+	assert raised.value.stream == "stdout"
+	assert raised.value.limit == module.MAX_EXTERNAL_RUNNER_OUTPUT_BYTES
+
+
+def test_default_runner_enforces_stderr_limit(tmp_path):
+	"""stderr 超过单流上限同样收口为 RunnerOutputLimitError。"""
+	module = load_eval_module()
+
+	with pytest.raises(module.RunnerOutputLimitError) as raised:
+		module._default_run_command(
+			["python3", "-c", "import sys; sys.stderr.write('y' * 4000000)"],
+			cwd=tmp_path,
+			input="",
+			capture_output=True,
+			text=True,
+			timeout=10,
+			check=False,
+		)
+
+	assert raised.value.stream == "stderr"
+
+
+def test_default_runner_limit_does_not_truncate_success(tmp_path):
+	"""未超限的正常输出原样返回，不被截断。"""
+	module = load_eval_module()
+
+	result = module._default_run_command(
+		["python3", "-c", "import sys; sys.stdout.write('ok' * 1000)"],
+		cwd=tmp_path,
+		input="",
+		capture_output=True,
+		text=True,
+		timeout=10,
+		check=False,
+	)
+
+	assert result.returncode == 0
+	assert result.stdout == "ok" * 1000
+	assert result.stderr == ""
+
+
+def test_default_runner_timeout_terminates_and_raises(tmp_path):
+	"""runner 超过 timeout 时被终止并抛 TimeoutExpired。"""
+	module = load_eval_module()
+
+	with pytest.raises(module.subprocess.TimeoutExpired):
+		module._default_run_command(
+			["python3", "-c", "import time; time.sleep(30)"],
+			cwd=tmp_path,
+			input="",
+			capture_output=True,
+			text=True,
+			timeout=1,
+			check=False,
+		)
+
+
+def test_default_runner_passes_input_to_stdin(tmp_path):
+	"""stdin 输入被传给 runner，runner 可回显解析后的输入。"""
+	module = load_eval_module()
+
+	result = module._default_run_command(
+		["python3", "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"],
+		cwd=tmp_path,
+		input="hello",
+		capture_output=True,
+		text=True,
+		timeout=10,
+		check=False,
+	)
+
+	assert result.stdout == "HELLO"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组清理语义")
+def test_default_runner_reclaims_descendant_holding_pipe_after_parent_exit(tmp_path):
+	"""父进程退出但后代继承并持有输出管道时，仍终止进程组回收后代、关闭管道。
+
+	后代留在父进程的进程组内（普通 fork，不 setsid），继承父进程的 stdout 管道 fd；
+	父进程立即退出。修复前 communicate/read 会因后代持有管道阻塞到后代退出（~3s）；
+	修复后对进程组 SIGKILL，回收后代、关闭管道，应在远小于 3s 内返回。
+	"""
+	module = load_eval_module()
+	script_path = tmp_path / "orphan.py"
+	script_path.write_text(
+		"import os, sys, time\n"
+		"child = os.fork()\n"
+		"if child == 0:\n"
+		"    time.sleep(3)\n"
+		"    os._exit(0)\n"
+		"sys.exit(0)\n",
+		encoding="utf-8",
+	)
+	start = time_monotonic()
+	result = module._default_run_command(
+		["python3", str(script_path)],
+		cwd=tmp_path,
+		input="",
+		capture_output=True,
+		text=True,
+		timeout=10,
+		check=False,
+	)
+	elapsed = time_monotonic() - start
+
+	assert result.returncode == 0
+	assert elapsed < 2.5
