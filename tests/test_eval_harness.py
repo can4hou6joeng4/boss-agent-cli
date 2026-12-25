@@ -1234,10 +1234,11 @@ def test_external_runner_cli_rejects_invalid_deadline(capsys, deadline):
 
 
 @pytest.mark.parametrize("deadline", [1, 13 * 900])
-def test_external_runner_accepts_deadline_bounds(tmp_path, deadline):
+def test_external_runner_accepts_deadline_bounds(tmp_path, deadline, monkeypatch):
 	module = load_eval_module()
 	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
 	seen = []
+	monkeypatch.setattr(module.time, "monotonic", lambda: 0.0)
 
 	def fake_run(command, cwd, input, capture_output, text, timeout, check):
 		seen.append(timeout)
@@ -1307,6 +1308,31 @@ def test_external_eval_deadline_marks_remaining_scenarios_and_clamps_timeout(tmp
 	for item in report["scenarios"][1:]:
 		assert "eval deadline of 600s exhausted" in item["with_mcp"]["failures"][0]
 		assert item["baseline"]["status"] == "not_evaluated"
+
+
+def test_external_eval_deadline_rejects_subsecond_remaining_budget(tmp_path, monkeypatch):
+	"""总预算剩余不足一秒时不启动 runner，避免保守 timeout 越过 deadline。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	clock = iter([0.0, 9.5])
+	calls = []
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: next(clock))
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		return module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		deadline_seconds=10,
+	)
+
+	assert calls == []
+	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
 
 
 def test_external_eval_without_deadline_keeps_full_scenario_timeout(tmp_path, monkeypatch):
