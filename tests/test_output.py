@@ -975,6 +975,8 @@ def test_redact_sensitive_truncates_deep_list_and_tuple(wrap) -> None:
 		("https://alice:secret@[fe80::1%25eth0]/v1", "https://alice:[REDACTED]@[fe80::1%25eth0]/v1"),
 		("https://alice:secret@[::ffff:192.0.2.1]/v1", "https://alice:[REDACTED]@[::ffff:192.0.2.1]/v1"),
 		("https://token@[::ffff:192.0.2.1]:8443/v1", "https://[REDACTED]@[::ffff:192.0.2.1]:8443/v1"),
+		("https://alice:secret@例子.测试/v1", "https://alice:[REDACTED]@例子.测试/v1"),
+		("https://token@例子.测试:8443/v1", "https://[REDACTED]@例子.测试:8443/v1"),
 	],
 )
 def test_redaction_masks_url_userinfo_password(text, expected):
@@ -989,6 +991,30 @@ def test_redaction_masks_url_userinfo_password(text, expected):
 )
 def test_redaction_leaves_urls_without_userinfo_password(text):
 	assert redact_sensitive_text(text) == text
+
+
+@pytest.mark.parametrize(
+	"text",
+	[
+		"https://user:pass@foo_bar.例子/",
+		"https://user:pass@例子.测试:１２３/",
+		"https://token@foo_bar.例子/",
+		"https://token@例子.测试:１２３/",
+	],
+)
+def test_redaction_rejects_nonstandard_unicode_authority(text):
+	assert redact_sensitive_text(text) == text
+
+
+@pytest.mark.parametrize(
+	("text", "expected"),
+	[
+		("https://user:pass@example.com/a@b", "https://user:[REDACTED]@example.com/a@b"),
+		("https://user:pass@例子.测试/a@b", "https://user:[REDACTED]@例子.测试/a@b"),
+	],
+)
+def test_redaction_preserves_at_in_url_path(text, expected):
+	assert redact_sensitive_text(text) == expected
 
 
 def test_redaction_failure_preserves_normalized_evidence(monkeypatch) -> None:

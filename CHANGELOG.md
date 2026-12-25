@@ -11,6 +11,9 @@
 - 输出脱敏现在覆盖带端口、RFC 6874 zone-id 及 IPv4 映射地址的 bracketed IPv6 URL userinfo，避免 IPv6 主机凭据漏出。
 - 发布回执与构建约束拒绝符号链接；增量门禁去重重复的发布测试项，避免读取仓库外文件与重复运行测试。
 - 浏览器 API 与复用登录态探测现在校验重定向后的最终 HTTPS BOSS 地址，避免外域或明文 JSON 被当作成功。
+- 输出脱敏现在覆盖 Unicode/IDNA 域名 URL userinfo，并保留 URL 路径中的 `@`。
+- 输出脱敏现在覆盖 Unicode/IDNA 域名 URL userinfo，并保留 URL 路径中的 `@`。
+- 输出脱敏现在覆盖 Unicode/IDNA 域名 URL userinfo，并保留 URL 路径中的 `@`。
 
 - 贡献者名单自动更新 PR 标题改为符合项目规范的中文格式，并增加守卫测试。
 - 小红书推广文字和 Kami 内容源改为当前 4.2.14 口径，并标明旧渲染图需重建、复核后才能用于发布。
