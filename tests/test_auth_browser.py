@@ -12,6 +12,7 @@ from boss_agent_cli.auth.browser import (
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
 	_safe_user_agent,
+	_find_zhipin_page,
 	_warm_home_for_runtime,
 	login_via_cdp,
 	login_via_browser,
@@ -381,6 +382,14 @@ def test_zhipin_url_and_cookie_domain_use_exact_host_validation() -> None:
 	assert not is_zhipin_url("https://zhipin.com.evil.example/")
 	assert _is_cookie_domain(".zhipin.com", ".zhipin.com")
 	assert not _is_cookie_domain("not-zhipin.com", ".zhipin.com")  # 子串匹配会误放行
+
+
+def test_find_zhipin_page_rejects_http_tabs() -> None:
+	http_page = MagicMock(url="http://www.zhipin.com/web/geek/job")
+	https_page = MagicMock(url="https://www.zhipin.com/web/geek/recommend")
+
+	assert _find_zhipin_page([http_page, https_page]) is https_page
+	assert _find_zhipin_page([http_page]) is None
 
 
 def _make_logged_and_empty_contexts() -> tuple[MagicMock, MagicMock]:
