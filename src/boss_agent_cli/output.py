@@ -317,16 +317,17 @@ def _redact_sensitive(
 #: 这样 `http://host:8080/a@b` 的路径 `@` 不会被当成 userinfo（Issue #3265）。
 _URL_USERINFO = re.compile(r"(?P<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)(?P<userinfo>[^\s]*)")
 _HOST_AFTER_USERINFO = re.compile(
-	r"(?:(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z0-9\-]+(?::\d+)?"
-	r"|[A-Za-z0-9][A-Za-z0-9\-]*:\d+"
-	r"|localhost(?::\d+)?"
-	r"|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::\d+)?)(?![\w.\-:])"
+	r"(?:(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z0-9\-]+(?::[0-9]+)?"
+	r"|[A-Za-z0-9][A-Za-z0-9\-]*:[0-9]+"
+	r"|localhost(?::[0-9]+)?"
+	r"|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::[0-9]+)?)(?![\w.\-:])"
 )
 # 简单口令沿用原有宽松主机口径（如 https://user:pass@host/p）；只有口令本身
 # 含 @ / / 时才要求上面的严格主机，避免把 URL 路径里的 @ 当成 userinfo。
 _LOOSE_HOST_AFTER_USERINFO = re.compile(
-	r"(?:[A-Za-z0-9][A-Za-z0-9.\-]*(?::\d+)?|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::\d+)?)(?![\w.\-:])"
+	r"(?:[A-Za-z0-9][A-Za-z0-9.\-]*(?::[0-9]+)?|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::[0-9]+)?)(?![\w.\-:])"
 )
+_IDNA_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 
 def _loose_host_after_userinfo_matches(host: str) -> bool:
@@ -342,15 +343,15 @@ def _loose_host_after_userinfo_matches(host: str) -> bool:
 	if any(char in authority for char in "[]\\") or authority.count(":") > 1:
 		return False
 	name, separator, port = authority.partition(":")
-	if separator and (not port.isdigit() or int(port) > 65535):
+	if separator and (not port.isascii() or not port.isdigit() or int(port) > 65535):
 		return False
 	if not name:
 		return False
 	try:
-		name.encode("idna").decode("ascii")
+		ascii_name = name.encode("idna").decode("ascii")
 	except UnicodeError:
 		return False
-	return True
+	return all(_IDNA_LABEL.fullmatch(label) for label in ascii_name.split("."))
 
 
 def _redact_url_userinfo(match: re.Match[str]) -> str:
