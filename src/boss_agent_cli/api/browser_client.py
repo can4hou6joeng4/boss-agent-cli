@@ -234,6 +234,27 @@ _FETCH_SCRIPT = r"""
 							__cli_rate_limit__: {retry_after: resp.headers.get('Retry-After') || ''}};
 					}
 					const body = await resp.text();
+					// Keep following redirects so the existing risk-page classification can
+					// inspect the final response, but never accept ordinary JSON from an
+					// HTTP or non-BOSS final URL.
+					let secureFinalUrl = false;
+					try {
+						const finalUrl = new URL(resp.url || '');
+						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
+						secureFinalUrl = finalUrl.protocol === 'https:'
+							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
+					} catch (_) {
+						secureFinalUrl = false;
+					}
+					if (!secureFinalUrl) {
+						const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+						const contentType = resp.headers.get('Content-Type') || '';
+						const isHtml = /html/i.test(contentType) || /^\s*(?:<!doctype html|<html)/i.test(body);
+						return {code: -1, message: 'browser response ended at an unsafe URL', zpData: {},
+							__cli_security_response__: {url: resp.url, content_type: isHtml ? 'text/html' : contentType,
+								title, restricted: /访问受限|安全验证|安全校验|风险验证/.test(body)},
+							__cli_unsafe_final_url__: true};
+					}
 					try {
 						const result = JSON.parse(body);
 						// __cli_* 是页面脚本与 CLI 之间的传输标记，不是平台字段。
@@ -417,6 +438,7 @@ class BrowserSession:
 					# 且响应上的风控字段不被分类。按端点语义归一：读请求可重试，写
 					# 请求结果未知、不可重放。
 					return self._unparsed_response(endpoint)
+				unsafe_final_url = result.pop("__cli_unsafe_final_url__", False)
 				limit = result.pop("__cli_rate_limit__", None)
 				# 限流码来自 response_codes 单一真源：硬编码 9 会让 YAML 的调整只对
 				# httpx 通道生效，两条通道对同一平台响应的分类就此分叉（Issue #2446）。
@@ -455,6 +477,8 @@ class BrowserSession:
 					)
 					if page_risk is not None:
 						raise_platform_risk_response(page_risk, is_cdp=self._is_cdp)
+				if unsafe_final_url:
+					return self._interrupted_request_response(endpoint)
 				if budget is not None:
 					raise_platform_risk_response(result, is_cdp=self._is_cdp)
 				started = result.pop("__cli_request_started__", True)
