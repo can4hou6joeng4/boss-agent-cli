@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增工具目录完备性守卫 `tests/test_tool_catalog_completeness.py`：tool-usage-metadata 双语文档表格点名的工具必须真实存在；两份 llms.txt 声明的信封版本必须与运行时 `SCHEMA_VERSION` 一致；native 内嵌 crawl 工具与三种工具格式导出（openai / anthropic / mcp-tools）及运行时 `TOOLS` 必须同名同序——新工具不可能静默缺席某个导出表面，文档拼写漂移与信封版本漂移直接红灯。纯测试改动，无生产代码变更。
+
 ## [4.2.17] - 2026-12-25
 
 [4.2.17 发行说明 / Release notes](docs/releases/4.2.17.md)
