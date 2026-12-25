@@ -201,7 +201,10 @@ def _probe_reused_session(page: Any, *, platform: str) -> str:
 	)
 	if page_risk is not None:
 		raise_platform_risk_response(page_risk, is_cdp=True)
-	response_url = str(data.get("__auth_response_url__") or "")
+	if "__auth_response_url__" not in data:
+		response_url = str(getattr(page, "url", "") or "")
+	else:
+		response_url = str(data.get("__auth_response_url__") or "")
 	if not is_secure_zhipin_url(response_url):
 		_logger.warning("复用登录态探测响应地址不安全，按未验证处理")
 		return "unverified"
