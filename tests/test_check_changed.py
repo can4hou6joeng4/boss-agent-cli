@@ -130,6 +130,22 @@ def test_constraints_change_selects_release_and_dependency_checks() -> None:
 	assert "check_receipt_tags.py" in joined
 
 
+def test_toml_receipt_tests_are_deduplicated() -> None:
+	"""回执 TOML 同时命中发布面与回执面时，pytest 参数不重复。"""
+	module = _load_module()
+	labels = _selected_labels(module, ["release-receipts/v1.0.0.toml"])
+	pytest_labels = [label for label in labels if label.startswith("pytest ")]
+	assert len(pytest_labels) == 1, labels
+	paths = pytest_labels[0].removeprefix("pytest ").split()
+	assert len(paths) == len(set(paths))
+	assert paths == [
+		"tests/test_workflow_receipt_gate.py",
+		"tests/test_release_verification.py",
+		"tests/test_release_workflow_invariants.py",
+		"tests/test_release_receipt.py",
+	]
+
+
 def test_dependency_change_selects_lock_check_only() -> None:
 	"""改 pyproject.toml / uv.lock -> uv lock --check。"""
 	module = _load_module()
