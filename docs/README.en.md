@@ -23,6 +23,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 ## Boundaries & security
 
 - [Platform risk boundaries](platform-risk.en.md) — cookies / CDP / request rates / hard risk-control limits
+- [Defensive patterns](defensive-patterns/README.md) — defect-class review rules distilled from postmortems
 
 ## Integrations
 

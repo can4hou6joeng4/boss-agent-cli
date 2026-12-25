@@ -190,7 +190,7 @@ def _run_scenario_with_attempts(
 	payload = json.dumps(_scenario_to_dict(scenario), ensure_ascii=False)
 	for attempt in range(1, max_attempts + 1):
 		remaining = None if deadline_seconds is None else deadline_seconds - (time.monotonic() - started)
-		if remaining is not None and remaining <= 0:
+		if remaining is not None and remaining < 1:
 			return _external_error_result(
 				scenario,
 				"deadline_exceeded",

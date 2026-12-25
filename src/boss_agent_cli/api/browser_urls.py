@@ -112,12 +112,15 @@ def is_secure_zhipin_url(url: str) -> bool:
 
 	``is_zhipin_url`` 刻意保持「只看主机」的历史语义（页面对象、诊断文本等
 	调用方只关心主机）；凡是携带登录态、会把响应正文当作平台结果的出站请求
-	与最终响应校验，都必须再要求 HTTPS，防止 302 把请求降级到明文。
+	与最终响应校验，都必须再要求 HTTPS 且不带 URL userinfo，防止 302 把请求
+	降级到明文或把内嵌凭据带到平台地址。
 	"""
 	try:
 		parsed = urlparse(url)
 	except (TypeError, ValueError):
 		return False
 	if parsed.scheme.lower() != "https":
+		return False
+	if parsed.username is not None or parsed.password is not None:
 		return False
 	return _is_platform_url(url, _ZHIPIN_HOST)

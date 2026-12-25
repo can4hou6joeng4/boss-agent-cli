@@ -181,6 +181,8 @@ def test_domain_bound_cookies_scopes_values_and_skips_unusable_entries() -> None
 		("https://zhipin.com/wapi", True),
 		("http://www.zhipin.com/wapi", False),
 		("http://jobs.zhipin.com/wapi", False),
+		("https://user:pass@www.zhipin.com/wapi", False),
+		("https://@www.zhipin.com/wapi", False),
 		("https://evil.example/wapi", False),
 		("https://zhipin.com.evil.example/wapi", False),
 		("https://not-zhipin.com/wapi", False),
