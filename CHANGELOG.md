@@ -13,6 +13,7 @@
 - 浏览器 API 与复用登录态探测现在校验重定向后的最终 HTTPS BOSS 地址，避免外域或明文 JSON 被当作成功。
 - 输出脱敏现在覆盖 Unicode/IDNA 域名 URL userinfo，并保留 URL 路径中的 `@`。
 - External eval runner 的 timeout 现在限制为 1–900 秒，避免无效或无界的执行时长配置。
+- External eval runner API 与 CLI 共用同一默认 timeout 常量，避免默认时长漂移。
 
 - 贡献者名单自动更新 PR 标题改为符合项目规范的中文格式，并增加守卫测试。
 - 小红书推广文字和 Kami 内容源改为当前 4.2.14 口径，并标明旧渲染图需重建、复核后才能用于发布。

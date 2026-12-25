@@ -117,7 +117,7 @@ def run_external_eval(
 	runner_cmd: list[str],
 	results_dir: Path = DEFAULT_RESULTS_DIR,
 	run_command=None,
-	timeout_seconds: int = 120,
+	timeout_seconds: int = DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
 	timeout_seconds = _validate_timeout_seconds(timeout_seconds)
 	run_command = run_command or _default_run_command

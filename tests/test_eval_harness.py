@@ -1145,3 +1145,22 @@ def test_external_runner_accepts_timeout_bounds(tmp_path, timeout):
 		timeout_seconds=timeout,
 	)
 	assert seen == [timeout]
+
+
+def test_external_runner_uses_default_timeout_constant(tmp_path):
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	seen = []
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		seen.append(timeout)
+		return module.CommandResult(returncode=0, stdout="{}", stderr="")
+
+	module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+	)
+
+	assert seen == [module.DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS]
