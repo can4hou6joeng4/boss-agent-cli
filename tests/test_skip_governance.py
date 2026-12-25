@@ -59,6 +59,7 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
 		"environment-capability",
 		re.compile(
 			r"git 工作副本|dbstat|pwd|/dev/zero|整数转换上限|maxdigits|"
+			r"unknown_user|未知用户|RuntimeError|"
 			r"click|environ|getenv|运行解释器|位数上限|int 字符串"
 		),
 	),
@@ -81,6 +82,45 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 		if path.name == Path(__file__).name:
 			continue  # 本守卫自身不产生跳过
 		tree = ast.parse(path.read_text(encoding="utf-8"))
+		for statement in tree.body:
+			if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+				continue
+			targets = (
+				statement.targets
+				if isinstance(statement, ast.Assign)
+				else [statement.target]
+			)
+			if not any(
+				isinstance(target, ast.Name) and target.id == "pytestmark"
+				for target in targets
+			):
+				continue
+			values = (
+				statement.value.elts
+				if isinstance(statement.value, (ast.List, ast.Tuple))
+				else [statement.value]
+			)
+			for marker in values:
+				if not _is_skip_decorator(marker):
+					continue
+				condition = (
+					ast.unparse(marker.args[0])
+					if isinstance(marker, ast.Call) and marker.args
+					else ast.unparse(marker)
+				)
+				reason = ""
+				if isinstance(marker, ast.Call):
+					for keyword in marker.keywords:
+						if keyword.arg == "reason":
+							reason = ast.unparse(keyword.value)
+				found.append(
+					(
+						path.relative_to(ROOT).as_posix(),
+						statement.lineno,
+						condition,
+						reason,
+					)
+				)
 		for node in ast.walk(tree):
 			if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
 				for decorator in node.decorator_list:
