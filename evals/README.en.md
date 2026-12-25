@@ -111,6 +111,8 @@ If the runner fails, times out, returns non-JSON, or omits comparable data, the 
 
 `external` mode also enforces a total budget (`--deadline`, default 3600 seconds, maximum 11700 seconds): the total budget takes precedence over the per-scenario `--timeout`, so the final scenario only receives the remaining budget. Once the budget is exhausted, scenarios that have not run are recorded as `deadline_exceeded` failures and no further runner is launched.
 
+A single scenario can be retried a bounded number of times with `--max-attempts` (default 1, meaning no retry, maximum 5). Only transient failures — `timeout` and execution-layer `OSError` — are retried. A `contract_error` (output over the limit, non-JSON output, or invalid UTF-8) is deterministic, so retrying it is pointless and it runs exactly once. Every retry re-checks the total budget first; if the budget is insufficient, retrying stops and the scenario is closed out as `deadline_exceeded`. Diagnostics after the attempts are exhausted are annotated with `attempt N of M`.
+
 For a nonzero process exit, the report records only `runner_error` and the numeric return code, not raw stdout/stderr. For an execution-layer `OSError`, it records only `runner_error` and a fixed diagnostic, not exception details. The failed scenario's baseline remains `not_evaluated`; other scenarios continue to be scored. This does not make the entire report redacted: callers must still review scenario text, scoring failures, and result paths, and supply synthetic or previously redacted records.
 
 ## Safety Rules

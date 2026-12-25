@@ -28,6 +28,11 @@ MAX_EXTERNAL_EVAL_DEADLINE_SECONDS = 13 * MAX_EXTERNAL_RUNNER_TIMEOUT_SECONDS
 # 单个输出流（stdout 或 stderr）的独立上限；最坏总缓冲约 2 MiB。超限即终止进程树
 # 并返回 contract_error，不在成功路径静默截断。
 MAX_EXTERNAL_RUNNER_OUTPUT_BYTES = 1 * 1024 * 1024
+# 单场景默认尝试次数；1 表示不重试。只有 timeout 与 OSError 这类瞬态失败才重试，
+# contract_error（输出超限/非 JSON/非法 UTF-8）是确定性失败，重试没有意义。
+DEFAULT_EXTERNAL_RUNNER_ATTEMPTS = 1
+# --max-attempts 允许的尝试次数上限，避免调用方用过大值放大预算消耗。
+MAX_EXTERNAL_RUNNER_ATTEMPTS_LIMIT = 5
 ENVELOPE_KEYS = {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
 RUN_SIDES = ("with_mcp", "baseline")
 REQUIRED_RUN_LISTS = ("tool_calls", "envelopes")
@@ -139,28 +144,64 @@ def run_external_eval(
 	run_command=None,
 	timeout_seconds: int = DEFAULT_EXTERNAL_RUNNER_TIMEOUT_SECONDS,
 	deadline_seconds: int | None = DEFAULT_EXTERNAL_EVAL_DEADLINE_SECONDS,
+	max_attempts: int = DEFAULT_EXTERNAL_RUNNER_ATTEMPTS,
 ) -> dict[str, Any]:
 	timeout_seconds = _validate_timeout_seconds(timeout_seconds)
 	deadline_seconds = _validate_deadline_seconds(deadline_seconds)
+	max_attempts = _validate_max_attempts(max_attempts)
 	run_command = run_command or _default_run_command
 	started = time.monotonic()
 	results = []
 	for position, scenario in enumerate(scenarios):
+		results.append(
+			_run_scenario_with_attempts(
+				scenario,
+				position=position,
+				total=len(scenarios),
+				runner_cmd=runner_cmd,
+				run_command=run_command,
+				timeout_seconds=timeout_seconds,
+				deadline_seconds=deadline_seconds,
+				started=started,
+				max_attempts=max_attempts,
+			)
+		)
+	report = _summarize(results, mode="external")
+	return _write_report(report, results_dir=results_dir, mode="external")
+
+
+def _run_scenario_with_attempts(
+	scenario: EvalScenario,
+	*,
+	position: int,
+	total: int,
+	runner_cmd: list[str],
+	run_command,
+	timeout_seconds: int,
+	deadline_seconds: int | None,
+	started: float,
+	max_attempts: int,
+) -> dict[str, Any]:
+	"""运行单个场景，瞬态失败按 max_attempts 有限重试；每次尝试都受总预算约束。
+
+	只重试 timeout 与 OSError：contract_error（输出超限、非 JSON、非法 UTF-8）是
+	确定性失败，重试只会白烧预算。每次重试前重新检查剩余预算，不足则不再重试。
+	"""
+	payload = json.dumps(_scenario_to_dict(scenario), ensure_ascii=False)
+	for attempt in range(1, max_attempts + 1):
 		remaining = None if deadline_seconds is None else deadline_seconds - (time.monotonic() - started)
 		if remaining is not None and remaining <= 0:
-			results.append(
-				_external_error_result(
-					scenario,
-					"deadline_exceeded",
-					f"eval deadline of {deadline_seconds}s exhausted before scenario {position + 1} of {len(scenarios)}",
-				)
+			return _external_error_result(
+				scenario,
+				"deadline_exceeded",
+				f"eval deadline of {deadline_seconds}s exhausted before scenario {position + 1} of {total}",
 			)
-			continue
 		# 总预算优先于单场景 timeout：最后一个场景也只使用剩余预算。
 		scenario_timeout = (
 			timeout_seconds if remaining is None else min(timeout_seconds, max(1, int(remaining)))
 		)
-		payload = json.dumps(_scenario_to_dict(scenario), ensure_ascii=False)
+		# 重试后仍会失败的结论需要说明尝试次数，避免报告读起来像只跑了一次。
+		attempt_note = "" if max_attempts == 1 else f" (attempt {attempt} of {max_attempts})"
 		try:
 			completed = run_command(
 				runner_cmd,
@@ -172,20 +213,31 @@ def run_external_eval(
 				check=False,
 			)
 		except subprocess.TimeoutExpired:
-			result = _external_error_result(scenario, "timeout", f"runner exceeded {scenario_timeout}s")
+			if attempt < max_attempts:
+				continue
+			return _external_error_result(
+				scenario, "timeout", f"runner exceeded {scenario_timeout}s{attempt_note}"
+			)
 		except RunnerOutputLimitError as exc:
-			result = _external_error_result(
-				scenario, "contract_error", f"runner {exc.stream} output exceeded {exc.limit} bytes"
+			return _external_error_result(
+				scenario,
+				"contract_error",
+				f"runner {exc.stream} output exceeded {exc.limit} bytes{attempt_note}",
 			)
 		except UnicodeDecodeError:
-			result = _external_error_result(scenario, "contract_error", "runner output was not valid UTF-8")
+			return _external_error_result(
+				scenario, "contract_error", f"runner output was not valid UTF-8{attempt_note}"
+			)
 		except OSError:
-			result = _external_error_result(scenario, "runner_error", "runner execution failed")
+			if attempt < max_attempts:
+				continue
+			return _external_error_result(
+				scenario, "runner_error", f"runner execution failed{attempt_note}"
+			)
 		else:
-			result = _evaluate_external_output(scenario, completed)
-		results.append(result)
-	report = _summarize(results, mode="external")
-	return _write_report(report, results_dir=results_dir, mode="external")
+			return _evaluate_external_output(scenario, completed)
+	# 循环由 return/continue 收口；理论上不可达，保留兜底以免静默丢场景。
+	raise AssertionError("unreachable: scenario attempt loop must return")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -200,6 +252,12 @@ def main(argv: list[str] | None = None) -> int:
 		type=_deadline_argument,
 		default=DEFAULT_EXTERNAL_EVAL_DEADLINE_SECONDS,
 		help="Total wall-clock budget for all external scenarios in seconds.",
+	)
+	parser.add_argument(
+		"--max-attempts",
+		type=_max_attempts_argument,
+		default=DEFAULT_EXTERNAL_RUNNER_ATTEMPTS,
+		help="Per-scenario attempts for transient failures (1 disables retry).",
 	)
 	args = parser.parse_args(argv)
 
@@ -216,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
 			results_dir=args.results_dir,
 			timeout_seconds=args.timeout,
 			deadline_seconds=args.deadline,
+			max_attempts=args.max_attempts,
 		)
 
 	print(report["summary"]["label"])
@@ -436,6 +495,25 @@ def _deadline_argument(value: str) -> int:
 		raise argparse.ArgumentTypeError("external eval deadline must be an integer") from exc
 	try:
 		return _validate_deadline_seconds(parsed)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _validate_max_attempts(value: Any) -> int:
+	if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_EXTERNAL_RUNNER_ATTEMPTS_LIMIT:
+		raise ValueError(
+			f"external runner attempts must be an integer from 1 to {MAX_EXTERNAL_RUNNER_ATTEMPTS_LIMIT}"
+		)
+	return value
+
+
+def _max_attempts_argument(value: str) -> int:
+	try:
+		parsed = int(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError("external runner attempts must be an integer") from exc
+	try:
+		return _validate_max_attempts(parsed)
 	except ValueError as exc:
 		raise argparse.ArgumentTypeError(str(exc)) from exc
 
