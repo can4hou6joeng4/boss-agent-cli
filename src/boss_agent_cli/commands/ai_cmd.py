@@ -5,6 +5,7 @@
 
 import json
 import math
+import os
 import stat
 from pathlib import Path
 from typing import Any, cast
@@ -80,6 +81,11 @@ _AI_RESULT_TYPES: dict[str, dict[str, type]] = {
 		"sections_to_emphasize": list, "sections_to_reduce": list, "warnings": list,
 	},
 }
+
+
+#: `@文件` 参数整文件读入内存拼进 prompt 前的字节上限；与 eval runner 输出侧
+#: 的有界执行（stdout/stderr 各 1 MiB）同数量级，超过即拒绝而不是无界读取。
+_MAX_AI_FILE_ARGUMENT_BYTES = 1 * 1024 * 1024
 
 
 def _get_ai_config_store(ctx: click.Context) -> AIConfigStore:
@@ -363,6 +369,34 @@ def _read_text_argument(ctx: click.Context, value: str) -> str | None:
 			code="INVALID_PARAM",
 			message=f"'{file_path}' 不是普通文件，无法作为文本读取",
 			recovery_action="把 @ 后面的路径换成 UTF-8 文本文件后重试",
+		)
+		ctx.exit(1)
+		return None
+	# 误传大文件会在 read_text 时把整文件读进内存再拼进 prompt，账单与超时
+	# 都随之失控；先取字节数预检，超限直接拒绝。os.stat 跟随符号链接，与
+	# read_text 的读取口径一致；与读之间的 TOCTOU 窗口对本防护可忽略。
+	try:
+		file_size = os.stat(file_path).st_size
+	except OSError as exc:
+		handle_error_output(
+			ctx,
+			"ai",
+			code="LOCAL_IO_ERROR",
+			message=f"读取 {file_path} 的路径状态失败: {exc}",
+			recovery_action="确认该路径可读后重试",
+		)
+		ctx.exit(1)
+		return None
+	if file_size > _MAX_AI_FILE_ARGUMENT_BYTES:
+		handle_error_output(
+			ctx,
+			"ai",
+			code="INVALID_PARAM",
+			message=(
+				f"文件 '{file_path}' 大小 {file_size} 字节，"
+				f"超过 @文件 参数的 {_MAX_AI_FILE_ARGUMENT_BYTES} 字节上限"
+			),
+			recovery_action="缩小文件或改为直接粘贴正文后重试",
 		)
 		ctx.exit(1)
 		return None
