@@ -13,7 +13,10 @@ def check(tag: str, receipts: Path, artifacts: Path | None) -> int:
 		raise ValueError("invalid release tag")
 	version = tag[1:]
 	names = {f"boss_agent_cli-{version}-py3-none-any.whl", f"boss_agent_cli-{version}.tar.gz"}
-	receipt = tomllib.loads((receipts / f"{tag}.toml").read_text(encoding="utf-8"))
+	receipt_path = receipts / f"{tag}.toml"
+	if not stat.S_ISREG(receipt_path.lstat().st_mode):
+		raise ValueError("receipt is not a regular file")
+	receipt = tomllib.loads(receipt_path.read_text(encoding="utf-8"))
 	epoch = receipt.get("source_date_epoch")
 	expected = receipt.get("sha256")
 	if type(epoch) is not int or not 315532800 <= epoch <= 4354819199:
