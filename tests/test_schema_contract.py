@@ -470,7 +470,7 @@ _NON_ERROR_CODE_LITERALS = {
 	"BOSS_AGENT_MACHINE_ID", "BOSS_BROWSER_VERBOSE", "BOSS_DATA_DIR", "BOSS_EGRESS_PROBE_URL",  # 环境变量名
 	"INIT_CWD", "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_HOST_PLATFORM_OVERRIDE", "XDG_CACHE_HOME",  # 浏览器驱动环境变量名
 	"CLI_ERROR",  # MCP 层「CLI 输出不可解析」分类，不进入 CLI 信封
-	"CREATE_NO_WINDOW",  # Windows 子进程常量
+	"CREATE_NEW_PROCESS_GROUP", "CREATE_NO_WINDOW",  # Windows 子进程常量（getattr 形式引用）
 	"REG_SZ",  # Windows 注册表值类型，不是错误码
 	"AUTO_EXECUTED", "DRY_RUN",  # 招聘自动化事件的成功状态，不是错误码
 	"HOOK_SCRIPT_NAMES",  # crawler 常量名

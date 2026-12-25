@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import os
+import signal
 import subprocess
+import threading
 from dataclasses import asdict
 from typing import Any
 from pathlib import Path
@@ -41,6 +44,82 @@ from boss_agent_cli.display import (
 	render_next_steps,
 	shell_argument,
 )
+
+# `ollama pull` 下载大模型权重，可能长时间运行；30 分钟上限防止无限挂起，
+# stderr 只保留尾部用于诊断，避免进度输出撑爆内存（进度条通常写在 stdout）。
+_OLLAMA_PULL_TIMEOUT_SECONDS = 1800
+_OLLAMA_PULL_STDERR_LIMIT_BYTES = 4096
+# stderr 排空线程在进程树终止后的等待上限；管道已关闭时正常情况立即返回。
+_OLLAMA_DRAIN_GRACE_SECONDS = 5.0
+
+
+def _run_ollama_pull(model: str) -> tuple[int, str, bool]:
+	"""有界运行 `ollama pull`：超时终止进程树，stderr 仅保留尾部。
+
+	返回 ``(returncode, stderr_tail, timed_out)``。POSIX 用独立 session 加
+	进程组 SIGKILL 回收后代；Windows 无法可靠枚举已退出父进程的后代，退回
+	taskkill /T /F 尽力清理（已知残留限制与 evals/run_eval.py 相同）。
+	"""
+	popen_kwargs: dict[str, Any] = {
+		"stdin": subprocess.DEVNULL,
+		"stdout": subprocess.DEVNULL,
+		"stderr": subprocess.PIPE,
+	}
+	if os.name == "nt":
+		popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+	else:
+		popen_kwargs["start_new_session"] = True
+	process = subprocess.Popen(["ollama", "pull", model], **popen_kwargs)
+	stderr_tail = bytearray()
+
+	def drain_stderr() -> None:
+		assert process.stderr is not None
+		while chunk := process.stderr.read(4096):
+			stderr_tail.extend(chunk)
+			if len(stderr_tail) > _OLLAMA_PULL_STDERR_LIMIT_BYTES:
+				del stderr_tail[:-_OLLAMA_PULL_STDERR_LIMIT_BYTES]
+
+	reader = threading.Thread(target=drain_stderr, daemon=True)
+	reader.start()
+	timed_out = False
+	returncode: int = -1
+	try:
+		returncode = process.wait(timeout=_OLLAMA_PULL_TIMEOUT_SECONDS)
+	except subprocess.TimeoutExpired:
+		timed_out = True
+		# 超时或进程已退出但后代仍持有 stderr 管道时，终止整棵进程树，
+		# 否则排空线程可能因管道不关闭而阻塞超过宽限期。
+		if os.name == "nt":
+			try:
+				subprocess.run(
+					["taskkill", "/PID", str(process.pid), "/T", "/F"],
+					stdin=subprocess.DEVNULL,
+					stdout=subprocess.DEVNULL,
+					stderr=subprocess.DEVNULL,
+					timeout=10,
+					check=False,
+				)
+			except (OSError, subprocess.SubprocessError):
+				pass
+			try:
+				process.kill()
+			except OSError:
+				pass
+		else:
+			try:
+				os.killpg(process.pid, signal.SIGKILL)
+			except OSError:
+				pass
+		try:
+			process.wait()
+		except OSError:
+			pass
+	finally:
+		reader.join(timeout=_OLLAMA_DRAIN_GRACE_SECONDS)
+		if process.stderr is not None and not reader.is_alive():
+			process.stderr.close()
+
+	return returncode, stderr_tail.decode("utf-8", errors="replace"), timed_out
 
 
 def _hint_command(ctx: click.Context, command: str) -> str:
@@ -281,12 +360,7 @@ def local_pull_cmd(ctx: click.Context, model: str, confirm_download: bool) -> No
 			recovery_action=_hint_command(ctx, f"ai local pull --model {shell_argument(model)} --confirm-download"),
 		)
 	try:
-		result = subprocess.run(
-			["ollama", "pull", model],
-			check=False,
-			capture_output=True,
-			text=True,
-		)
+		returncode, stderr_tail, timed_out = _run_ollama_pull(model)
 	except OSError as exc:
 		# 没装 ollama 时 subprocess 抛 FileNotFoundError，顶层 OSError 网兜会把它归成
 		# LOCAL_IO_ERROR（不可恢复、指引去检查目标路径是否可写），而这里已有专门的拉取
@@ -300,12 +374,26 @@ def local_pull_cmd(ctx: click.Context, model: str, confirm_download: bool) -> No
 			recovery_action="确认已安装 Ollama 且 ollama 在 PATH 中，然后重新执行",
 		)
 		return
-	if result.returncode != 0:
+	if timed_out:
 		handle_error_output(
 			ctx,
 			"ai.local.pull",
 			code="LOCAL_MODEL_PULL_FAILED",
-			message=result.stderr.strip() or "ollama pull 未返回错误输出，退出码非零",
+			message=(
+				f"ollama pull 超过 {_OLLAMA_PULL_TIMEOUT_SECONDS} 秒，已终止下载进程；"
+				"模型状态可能不完整，请检查后再重试"
+			),
+			recoverable=True,
+			recovery_action="确认磁盘空间与网络正常后重新执行 ai local pull",
+			details={"timeout_seconds": _OLLAMA_PULL_TIMEOUT_SECONDS, "process_terminated": True},
+		)
+		return
+	if returncode != 0:
+		handle_error_output(
+			ctx,
+			"ai.local.pull",
+			code="LOCAL_MODEL_PULL_FAILED",
+			message=stderr_tail.strip() or "ollama pull 未返回错误输出，退出码非零",
 			recoverable=True,
 			recovery_action="确认 Ollama 已安装并可访问网络后重试",
 		)

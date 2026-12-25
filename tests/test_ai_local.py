@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import io
+import os
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -88,12 +92,11 @@ def test_ai_local_pull_hint_quotes_model_with_spaces(tmp_path: Path) -> None:
 def test_ai_local_pull_runs_ollama_pull_when_confirmed(tmp_path: Path) -> None:
 	runner = CliRunner()
 
-	with patch("boss_agent_cli.commands.ai_local.subprocess.run") as run:
-		run.return_value = MagicMock(returncode=0, stdout="pulled", stderr="")
+	with patch("boss_agent_cli.commands.ai_local._run_ollama_pull", return_value=(0, "", False)) as run:
 		result = _invoke(runner, tmp_path, ["pull", "--model", "qwen3:14b", "--confirm-download"])
 
 	assert result.exit_code == 0
-	run.assert_called_once()
+	run.assert_called_once_with("qwen3:14b")
 	payload = json.loads(result.output)
 	assert payload["data"]["status"] == "installed"
 
@@ -111,6 +114,89 @@ def test_ai_local_pull_reports_missing_ollama_as_pull_failure(tmp_path: Path) ->
 	assert payload["error"]["code"] == "LOCAL_MODEL_PULL_FAILED"
 	assert payload["error"]["recoverable"] is True
 	assert "ollama" in payload["error"]["message"]
+
+
+def test_ai_local_pull_bounds_stderr_and_sets_timeout(monkeypatch) -> None:
+	from boss_agent_cli.commands import ai_local
+
+	class FakeProcess:
+		def __init__(self) -> None:
+			self.stderr = io.BytesIO(b"x" * 10000)
+			self.wait_timeout = None
+
+		def wait(self, timeout=None) -> int:
+			self.wait_timeout = timeout
+			return 9
+
+	process = FakeProcess()
+	with patch.object(ai_local.subprocess, "Popen", return_value=process) as popen:
+		returncode, stderr, timed_out = ai_local._run_ollama_pull("qwen3:14b")
+
+	assert returncode == 9
+	assert len(stderr.encode("utf-8")) == ai_local._OLLAMA_PULL_STDERR_LIMIT_BYTES
+	assert timed_out is False
+	assert process.wait_timeout == ai_local._OLLAMA_PULL_TIMEOUT_SECONDS
+	assert popen.call_args.args[0] == ["ollama", "pull", "qwen3:14b"]
+	assert popen.call_args.kwargs["stdout"] is subprocess.DEVNULL
+	assert popen.call_args.kwargs["stdin"] is subprocess.DEVNULL
+
+
+def test_ai_local_pull_timeout_kills_process_and_returns_structured_error(tmp_path: Path) -> None:
+	from boss_agent_cli.commands import ai_local
+
+	with patch.object(ai_local, "_run_ollama_pull", return_value=(-9, "partial", True)) as pull:
+		result = _invoke(
+			CliRunner(), tmp_path, ["pull", "--model", "qwen3:14b", "--confirm-download"]
+		)
+
+	payload = json.loads(result.output)
+	assert result.exit_code == 1
+	assert payload["error"]["code"] == "LOCAL_MODEL_PULL_FAILED"
+	assert payload["error"]["recoverable"] is True
+	assert payload["error"]["details"] == {
+		"timeout_seconds": ai_local._OLLAMA_PULL_TIMEOUT_SECONDS,
+		"process_terminated": True,
+	}
+	assert "已终止下载进程" in payload["error"]["message"]
+	pull.assert_called_once_with("qwen3:14b")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组语义")
+def test_ai_local_pull_timeout_terminates_descendant_holding_stderr() -> None:
+	"""超时后后代即使继承 stderr 管道，也应随进程组被回收，排空线程不阻塞。
+
+	父进程打印部分 stderr 后 sleep 退出，后代 sleep(30) 继承 stderr 管道；
+	若 killpg 未回收后代，排空线程会因管道不关闭而长期阻塞。
+	"""
+	import time
+
+	from boss_agent_cli.commands import ai_local
+
+	real_popen = subprocess.Popen
+	script = (
+		"import subprocess, sys, time;"
+		"subprocess.Popen(['sleep', '30']);"
+		"sys.stderr.write('partial\\n');"
+		"sys.stderr.flush();"
+		"time.sleep(30)"
+	)
+	short_timeout = 2
+	started = time.monotonic()
+	with (
+		patch.object(ai_local, "_OLLAMA_PULL_TIMEOUT_SECONDS", short_timeout),
+		patch.object(
+			ai_local.subprocess,
+			"Popen",
+			side_effect=lambda cmd, **kw: real_popen([sys.executable, "-c", script], **kw),
+		),
+	):
+		returncode, stderr, timed_out = ai_local._run_ollama_pull("fixture-not-a-real-model")
+	elapsed = time.monotonic() - started
+
+	assert timed_out is True
+	# 若 killpg 未回收后代，排空线程会因管道不关闭而阻塞明显超过超时值。
+	assert elapsed < short_timeout + ai_local._OLLAMA_DRAIN_GRACE_SECONDS + 3
+	assert "partial" in stderr
 
 
 def test_ai_local_import_registers_external_model(tmp_path: Path, monkeypatch) -> None:
