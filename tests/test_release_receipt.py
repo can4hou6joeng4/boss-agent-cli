@@ -1,10 +1,12 @@
 """使用合成制品在无发布权限的进程中演练签收与拒绝。"""
 
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 
 import pytest
 import yaml
@@ -77,6 +79,49 @@ def test_receipt_symlink_is_rejected(sample, tmp_path):
 	result = invoke("--epoch")
 	assert result.returncode != 0
 	assert "receipt is not a regular file" in result.stderr
+
+
+def test_build_script_rejects_constraints_symlink_before_uv(tmp_path):
+	project = tmp_path / "project"
+	scripts = project / "scripts"
+	receipts = project / "release-receipts"
+	bin_dir = tmp_path / "bin"
+	scripts.mkdir(parents=True)
+	receipts.mkdir()
+	bin_dir.mkdir()
+	shutil.copyfile(ROOT / "scripts/release_receipt.py", scripts / "release_receipt.py")
+	shutil.copyfile(ROOT / "scripts/build_accepted_dist.sh", scripts / "build_accepted_dist.sh")
+	(receipts / f"{TAG}.toml").write_text(
+		f'source_date_epoch = 946684800\n[sha256]\n"{WHEEL}" = "{"0" * 64}"\n"{SDIST}" = "{"0" * 64}"\n',
+		encoding="utf-8",
+	)
+	archive = tmp_path / "archive.tar"
+	with tarfile.open(archive, "w") as stream:
+		entry = tarfile.TarInfo("release-receipts/v1.2.3.constraints")
+		entry.type = tarfile.SYMTYPE
+		entry.linkname = "../outside.constraints"
+		stream.addfile(entry)
+	git = bin_dir / "git"
+	git.write_text("#!/bin/sh\ncat \"$ARCHIVE_TAR\"\n", encoding="utf-8")
+	git.chmod(0o755)
+	uv_marker = tmp_path / "uv-was-called"
+	uv = bin_dir / "uv"
+	uv.write_text(f"#!/bin/sh\ntouch '{uv_marker}'\n", encoding="utf-8")
+	uv.chmod(0o755)
+	env = dict(os.environ)
+	env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+	env["ARCHIVE_TAR"] = str(archive)
+	result = subprocess.run(
+		["bash", str(scripts / "build_accepted_dist.sh"), TAG, str(tmp_path / "dist")],
+		cwd=project,
+		env=env,
+		capture_output=True,
+		text=True,
+		timeout=15,
+	)
+	assert result.returncode != 0
+	assert "build constraints are not a regular file" in result.stderr
+	assert not uv_marker.exists()
 
 
 def test_all_publishers_receive_the_verified_batch():
