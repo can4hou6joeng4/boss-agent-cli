@@ -970,6 +970,11 @@ def test_redact_sensitive_truncates_deep_list_and_tuple(wrap) -> None:
 		("https://alice:s3cretPass@proxy.example/v1", "https://alice:[REDACTED]@proxy.example/v1"),
 		("连接 http://:pw@127.0.0.1:8080 失败", "连接 http://:[REDACTED]@127.0.0.1:8080 失败"),
 		("socks5://u:p@h:1080，然后重试", "socks5://u:[REDACTED]@h:1080，然后重试"),
+		("https://alice:secret@[::1]:8080/v1", "https://alice:[REDACTED]@[::1]:8080/v1"),
+		("https://token@[2001:db8::1]/v1", "https://[REDACTED]@[2001:db8::1]/v1"),
+		("https://alice:secret@[fe80::1%25eth0]/v1", "https://alice:[REDACTED]@[fe80::1%25eth0]/v1"),
+		("https://alice:secret@[::ffff:192.0.2.1]/v1", "https://alice:[REDACTED]@[::ffff:192.0.2.1]/v1"),
+		("https://token@[::ffff:192.0.2.1]:8443/v1", "https://[REDACTED]@[::ffff:192.0.2.1]:8443/v1"),
 	],
 )
 def test_redaction_masks_url_userinfo_password(text, expected):
