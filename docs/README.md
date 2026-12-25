@@ -39,6 +39,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 
 - [ADR 索引](adr/README.md) — 已记录的关键架构决策
 - [局部决策笔记](notes/README.md) — ADR 之外的实现取舍留痕，按日期命名
+- [防御性模式](defensive-patterns/README.md) — 缺陷类别级评审规则，从 postmortem 提炼
 
 ## 维护者
 
