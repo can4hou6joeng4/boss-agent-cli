@@ -14,7 +14,7 @@
 | 顶层命令数 | 39 个顶层命令 | 运行 `boss schema --format native`，数 `data.commands` |
 | 一级招聘者子命令数 | 16 个一级招聘者子命令 | `boss schema` 中 `hr` 的子命令数量 |
 | MCP 工具数 | 92 个 MCP 工具 | `boss schema --format mcp-tools` 或连接 MCP 后 `tools/list` |
-| 离线测试规模 | 12,000+ 项离线测试（当前收集到 13,337 项） | 运行 `pytest --collect-only` 统计 |
+| 离线测试规模 | 12,000+ 项离线测试 | 提交前重新运行 `pytest --collect-only`；不要引用历史精确快照 |
 | 运行环境 | 需要 Python 3.11 或更高版本 | `pyproject.toml` 的 `requires-python` |
 | 许可证 | MIT | 仓库 `LICENSE` |
 | 当前注册平台 | 仅 `zhipin`（BOSS 直聘） | `boss --json platforms` |
