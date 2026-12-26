@@ -57,12 +57,63 @@ def test_cookie_domain_must_match_zhipin() -> None:
 	assert session._context_cookie_value("wt2") == ""  # noqa: SLF001
 
 
-def test_cookie_read_failure_does_not_block_reuse() -> None:
+def test_cookie_read_failure_refuses_reuse() -> None:
 	session = _session(cookies={"wt2": "candidate"}, context_cookies=[])
 	session._context.cookies.side_effect = RuntimeError("CDP target closed")  # noqa: SLF001
 
-	assert session._context_cookie_value("wt2") == ""  # noqa: SLF001
-	assert session._reused_context_matches_stored_account() is True  # noqa: SLF001
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_cookie_read_failure_closes_cdp_connection() -> None:
+	"""读取登录身份失败时，连接必须关闭而不是继续执行请求。"""
+	from unittest.mock import patch
+
+	session = BrowserSession(cookies={"wt2": "candidate"}, user_agent="UA", delay=(0, 0))
+	context = MagicMock()
+	context.cookies.side_effect = RuntimeError("CDP target closed")
+	browser = MagicMock()
+	browser.contexts = [context]
+	session._pw = MagicMock()  # noqa: SLF001
+	session._pw.chromium.connect_over_cdp.return_value = browser  # noqa: SLF001
+
+	with patch.object(session, "_close_browser_quietly", wraps=session._close_browser_quietly) as closed:
+		assert session._try_connect("http://127.0.0.1:9222") is False  # noqa: SLF001
+
+	closed.assert_called_once()
+	assert session._started is False  # noqa: SLF001
+	assert session._page is None  # noqa: SLF001
+	assert session._context is None  # noqa: SLF001
+	browser.close.assert_called_once()
+
+
+def test_auto_falls_back_to_headless_after_cookie_read_failure() -> None:
+	"""auto 在 CDP 身份读取失败后只能切到独立 headless 会话。"""
+	session = BrowserSession(cookies={"wt2": "candidate"}, user_agent="UA", delay=(0, 0), browser_source="auto")
+	session._pw = MagicMock()  # noqa: SLF001
+	context = MagicMock()
+	context.cookies.side_effect = RuntimeError("CDP target closed")
+	browser = MagicMock()
+	browser.contexts = [context]
+	session._pw.chromium.connect_over_cdp.return_value = browser  # noqa: SLF001
+	calls: list[str] = []
+
+	def try_cdp() -> bool:
+		calls.append("cdp")
+		return session._try_connect("http://127.0.0.1:9222")  # noqa: SLF001
+
+	def start_headless() -> None:
+		calls.append("headless")
+		session._started = True  # noqa: SLF001
+
+	session._try_cdp = try_cdp  # type: ignore[method-assign]  # noqa: SLF001
+	session._start_headless = start_headless  # type: ignore[method-assign]  # noqa: SLF001
+	session._ensure_started()  # noqa: SLF001
+
+	assert calls == ["cdp", "headless"]
+	assert session._is_cdp is False  # noqa: SLF001
+	assert session._context is None  # noqa: SLF001
+	browser.close.assert_called_once()
 
 
 def test_try_connect_refuses_context_of_another_account() -> None:
