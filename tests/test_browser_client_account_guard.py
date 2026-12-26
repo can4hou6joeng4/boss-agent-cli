@@ -47,6 +47,21 @@ def test_no_stored_credentials_skips_the_check() -> None:
 	assert session._reused_context_matches_stored_account() is True  # noqa: SLF001
 
 
+def test_existing_browser_policy_skips_account_check_even_with_local_cookies() -> None:
+	"""existing-browser 不读取本地凭据，不能因本地残留 cookie 改变语义。"""
+	session = BrowserSession(
+		cookies={"wt2": "candidate"},
+		user_agent="UA",
+		delay=(0, 0),
+		browser_source="existing-browser",
+	)
+	session._context = MagicMock()  # noqa: SLF001
+	session._context.cookies.side_effect = RuntimeError("must not read")  # noqa: SLF001
+
+	assert session._reused_context_matches_stored_account() is True  # noqa: SLF001
+	session._context.cookies.assert_not_called()  # noqa: SLF001
+
+
 def test_cookie_domain_must_match_zhipin() -> None:
 	session = _session(
 		cookies={"wt2": "candidate"},
@@ -55,6 +70,61 @@ def test_cookie_domain_must_match_zhipin() -> None:
 
 	# 别的域的 wt2 不是同一个登录态，视为读不到
 	assert session._context_cookie_value("wt2") == ""  # noqa: SLF001
+
+
+def test_empty_primary_cookie_value_is_unverifiable() -> None:
+	session = _session(
+		cookies={"wt2": "candidate"},
+		context_cookies=[{"name": "wt2", "value": "", "domain": ".zhipin.com"}],
+	)
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_malformed_primary_cookie_is_unverifiable() -> None:
+	session = _session(
+		cookies={"wt2": "candidate"},
+		context_cookies=[{"name": "wt2", "domain": ".zhipin.com"}],
+	)
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_missing_cookie_domain_is_unverifiable() -> None:
+	session = _session(
+		cookies={"wt2": "candidate"},
+		context_cookies=[{"name": "wt2", "value": "candidate"}],
+	)
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_malformed_cookie_collection_is_unverifiable() -> None:
+	session = _session(cookies={"wt2": "candidate"}, context_cookies=[])
+	session._context.cookies.return_value = None  # noqa: SLF001
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_malformed_cookie_item_is_unverifiable() -> None:
+	session = _session(cookies={"wt2": "candidate"}, context_cookies=[])
+	session._context.cookies.return_value = ["not-a-cookie"]  # noqa: SLF001
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
+def test_nonempty_cookie_jar_without_primary_cookie_fails_closed() -> None:
+	session = _session(
+		cookies={"at": "access-token"},
+		context_cookies=[{"name": "wt2", "value": "someone", "domain": ".zhipin.com"}],
+	)
+
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
 
 
 def test_cookie_read_failure_refuses_reuse() -> None:
