@@ -722,9 +722,8 @@ WORKFLOW_PATHS = sorted(
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)[ \t]*(#.*)?$", re.MULTILINE)
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^# v\d+\.\d+\.\d+$")
-# 这些任务在 checkout 之后要推送提交或分支，必须把令牌留在工作区；其余任务一律不留。
+# 这些任务在 checkout 之后要推送提交或分支；只在最后一步需要推送的任务不留 checkout 令牌。
 CHECKOUTS_THAT_PUSH = {
-	(".github/workflows/star-history.yml", "star-history"),
 	(".github/workflows/update-contributors.yml", "update-contributors"),
 }
 
@@ -830,6 +829,30 @@ def test_checkout_keeps_credentials_only_where_a_push_follows():
 				keeps.add((path, job_name))
 	assert checkouts >= 6
 	assert keeps == CHECKOUTS_THAT_PUSH
+
+
+def test_untrusted_star_history_generator_cannot_access_write_token():
+	workflow = load_yaml(".github/workflows/star-history.yml")
+	generation = workflow["jobs"]["generate"]
+	publish = workflow["jobs"]["publish"]
+	publish_text = str(publish)
+
+	assert workflow["permissions"] == {}
+	assert generation["permissions"] == {"contents": "read"}
+	assert publish["permissions"] == {"actions": "read"}
+	fetch = next(step for step in generation["steps"] if step.get("name") == "Fetch stargazer timestamps")
+	generate = next(step for step in generation["steps"] if step.get("name") == "Generate light and dark SVGs without credentials")
+	assert fetch["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
+	assert "env" not in generate
+	assert "generate_star_history.py" in str(generate)
+	assert "mystarhistory.py" not in publish_text
+	assert "STAR_HISTORY_TOKEN" in publish_text
+
+
+def test_stale_workflow_does_not_request_actions_write():
+	workflow = load_yaml(".github/workflows/stale.yml")
+	permissions = workflow["jobs"]["stale"]["permissions"]
+	assert permissions == {"issues": "write", "pull-requests": "write"}
 
 
 def test_dependabot_stays_low_noise():
