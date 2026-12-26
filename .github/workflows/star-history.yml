@@ -9,55 +9,89 @@ concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  star-history:
+  generate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      # 2026-07 起 stargazers 接口只对 admin/collaborator 开放，Actions 默认的 github.token
-      # 读不到星标时间线，必须使用 fine-grained PAT（Metadata: Read-only + Contents: Read and write）。
-      - name: 校验凭据
-        env:
-          STAR_HISTORY_TOKEN: ${{ secrets.STAR_HISTORY_TOKEN }}
-        run: |
-          if [ -z "$STAR_HISTORY_TOKEN" ]; then
-            echo "::error::缺少 STAR_HISTORY_TOKEN。请创建 fine-grained PAT（Metadata: Read-only、Contents: Read and write）后执行：gh secret set STAR_HISTORY_TOKEN --repo $GITHUB_REPOSITORY"
-            exit 1
-          fi
-
-      - name: 检出仓库
+      - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: master
-          token: ${{ secrets.STAR_HISTORY_TOKEN }}
-          # 末尾的 git push 依赖这里留下的凭据。
-          persist-credentials: true
+          persist-credentials: false
 
-      # mystarhistory 没有 pip 包，且脚本需读取同目录的 handlee-subset.woff2（字体内嵌进 SVG），
-      # 所以整体克隆并 pin 到 v1；升级时改这里的 SHA 即可。
-      - name: 获取 mystarhistory (pinned v1)
+      - name: Fetch pinned mystarhistory
         run: |
           git clone -q https://github.com/carsteneu/mystarhistory.git "$RUNNER_TEMP/mystarhistory"
           git -C "$RUNNER_TEMP/mystarhistory" checkout -q ec82d645a6df185f4d845b33691a6bcdd02f608a
 
-      - name: 生成明/暗两版 SVG
+      - name: Fetch stargazer timestamps
         env:
           GH_TOKEN: ${{ secrets.STAR_HISTORY_TOKEN }}
         run: |
-          python3 "$RUNNER_TEMP/mystarhistory/mystarhistory.py" \
+          mkdir -p "$RUNNER_TEMP/star-history"
+          gh api -H 'Accept: application/vnd.github.v3.star+json' \
+            "/repos/$GITHUB_REPOSITORY/stargazers?per_page=100" \
+            --paginate --jq '.[].starred_at' > "$RUNNER_TEMP/star-history/dates.txt"
+          test -s "$RUNNER_TEMP/star-history/dates.txt"
+
+      - name: Generate light and dark SVGs without credentials
+        run: |
+          python3 scripts/generate_star_history.py \
+            --script "$RUNNER_TEMP/mystarhistory/mystarhistory.py" \
+            --dates "$RUNNER_TEMP/star-history/dates.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --output docs/assets/star-history.svg
-          python3 "$RUNNER_TEMP/mystarhistory/mystarhistory.py" \
+          python3 scripts/generate_star_history.py \
+            --script "$RUNNER_TEMP/mystarhistory/mystarhistory.py" \
+            --dates "$RUNNER_TEMP/star-history/dates.txt" \
             --repo "$GITHUB_REPOSITORY" \
             --dark \
             --output docs/assets/star-history-dark.svg
 
-      - name: 有变化则提交
+      - name: Validate generated SVGs
+        run: python3 scripts/validate_star_history_svg.py docs/assets/star-history.svg docs/assets/star-history-dark.svg
+
+      - name: Upload generated SVGs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: star-history-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            docs/assets/star-history.svg
+            docs/assets/star-history-dark.svg
+          if-no-files-found: error
+          include-hidden-files: false
+          retention-days: 1
+
+  publish:
+    needs: generate
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          token: ${{ secrets.STAR_HISTORY_TOKEN }}
+          persist-credentials: true
+
+      - name: Download generated SVGs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: star-history-${{ github.run_id }}-${{ github.run_attempt }}
+          path: docs/assets
+
+      - name: Validate downloaded SVGs
+        run: python3 scripts/validate_star_history_svg.py docs/assets/star-history.svg docs/assets/star-history-dark.svg
+
+      - name: Commit changed SVGs
         run: |
           if git diff --quiet -- docs/assets/star-history.svg docs/assets/star-history-dark.svg; then
-            echo "图表无变化，跳过提交"
+            echo "Charts are unchanged; skipping commit"
             exit 0
           fi
           git config user.name "github-actions[bot]"

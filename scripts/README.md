@@ -127,6 +127,22 @@ uv run scripts/package_portable.py --wheel dist/boss_agent_cli-*.whl   # 复用�
 uv run python scripts/update_contributors.py
 ```
 
+## generate_star_history.py
+
+使用工作流预先保存的星标时间戳调用固定版本的 `mystarhistory` 绘图函数。该步骤不接收 GitHub token，也不再由第三方脚本自行请求 API。
+
+```bash
+uv run python scripts/generate_star_history.py --script /tmp/mystarhistory.py --dates /tmp/dates.txt --repo owner/name --output docs/assets/star-history.svg
+```
+
+## validate_star_history_svg.py
+
+校验 Star History 工作流产物，只接受两张预期 SVG、固定元素/属性集合、内嵌字体和上游署名链接；拒绝脚本、事件属性和额外外部引用。
+
+```bash
+uv run python scripts/validate_star_history_svg.py docs/assets/star-history.svg docs/assets/star-history-dark.svg
+```
+
 ## generate_state_schema_snapshot.py
 
 生成 `cache/boss_agent.db` 的表结构快照，写入 `docs/maintainer/state-schema.snapshot.json`（`sqlite_master` 全部对象 DDL + 关键 PRAGMA，键排序、无时间戳、不含本机路径）。在临时目录用 `CacheStore` 走一遍全新库初始化路径导出，不触碰真实数据目录。
