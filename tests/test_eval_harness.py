@@ -1303,7 +1303,7 @@ def test_external_eval_deadline_marks_remaining_scenarios_and_clamps_timeout(tmp
 	assert report["summary"]["passed"] == 0
 	assert report["summary"]["total"] == 3
 	statuses = [item["with_mcp"]["status"] for item in report["scenarios"]]
-	assert statuses[0] == "contract_error"
+	assert statuses[0] == "deadline_exceeded"
 	assert statuses[1] == statuses[2] == "deadline_exceeded"
 	for item in report["scenarios"][1:]:
 		assert "eval deadline of 600s exhausted" in item["with_mcp"]["failures"][0]
@@ -1332,6 +1332,31 @@ def test_external_eval_deadline_rejects_subsecond_remaining_budget(tmp_path, mon
 	)
 
 	assert calls == []
+	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
+
+
+def test_external_eval_deadline_rejects_runner_success_after_budget(tmp_path, monkeypatch):
+	"""runner 即使返回成功，超过总预算也必须收口为 deadline_exceeded。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	clock = iter([0.0, 0.0, 10.1])
+	calls = []
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: next(clock))
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		calls.append(timeout)
+		return module.CommandResult(returncode=0, stdout=json.dumps(_fixture_payload(input)[1]), stderr="")
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		deadline_seconds=10,
+	)
+
+	assert calls == [10]
 	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
 
 
