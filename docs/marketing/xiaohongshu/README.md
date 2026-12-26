@@ -1,6 +1,6 @@
 # boss-agent-cli 小红书配图
 
-这套素材基于 2026-12-19 的本地仓库制作（初版按 `boss-agent-cli 4.1.0` 口径），2026-12-23 曾按 `4.2.x` 真源复核更新，使用 Kami 的 Social Cards 模板与 `paper-char` 纸张。文字素材于 2026-12-26 更新至 `4.2.18`；现有 HTML、PDF、PNG 与预览图仍是旧版本产物，重建并逐页复核前不得作为当前素材发布。
+这套素材基于 2026-12-19 的本地仓库制作（初版按 `boss-agent-cli 4.1.0` 口径），2026-12-23 曾按 `4.2.x` 真源复核更新，使用 Kami 的 Social Cards 模板与 `paper-char` 纸张。文字素材于 2026-12-26 更新至 `4.2.19`；现有 HTML、PDF、PNG 与预览图仍是旧版本产物，重建并逐页复核前不得作为当前素材发布。
 
 ## 交付物
 
@@ -26,7 +26,7 @@ python3 ~/.agents/skills/kami/scripts/build.py \
 
 ## 事实口径
 
-- 版本：文字已按 2026-12-26 的 `4.2.18` 已发布状态更新；README release badge / GitHub Releases 已核对
+- 版本：文字已按 2026-12-26 的 `4.2.19` 候选状态更新；实际发布时以 README release badge / GitHub Releases 为准
 - 平台：仅注册 `zhipin`（BOSS 直聘）
 - 命令：39 个顶层命令、16 个一级招聘者子命令
 - MCP：92 个工具

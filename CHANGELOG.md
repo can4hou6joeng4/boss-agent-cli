@@ -8,6 +8,14 @@
 
 - External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
 
+## [4.2.19] - 2026-12-26
+
+[4.2.19 发行说明 / Release notes](docs/releases/4.2.19.md)
+
+### Fixed
+
+- Hook 异常日志现在统一经过 `redact_sensitive_text` 脱敏，覆盖 hook 名称与异常文本中的 token、cookie 等敏感字段；`SyncHook` 仍会吞并记录异常，`BailHook` 的返回与错误传播行为保持不变。
+
 ## [4.2.18] - 2026-12-26
 
 [4.2.18 发行说明 / Release notes](docs/releases/4.2.18.md)
