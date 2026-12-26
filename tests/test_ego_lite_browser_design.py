@@ -43,3 +43,17 @@ def test_ego_lite_design_documents_the_unverified_runtime_gate() -> None:
 		assert "ACTION_UNCONFIRMED" in content, name
 		assert "ACCOUNT_RISK" in content, name
 		assert "existing-browser" in content, name
+
+
+def test_ego_lite_docs_keep_rate_limit_and_risk_stop_semantics_distinct() -> None:
+	for name in (
+		"docs/maintainer/ego-browser-usage.md",
+		"docs/agent-hosts.md",
+		"docs/agent-hosts.en.md",
+		"docs/research/ego-lite-browser-provider-2026-12-18.md",
+		"docs/research/ego-lite-browser-provider-2026-12-18.en.md",
+	):
+		content = (ROOT / name).read_text(encoding="utf-8")
+		assert "RATE_LIMITED" in content, name
+		assert "ACTION_UNCONFIRMED" in content, name
+		assert "replay-safe" in content or "可重放" in content, name

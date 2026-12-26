@@ -1,8 +1,8 @@
 # ego-browser 使用边界（维护者 / Agent）
 
 面向本仓库维护者与接入 Agent：什么时候用 ego-browser（ego lite）、怎么调用、
-以及它与平台风控、CLI 运行时浏览器通道的边界。需要单独查看网页的交互式场景
-优先使用 ego lite，同时不放松 [平台风险边界](../platform-risk.md) 的硬约束。
+以及它与平台风控、CLI 运行时浏览器通道的边界。需要单独查看网页时优先使用 ego lite，
+同时不放松 [平台风险边界](../platform-risk.md) 的硬约束。
 
 ego-browser（ego lite）是一款人机协作浏览器：Agent 可以复用用户已登录的站点上下文，
 并通过浏览器界面与用户协作。它是「人机协作」工具，不是用来对抗平台风控的通道。
@@ -13,7 +13,7 @@ ego-browser（ego lite）是一款人机协作浏览器：Agent 可以复用用�
 
 - BOSS 直聘登录 / 扫码：需要人在页面里完成扫码、验证码或二次确认时。
 - 抓包 / 请求核对：在真实页面上下文里观察网络请求、响应结构或页面状态。
-- 风控页人工核验：命中风控码或安全页后，由用户在浏览器里核验并按恢复流程处理。
+- 用户人工处理限制：由用户在原账号会话的官方页面查看并处理限制；ego lite 不作为 CLI 风控后的替代会话或恢复通道。
 - 需要真实浏览器上下文的只读探测：公开仓库、页面渲染、只读链接核对等。
 
 不适用：把 ego-browser 当成风控重试通道，或在 CLI 运行链路里替代内置浏览器通道。
@@ -46,9 +46,11 @@ ego-browser（ego lite）是一款人机协作浏览器：Agent 可以复用用�
 ego-browser 是人机协作浏览器，不是风控绕过工具。以下口径与
 [平台风险边界](../platform-risk.md)、[Agent Quickstart](../agent-quickstart.md) 一致：
 
-- 命中 `ACCOUNT_RISK`、`ENVIRONMENT_RISK`、安全页或 `RATE_LIMITED` 时，
-  立即停止当前 workflow 并保存 checkpoint；不切换浏览器重试，不自行清锁，
-  不用 ego lite 去「过」风控码。
+- 命中 `ACCOUNT_RISK`、`ENVIRONMENT_RISK` 或安全页时，立即停止当前 workflow
+  并保存 checkpoint；不切换浏览器重试，不自行清锁，不用 ego lite 去「过」风控码。
+- `RATE_LIMITED` 不等同于账号或环境风控。停止当前自动化动作，不切换浏览器重试；
+  BOSS CLI 中只有声明可重放的读取可在冷却后显式恢复，写操作先核对结果，
+  结果未确认时按 `ACTION_UNCONFIRMED` 处理并禁止重发。
 - 限制解除后由用户显式恢复：先在原页面复位（例如让平台脚本重新生成
   `__zp_stoken__`），再按平台风险页的恢复步骤走。ego lite 里页面能打开，
   不等于原 CLI 会话已恢复。
@@ -61,7 +63,7 @@ ego-browser 是人机协作浏览器，不是风控绕过工具。以下口径�
 两者是不同层的通道，不要混用：
 
 - ego-browser（ego lite）：维护者 / Agent 的交互式场景——人工登录、抓包核对、
-  风控页人工核验、只读探测。登录 ego lite 不会自动同步 CLI 凭据。
+  公开页面只读探测。登录 ego lite 不会自动同步 CLI 凭据。
 - CLI 运行时通道：`boss` 命令的浏览器来源仍由
   [`src/boss_agent_cli/api/browser_source.py`](../../src/boss_agent_cli/api/browser_source.py)
   的策略表决定，默认 `--browser-source auto` 走 CDP → headless，显式来源

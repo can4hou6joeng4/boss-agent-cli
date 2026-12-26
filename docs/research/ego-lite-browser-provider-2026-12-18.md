@@ -77,9 +77,11 @@ ego-browser `0.6.5.39`，usage guide 仍为 `v2.3.1`，能力描述未过期）�
 
 1. transport 只返回页面 `fetch` 的结构化结果。请求预算、节流、本地风险锁、
    平台响应码分类、安全页识别和脱敏仍由现有客户端层负责。
-2. 业务请求复用现有响应标记语义：HTTP 403、429、非 JSON 安全页、平台风险码
-   都必须停止当前 workflow。`ACCOUNT_RISK`、`ENVIRONMENT_RISK` 和
-   `ENVIRONMENT_RISK_LOCKED` 不得因换 transport 而重试。
+2. 业务请求复用现有响应标记语义：HTTP 403、非 JSON 安全页和平台风险码必须
+   停止当前 workflow。`ACCOUNT_RISK`、`ENVIRONMENT_RISK` 和
+   `ENVIRONMENT_RISK_LOCKED` 不得因换 transport 而重试。`RATE_LIMITED` 是独立
+   响应，只有声明可重放的读取可在冷却后恢复；派发后的写请求结果未确认时
+   收口为 `ACTION_UNCONFIRMED`，不得自动重放或切换 transport 再发。
 3. 每次请求最多一次派发。transport 或子进程在派发后失败时，写请求按
    `ACTION_UNCONFIRMED` 收口，读请求可保留现有的可重放判断；不得自动切回 CDP
    或 headless 再发一次。

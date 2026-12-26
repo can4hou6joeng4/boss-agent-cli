@@ -99,10 +99,13 @@ bilingual documentation, and tests together.
 1. The transport returns only structured page `fetch` results. Request budgets,
    throttling, local risk locks, platform-code classification, security-page
    detection, and redaction remain in the existing client layer.
-2. Business responses retain the existing marker semantics: HTTP 403, 429,
-   non-JSON security pages, and platform risk codes must stop the workflow.
-   `ACCOUNT_RISK`, `ENVIRONMENT_RISK`, and `ENVIRONMENT_RISK_LOCKED` must never
-   be retried because the transport changed.
+2. Business responses retain the existing marker semantics: HTTP 403, non-JSON
+   security pages, and platform risk codes stop the workflow. `ACCOUNT_RISK`,
+   `ENVIRONMENT_RISK`, and `ENVIRONMENT_RISK_LOCKED` must never be retried
+   because the transport changed. `RATE_LIMITED` is a separate response: only
+   declared replay-safe reads may resume after cooldown. A dispatched write with
+   an unconfirmed outcome closes as `ACTION_UNCONFIRMED` and must not be replayed
+   or resent through another transport automatically.
 3. Dispatch at most once per request. If the transport or subprocess fails after
    dispatch, writes close as `ACTION_UNCONFIRMED`; reads may retain the existing
    replay-safe decision. Never switch back to CDP or headless and send again
