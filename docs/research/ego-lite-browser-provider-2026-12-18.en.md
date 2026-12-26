@@ -1,6 +1,6 @@
 # ego lite browser provider evaluation
 
-> Date: 2026-12-18; re-landed on the v4.2.13 baseline on 2026-12-24. This document
+> Date: 2026-12-18; rechecked against the v4.2.19 baseline on 2026-12-26. This document
 > records the evaluation and a future explicit opt-in design. It does not claim that
 > ego lite is integrated at runtime. The subject of this evaluation is the `boss`
 > CLI runtime browser channels; the day-to-day boundary for maintainers / agents
@@ -25,7 +25,7 @@ risk-stop guarantees. It is therefore not implemented.
 ## Capabilities checked
 
 The local `ego-browser skill` output reports ego lite `v2.3.1` with (rechecked on
-2026-12-24: local ego-browser `0.6.5.39`, usage guide still `v2.3.1`, capability
+2026-12-26: local ego-browser `0.6.5.39`, usage guide still `v2.3.1`, capability
 description not stale):
 
 - TaskSpace and Page APIs through `ego-browser nodejs`;
@@ -148,6 +148,6 @@ Before publishing a new transport, at minimum:
   launch, or fallback.
 - Schema, help, and MCP value domain: unchanged.
 - Real BOSS account verification: not performed.
-- Recheck on 2026-12-24 (v4.2.13): all of the above still hold; `POLICIES` still
+- Recheck on 2026-12-26 (v4.2.19): all of the above still hold; `POLICIES` still
   has no `ego-lite` value, and `--browser-source` choices remain `auto`,
   `existing-browser`, `stored-cookie`, and `httpx-only`.
