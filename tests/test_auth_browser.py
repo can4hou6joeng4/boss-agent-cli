@@ -85,6 +85,21 @@ def test_login_via_cdp_poll_propagates_cdp_death(mock_sleep, mock_probe_cdp):
 
 
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
+def test_login_via_cdp_stops_playwright_when_context_scan_fails(mock_probe_cdp):
+	"""登录态扫描无法验证时必须释放 Playwright，不得继续导航。"""
+	mock_context = MagicMock()
+	mock_context.pages = []
+	mock_context.cookies.side_effect = RuntimeError("CDP target closed")
+	mock_launcher, mock_playwright, _ = _mock_cdp_playwright(mock_context)
+
+	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher):
+		with pytest.raises(RuntimeError, match="CDP target closed"):
+			login_via_cdp(timeout=1, platform="zhipin")
+
+	mock_playwright.stop.assert_called_once()
+
+
+@patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
 def test_login_via_cdp_tolerates_user_agent_extraction_failure(mock_sleep, mock_probe_cdp):
 	mock_context = MagicMock()
