@@ -20,6 +20,31 @@ class TestSyncHook:
 		hook.call({})
 		assert results == ["ok"]
 
+	def test_exception_log_redacts_sensitive_text(self, capsys):
+		hook = SyncHook()
+		hook.tap(
+			"demo",
+			lambda p: (_ for _ in ()).throw(
+				RuntimeError("token=TOPSECRET cookie=COOKIEVAL")
+			),
+		)
+		hook.call({})
+		stderr = capsys.readouterr().err
+		assert "TOPSECRET" not in stderr
+		assert "COOKIEVAL" not in stderr
+		assert stderr.count("[REDACTED]") == 2
+
+	def test_exception_log_redacts_sensitive_hook_name(self, capsys):
+		hook = SyncHook()
+		hook.tap(
+			"secret=HOOKNAMESECRET",
+			lambda p: (_ for _ in ()).throw(RuntimeError("hook failed")),
+		)
+		hook.call({})
+		stderr = capsys.readouterr().err
+		assert "HOOKNAMESECRET" not in stderr
+		assert "[hook] secret=[REDACTED] error: hook failed" in stderr
+
 	def test_empty_call(self):
 		hook = SyncHook()
 		hook.call({})  # should not raise
