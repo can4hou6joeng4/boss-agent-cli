@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-import time
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -48,7 +48,19 @@ def test_force_refresh_rechecks_risk_lock_after_waiting_for_refresh_lock(
 
 	manager = AuthManager(tmp_path)
 	started = threading.Event()
+	waiting = threading.Event()
 	release = threading.Event()
+	errors: list[BaseException] = []
+	original_exclusive_file_lock = token_store_module.exclusive_file_lock
+
+	@contextmanager
+	def observe_wait(path):
+		with original_exclusive_file_lock(path) as acquired:
+			if not acquired:
+				waiting.set()
+			yield acquired
+
+	monkeypatch.setattr(token_store_module, "exclusive_file_lock", observe_wait)
 
 	def hold_lock() -> None:
 		with store.refresh_lock():
@@ -56,10 +68,14 @@ def test_force_refresh_rechecks_risk_lock_after_waiting_for_refresh_lock(
 			release.wait(10)
 
 	def write_risk_lock_then_release() -> None:
-		# 主线程已在 refresh_lock 上等锁：此刻落下风控锁再释放。
-		time.sleep(0.25)
-		cdp_risk_lock.write_lock(tmp_path, None, reason="ENVIRONMENT_RISK")
-		release.set()
+		try:
+			# 只有观察到 force_refresh 的锁尝试失败后才写入风控锁。
+			if not waiting.wait(5):
+				errors.append(AssertionError("force_refresh 没有开始等待刷新锁"))
+				return
+			cdp_risk_lock.write_lock(tmp_path, None, reason="ENVIRONMENT_RISK")
+		finally:
+			release.set()
 
 	holder = threading.Thread(target=hold_lock)
 	holder.start()
@@ -72,6 +88,7 @@ def test_force_refresh_rechecks_risk_lock_after_waiting_for_refresh_lock(
 	finally:
 		holder.join(10)
 		interloper.join(10)
+	assert errors == []
 
 	# 风控命中后两条刷新通道都不得启动，登录态也不得被改写。
 	assert calls == []

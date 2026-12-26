@@ -1,4 +1,3 @@
-import time
 import sqlite3
 
 import pytest
@@ -33,11 +32,13 @@ def test_search_cache_miss(tmp_path):
 	assert store.get_search(params) is None
 
 
-def test_search_cache_expired(tmp_path):
+def test_search_cache_expired(tmp_path, monkeypatch):
 	store = CacheStore(tmp_path / "test.db", search_ttl_seconds=1)
 	params = {"query": "golang", "page": "1"}
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.put_search(params, '{"jobs": []}')
-	time.sleep(1.1)
+	clock[0] += 1.1
 	assert store.get_search(params) is None
 
 
@@ -184,18 +185,20 @@ def test_resume_job_link_crud(tmp_path):
 	assert store.get_resume_applications("default") == []
 
 
-def test_resume_job_link_repeat_preserves_tracking(tmp_path):
+def test_resume_job_link_repeat_preserves_tracking(tmp_path, monkeypatch):
 	"""重复关联同一职位不能把投递状态、备注和首次关联时间抹掉。
 
 	`INSERT OR REPLACE` 整行替换：脚本重跑一次 `resume link`，已经推进到
 	`applied` 的记录会悄悄退回 `prepared`，备注清空，`linked_at` 也被改成当前时间。
 	"""
 	store = CacheStore(tmp_path / "test.db")
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.link_resume_to_job("default", "sec_001", "job_001", "后端工程师", "测试公司")
 	assert store.update_job_link_status("default", "sec_001", "job_001", "applied", "已投递") is True
 	linked_at = store.get_resume_applications("default")[0]["linked_at"]
 
-	time.sleep(0.01)
+	clock[0] += 1.0
 	store.link_resume_to_job("default", "sec_001", "job_001", "", "")
 
 	app = store.get_resume_applications("default")[0]
@@ -218,14 +221,16 @@ def test_resume_job_link_repeat_applies_explicit_values(tmp_path):
 	assert app["status"] == "prepared"
 
 
-def test_resume_job_link_rotating_security_id_keeps_tracking(tmp_path):
+def test_resume_job_link_rotating_security_id_keeps_tracking(tmp_path, monkeypatch):
 	"""重新关联同一职位时 security_id 已轮换，不能新增一行并退回 prepared（Issue #901）。"""
 	store = CacheStore(tmp_path / "test.db")
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.link_resume_to_job("default", "sid-request-1", "job_001", "后端工程师", "测试公司")
 	assert store.update_job_link_status("default", "sid-request-1", "job_001", "applied", "已投递") is True
 	linked_at = store.get_resume_applications("default")[0]["linked_at"]
 
-	time.sleep(0.01)
+	clock[0] += 1.0
 	store.link_resume_to_job("default", "sid-request-2", "job_001", "后端工程师", "测试公司")
 
 	apps = store.get_resume_applications("default")
@@ -264,10 +269,12 @@ def test_job_desc_cache_roundtrip(tmp_path):
 	assert store.get_job_desc("sec_001") == "提供双休和五险一金"
 
 
-def test_job_desc_cache_expires(tmp_path):
+def test_job_desc_cache_expires(tmp_path, monkeypatch):
 	store = CacheStore(tmp_path / "test.db", search_ttl_seconds=0)
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.put_job_desc("sec_001", "提供双休")
-	time.sleep(0.01)
+	clock[0] += 0.1
 	assert store.get_job_desc("sec_001") is None
 
 

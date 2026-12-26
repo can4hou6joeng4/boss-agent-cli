@@ -1,7 +1,5 @@
 """CacheStore 扩展测试 — 覆盖 saved_search、watch、apply、shortlist 表操作。"""
 
-import time
-
 import pytest
 
 from boss_agent_cli.cache.store import CacheStore
@@ -33,10 +31,12 @@ def test_get_nonexistent_saved_search(store):
 	assert store.get_saved_search("nonexistent") is None
 
 
-def test_list_saved_searches_order(store):
+def test_list_saved_searches_order(store, monkeypatch):
 	"""列表应按更新时间倒序排列。"""
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.save_saved_search("old", {"q": "a"})
-	time.sleep(0.01)
+	clock[0] += 1.0
 	store.save_saved_search("new", {"q": "b"})
 	results = store.list_saved_searches()
 	assert len(results) == 2
@@ -44,11 +44,13 @@ def test_list_saved_searches_order(store):
 	assert results[1]["name"] == "old"
 
 
-def test_update_saved_search_preserves_created_at(store):
+def test_update_saved_search_preserves_created_at(store, monkeypatch):
 	"""更新保存搜索时应保留原始创建时间。"""
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	store.save_saved_search("test", {"q": "a"})
 	original = store.get_saved_search("test")
-	time.sleep(0.01)
+	clock[0] += 1.0
 	store.save_saved_search("test", {"q": "b"})
 	updated = store.get_saved_search("test")
 	assert updated["created_at"] == original["created_at"]
@@ -291,11 +293,13 @@ def test_shortlist_remove(store):
 	assert store.remove_shortlist("s1", "j1") is False
 
 
-def test_shortlist_order_by_created_desc(store):
+def test_shortlist_order_by_created_desc(store, monkeypatch):
 	"""候选池列表应按创建时间倒序。"""
+	clock = [1000.0]
+	monkeypatch.setattr("boss_agent_cli.cache.store.time.time", lambda: clock[0])
 	for i in range(3):
 		store.add_shortlist({"security_id": f"s{i}", "job_id": f"j{i}", "title": f"job{i}", "company": "", "city": "", "salary": "", "source": ""})
-		time.sleep(0.01)
+		clock[0] += 1.0
 	result = store.list_shortlist()
 	assert result[0]["title"] == "job2"
 	assert result[2]["title"] == "job0"
