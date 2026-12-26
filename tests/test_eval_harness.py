@@ -1479,6 +1479,45 @@ def test_default_runner_timeout_terminates_and_raises(tmp_path):
 		)
 
 
+def test_default_runner_cleans_up_when_thread_start_fails(monkeypatch):
+	"""读取线程启动失败时也会终止已创建的 runner 并关闭管道。"""
+	module = load_eval_module()
+	process = Mock()
+	process.pid = 4321
+	process.returncode = -9
+	process.stdout.read.return_value = b""
+	monkeypatch.setattr(module.subprocess, "Popen", Mock(return_value=process))
+	terminate = Mock()
+	monkeypatch.setattr(module, "_terminate_process_tree", terminate)
+	original_start = module.threading.Thread.start
+	started = []
+	join_calls = []
+	original_join = module.threading.Thread.join
+
+	def fail_second_thread_start(thread):
+		if started:
+			raise RuntimeError("synthetic thread start failure")
+		started.append(thread)
+		original_start(thread)
+
+	def observe_join(thread, timeout=None):
+		join_calls.append(thread)
+		original_join(thread, timeout=timeout)
+
+	monkeypatch.setattr(module.threading.Thread, "start", fail_second_thread_start)
+	monkeypatch.setattr(module.threading.Thread, "join", observe_join)
+
+	with pytest.raises(OSError, match="could not start runner I/O threads"):
+		module._bounded_run(["runner"], cwd=ROOT, input_bytes=b"{}", timeout=5, limit=1024)
+
+	terminate.assert_called_once_with(process)
+	process.wait.assert_called_once_with()
+	process.stdin.close.assert_called_once_with()
+	process.stdout.close.assert_called_once_with()
+	process.stderr.close.assert_called_once_with()
+	assert started[0] in join_calls
+
+
 def test_default_runner_passes_input_to_stdin(tmp_path):
 	"""stdin 输入被传给 runner，runner 可回显解析后的输入。"""
 	module = load_eval_module()
