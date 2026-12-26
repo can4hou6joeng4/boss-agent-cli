@@ -417,6 +417,23 @@ def test_find_logged_in_context_propagates_cookie_read_failure() -> None:
 	other_account.cookies.assert_not_called()
 
 
+def test_find_logged_in_context_rejects_malformed_cookie_without_fallback() -> None:
+	"""畸形 cookie 不能被当成空 jar，并继续选择后续账号 context。"""
+	malformed_context = MagicMock()
+	malformed_context.cookies.return_value = [object()]
+	other_account = MagicMock()
+	other_account.cookies.return_value = [
+		{"name": "wt2", "value": "other-account", "domain": ".zhipin.com"}
+	]
+
+	with pytest.raises(AttributeError):
+		_find_logged_in_context(
+			[malformed_context, other_account], cookie_domain="zhipin.com", success_cookie="wt2"
+		)
+
+	other_account.cookies.assert_not_called()
+
+
 def test_find_zhipin_page_rejects_http_tabs() -> None:
 	http_page = MagicMock(url="http://www.zhipin.com/web/geek/job")
 	https_page = MagicMock(url="https://www.zhipin.com/web/geek/recommend")
