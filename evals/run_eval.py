@@ -219,6 +219,12 @@ def _run_scenario_with_attempts(
 					f"eval deadline of {deadline_seconds}s exhausted after scenario {position + 1} of {total}",
 				)
 		except subprocess.TimeoutExpired:
+			if deadline_seconds is not None and time.monotonic() - started >= deadline_seconds:
+				return _external_error_result(
+					scenario,
+					"deadline_exceeded",
+					f"eval deadline of {deadline_seconds}s exhausted after scenario {position + 1} of {total}",
+				)
 			if attempt < max_attempts:
 				continue
 			return _external_error_result(
