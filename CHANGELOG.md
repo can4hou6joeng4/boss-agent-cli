@@ -15,6 +15,7 @@
 ### Fixed
 
 - Hook 异常日志现在统一经过 `redact_sensitive_text` 脱敏，覆盖 hook 名称与异常文本中的 token、cookie 等敏感字段；`SyncHook` 仍会吞并记录异常，`BailHook` 的返回与错误传播行为保持不变。
+- 复用 CDP context 前现在必须验证本地凭据与目标页面的 `wt2` 属于同一账号；Cookie 读取失败、格式异常或账号不一致都会拒绝复用，`auto` 仅按既有策略降级到独立 headless，避免通过切换浏览器绕过平台风控。
 
 ## [4.2.18] - 2026-12-26
 
