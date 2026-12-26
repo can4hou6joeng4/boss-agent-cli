@@ -678,10 +678,27 @@ class BrowserSession:
 		可比对象，保持原样复用。校验失败返回 False，让调用方落到下一个通道（用本地
 		凭据自己起浏览器），而不是把别人的会话据为己有。
 		"""
-		primary = self._cookies.get(_PRIMARY_COOKIE, "")
-		if not primary:
+		if not self._policy.use_stored_credentials:
 			return True
+		if not self._cookies:
+			return True
+		primary = self._cookies.get(_PRIMARY_COOKIE)
+		if not isinstance(primary, str) or not primary:
+			self._log(
+				"[boss] 本地凭据缺少有效的 wt2，无法确认复用浏览器的登录账号；"
+				"拒绝复用其会话"
+			)
+			return False
 		context_value = self._context_cookie_value(_PRIMARY_COOKIE)
+		if context_value is None:
+			# 无法读取身份时不能把未知状态当成“未登录”，否则会把另一个
+			# 账号的已登录 context 当作可安全复用。调用方会关闭 CDP 连接；
+			# auto 随后按策略降级到 headless。
+			self._log(
+				"[boss] 无法确认复用浏览器的登录账号，拒绝复用其会话；"
+				"改用本地凭据自建浏览器"
+			)
+			return False
 		if not context_value:
 			# 该 context 未登录：没有可冲突的账号身份，保持既有复用行为。
 			return True
@@ -693,17 +710,30 @@ class BrowserSession:
 		)
 		return False
 
-	def _context_cookie_value(self, name: str) -> str:
-		"""读取当前 context 中某个 cookie 的值；读不到返回空串。"""
+	def _context_cookie_value(self, name: str) -> str | None:
+		"""读取当前 context 中某个 cookie 的值；无 cookie 返回空串，读取失败返回 None。"""
 		try:
 			target = _PRIMARY_COOKIE_DOMAIN
-			for cookie in self._context.cookies():
+			cookies = self._context.cookies()
+			if not isinstance(cookies, (list, tuple)):
+				return None
+			for cookie in cookies:
+				if not isinstance(cookie, dict):
+					return None
 				if cookie.get("name") != name:
 					continue
-				if _cookie_domain_matches(cookie.get("domain", ""), target):
-					return str(cookie.get("value") or "")
+				domain = cookie.get("domain")
+				if not isinstance(domain, str) or not domain:
+					return None
+				if not _cookie_domain_matches(domain, target):
+					continue
+				value = cookie.get("value")
+				if not isinstance(value, str) or not value:
+					return None
+				return value
 		except Exception as exc:  # pragma: no cover - 取决于实时 CDP 状态
 			self._log(f"[boss] 读取复用 context 的 cookie 失败：{type(exc).__name__}")
+			return None
 		return ""
 
 	def _try_connect(self, url: str, *, explicit: bool = True) -> bool:
