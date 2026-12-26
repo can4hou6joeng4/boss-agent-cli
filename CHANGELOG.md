@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
+
 ## [4.2.18] - 2026-12-26
 
 [4.2.18 发行说明 / Release notes](docs/releases/4.2.18.md)
