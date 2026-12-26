@@ -2,9 +2,9 @@
 
 > **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
 >
-> **Current facts (2026-12-26):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The released version is 4.2.18; the tag, PyPI, and GitHub Release channels have been verified. Re-check `boss schema` and package channels before submitting.
+> **Current facts (2026-12-26):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The release candidate version is 4.2.19; verify the tag, PyPI, and GitHub Release channels before submitting. Re-check `boss schema` and package channels before submitting.
 
-本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-26（命令 / 工具计数已复核为 39 / 16 / 92；4.2.18 已发布且渠道已核对；投稿文案见下方）。
+本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-26（命令 / 工具计数已复核为 39 / 16 / 92；当前发布版本与渠道状态见上方；投稿文案见下方）。
 
 ## 项目一句话介绍
 
@@ -46,13 +46,13 @@
 - [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Let your AI agent organize a job search on BOSS Zhipin. 39 top-level CLI commands + 16 recruiter subcommands + 92 MCP tools covering search, detail, local shortlist, interview prep, AI resume coaching, and recruiter workflows with command-specific write triggers and confirmations.
 ```
 
-## 投稿前 Checklist（2026-08-27 快照；2026-12-25 复核，提交前按当前 README / PyPI / `boss schema` 再核）
+## 投稿前 Checklist（2026-08-27 快照；2026-12-26 复核，提交前按当前 README / PyPI / `boss schema` 再核）
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
 - [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [x] 发布到 PyPI（`pip install boss-agent-cli`；4.2.18 已发布并核对）
-- [x] GitHub Release 规范（4.2.18 已发布并核对）
+- [ ] 发布到 PyPI（`pip install boss-agent-cli`；候选版本 4.2.19，待 tag 与 CI 完成后核对）
+- [ ] GitHub Release 规范（候选版本 4.2.19，待 tag 与 CI 完成后核对）
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板
