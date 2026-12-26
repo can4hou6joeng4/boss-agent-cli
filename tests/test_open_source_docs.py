@@ -722,9 +722,8 @@ WORKFLOW_PATHS = sorted(
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)[ \t]*(#.*)?$", re.MULTILINE)
 PINNED_ACTION = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
 VERSION_COMMENT = re.compile(r"^# v\d+\.\d+\.\d+$")
-# 这些任务在 checkout 之后要推送提交或分支，必须把令牌留在工作区；其余任务一律不留。
+# 这些任务在 checkout 之后要推送提交或分支；只在最后一步需要推送的任务不留 checkout 令牌。
 CHECKOUTS_THAT_PUSH = {
-	(".github/workflows/star-history.yml", "publish"),
 	(".github/workflows/update-contributors.yml", "update-contributors"),
 }
 

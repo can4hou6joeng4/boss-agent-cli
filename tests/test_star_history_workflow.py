@@ -37,6 +37,11 @@ def test_star_history_splits_read_and_write_tokens_across_jobs():
 	assert fetch["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
 	generate = next(step for step in generation["steps"] if step.get("name") == "Generate light and dark SVGs without credentials")
 	assert "env" not in generate
+	checkout = next(step for step in publish["steps"] if str(step.get("uses", "")).startswith("actions/checkout@"))
+	assert checkout["with"]["persist-credentials"] is False
+	commit = next(step for step in publish["steps"] if step.get("name") == "Commit changed SVGs")
+	assert commit["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
+	assert "gh auth setup-git" in commit["run"]
 	assert "mystarhistory.py" not in str(publish)
 	assert publish["needs"] == "generate"
 
