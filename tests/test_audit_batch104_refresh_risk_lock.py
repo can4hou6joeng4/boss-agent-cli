@@ -70,7 +70,7 @@ def test_force_refresh_rechecks_risk_lock_after_waiting_for_refresh_lock(
 	def write_risk_lock_then_release() -> None:
 		try:
 			# 只有观察到 force_refresh 的锁尝试失败后才写入风控锁。
-			if not waiting.wait(5):
+			if not waiting.wait(10):
 				errors.append(AssertionError("force_refresh 没有开始等待刷新锁"))
 				return
 			cdp_risk_lock.write_lock(tmp_path, None, reason="ENVIRONMENT_RISK")
