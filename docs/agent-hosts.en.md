@@ -42,7 +42,7 @@ Current example baseline:
 When a host needs to inspect a page separately and has `ego-browser` installed, prefer ego lite by default. Read `ego-browser skill` first, then try the [read-only Codex example](integrations/codex.md#independent-browser-checks) on a public repository. The CLI still uses CDP → headless for `--browser-source auto`. Signing in to ego lite does not automatically sync CLI credentials. See the [ego-browser usage boundary](maintainer/ego-browser-usage.md) for applicable scenarios and hard limits.
 
 - Use one TaskSpace per goal. For manual login or verification, call `task.handOff()` and stop. Stop immediately if the user takes control. Resume in the same space only after the user explicitly returns control.
-- On platform risk, a security page, or `RATE_LIMITED`, stop and preserve the checkpoint. Never switch browsers to retry or clear a risk lock yourself. Only the user can explicitly resume after the restriction clears. On `ACTION_UNCONFIRMED`, verify the original result and never replay automatically.
+- On platform risk or a security page, stop and preserve the checkpoint. Never switch browsers to retry or clear a risk lock yourself. The user can explicitly resume only after the restriction clears. `RATE_LIMITED` is a separate response: explicitly resume only declared replay-safe reads after cooldown, and verify write outcomes first. Treat an unknown write outcome as `ACTION_UNCONFIRMED` and never replay it automatically.
 - Only after success, call `task.finish({ keep: [] })` in a new round and leave the user's pages open. Keep page contents and credentials out of logs.
 
 ## Related docs
