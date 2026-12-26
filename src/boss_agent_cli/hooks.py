@@ -8,6 +8,8 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from boss_agent_cli.output import redact_sensitive_text
+
 Handler = Callable[[dict[str, Any]], None]
 BailHandler = Callable[[dict[str, Any]], str | bool | None]
 
@@ -26,7 +28,7 @@ class SyncHook:
 			try:
 				handler(payload)
 			except Exception as e:
-				print(f"[hook] {name} error: {e}", file=sys.stderr)
+				print(redact_sensitive_text(f"[hook] {name} error: {e}"), file=sys.stderr)
 
 
 class BailHook:
