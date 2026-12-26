@@ -243,10 +243,7 @@ def _clear_platform_cookies(context: Any, *, cookie_domain: str) -> None:
 
 
 def _matching_cookies(context: Any, *, cookie_domain: str) -> list[dict[str, Any]]:
-	try:
-		return [cookie for cookie in context.cookies() if _is_cookie_domain(cookie.get("domain", ""), cookie_domain)]
-	except Exception:
-		return []
+	return [cookie for cookie in context.cookies() if _is_cookie_domain(cookie.get("domain", ""), cookie_domain)]
 
 
 def _find_logged_in_context(

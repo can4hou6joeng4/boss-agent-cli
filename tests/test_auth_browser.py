@@ -11,6 +11,7 @@ from boss_agent_cli.auth.browser import (
 	_NAV_TIMEOUT_MS,
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
+	_find_logged_in_context,
 	_safe_user_agent,
 	_find_zhipin_page,
 	_warm_home_for_runtime,
@@ -382,6 +383,23 @@ def test_zhipin_url_and_cookie_domain_use_exact_host_validation() -> None:
 	assert not is_zhipin_url("https://zhipin.com.evil.example/")
 	assert _is_cookie_domain(".zhipin.com", ".zhipin.com")
 	assert not _is_cookie_domain("not-zhipin.com", ".zhipin.com")  # 子串匹配会误放行
+
+
+def test_find_logged_in_context_propagates_cookie_read_failure() -> None:
+	"""读取一个 context 的登录态失败时，不得继续选择其他 context。"""
+	failed_context = MagicMock()
+	failed_context.cookies.side_effect = RuntimeError("CDP target closed")
+	other_account = MagicMock()
+	other_account.cookies.return_value = [
+		{"name": "wt2", "value": "other-account", "domain": ".zhipin.com"}
+	]
+
+	with pytest.raises(RuntimeError, match="CDP target closed"):
+		_find_logged_in_context(
+			[failed_context, other_account], cookie_domain="zhipin.com", success_cookie="wt2"
+		)
+
+	other_account.cookies.assert_not_called()
 
 
 def test_find_zhipin_page_rejects_http_tabs() -> None:
