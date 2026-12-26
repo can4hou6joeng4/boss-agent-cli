@@ -11,6 +11,7 @@ from boss_agent_cli.auth.browser import (
 	_NAV_TIMEOUT_MS,
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
+	_find_logged_in_context,
 	_safe_user_agent,
 	_find_zhipin_page,
 	_warm_home_for_runtime,
@@ -81,6 +82,21 @@ def test_login_via_cdp_poll_propagates_cdp_death(mock_sleep, mock_probe_cdp):
 	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher):
 		with pytest.raises(RuntimeError, match="CDP target closed"):
 			login_via_cdp(timeout=120, platform="zhipin")
+
+
+@patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
+def test_login_via_cdp_stops_playwright_when_context_scan_fails(mock_probe_cdp):
+	"""登录态扫描无法验证时必须释放 Playwright，不得继续导航。"""
+	mock_context = MagicMock()
+	mock_context.pages = []
+	mock_context.cookies.side_effect = RuntimeError("CDP target closed")
+	mock_launcher, mock_playwright, _ = _mock_cdp_playwright(mock_context)
+
+	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher):
+		with pytest.raises(RuntimeError, match="CDP target closed"):
+			login_via_cdp(timeout=1, platform="zhipin")
+
+	mock_playwright.stop.assert_called_once()
 
 
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
@@ -382,6 +398,40 @@ def test_zhipin_url_and_cookie_domain_use_exact_host_validation() -> None:
 	assert not is_zhipin_url("https://zhipin.com.evil.example/")
 	assert _is_cookie_domain(".zhipin.com", ".zhipin.com")
 	assert not _is_cookie_domain("not-zhipin.com", ".zhipin.com")  # 子串匹配会误放行
+
+
+def test_find_logged_in_context_propagates_cookie_read_failure() -> None:
+	"""读取一个 context 的登录态失败时，不得继续选择其他 context。"""
+	failed_context = MagicMock()
+	failed_context.cookies.side_effect = RuntimeError("CDP target closed")
+	other_account = MagicMock()
+	other_account.cookies.return_value = [
+		{"name": "wt2", "value": "other-account", "domain": ".zhipin.com"}
+	]
+
+	with pytest.raises(RuntimeError, match="CDP target closed"):
+		_find_logged_in_context(
+			[failed_context, other_account], cookie_domain="zhipin.com", success_cookie="wt2"
+		)
+
+	other_account.cookies.assert_not_called()
+
+
+def test_find_logged_in_context_rejects_malformed_cookie_without_fallback() -> None:
+	"""畸形 cookie 不能被当成空 jar，并继续选择后续账号 context。"""
+	malformed_context = MagicMock()
+	malformed_context.cookies.return_value = [object()]
+	other_account = MagicMock()
+	other_account.cookies.return_value = [
+		{"name": "wt2", "value": "other-account", "domain": ".zhipin.com"}
+	]
+
+	with pytest.raises(AttributeError):
+		_find_logged_in_context(
+			[malformed_context, other_account], cookie_domain="zhipin.com", success_cookie="wt2"
+		)
+
+	other_account.cookies.assert_not_called()
 
 
 def test_find_zhipin_page_rejects_http_tabs() -> None:

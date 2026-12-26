@@ -196,3 +196,32 @@ def test_endpoint_for_request_returns_none_for_unknown_recruiter_url(
 	monkeypatch.setattr(endpoints_loader, "get_recruiter_spec", _broken)
 
 	assert endpoints_loader.endpoint_for_request("POST", "https://www.zhipin.com/wapi/zpjob/recruiter/unknown") is None
+
+
+@pytest.mark.parametrize(
+	"url_suffix",
+	[
+		"?query=1",
+		"#fragment",
+		"?query=1#fragment",
+	],
+)
+def test_endpoint_for_request_ignores_query_and_fragment(url_suffix: str) -> None:
+	resolved = endpoints_loader.endpoint_for_request("post", endpoints.GREET_URL + url_suffix)
+
+	assert resolved is not None
+	assert resolved.name == "greet"
+	assert resolved.effect == "write"
+	assert resolved.replay_safe is False
+
+
+@pytest.mark.parametrize(
+	"method,url",
+	[
+		("GET", endpoints.GREET_URL),
+		("POST", "https://example.com" + endpoints.GREET_URL.removeprefix(endpoints.BASE_URL)),
+		("POST", endpoints.GREET_URL + "/suffix"),
+	],
+)
+def test_endpoint_for_request_mismatches_fail_closed(method: str, url: str) -> None:
+	assert endpoints_loader.endpoint_for_request(method, url) is None

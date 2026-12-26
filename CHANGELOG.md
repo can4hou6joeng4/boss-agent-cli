@@ -7,6 +7,27 @@
 ### Fixed
 
 - External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
+- CDP 登录态扫描在 Cookie 读取失败或数据畸形时现在立即停止，不再回退到其他账号 context 或未验证的第一个 context；Playwright 连接会在失败路径释放。
+- External eval runner 在 `TimeoutExpired` 清理阶段越过总 deadline 时现在收口为 `deadline_exceeded`。
+
+### Added
+
+- Skip governance 现在识别 pytest 别名、`from pytest import skip/importorskip`、marker 别名及 `importorskip`，并将 139 条跳过按五类基线治理。
+- Endpoint matching 增加 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
+
+## [4.2.20] - 2026-12-27
+
+[4.2.20 发行说明 / Release notes](docs/releases/4.2.20.md)
+
+### Fixed
+
+- CDP 登录态扫描在 Cookie 读取失败或数据畸形时立即停止，不再回退到其他账号 context 或未验证的第一个 context，并释放 Playwright 连接。
+- External eval runner 在 `TimeoutExpired` 清理阶段越过总 deadline 时收口为 `deadline_exceeded`。
+
+### Added
+
+- Skip governance 识别 pytest 别名、`skip`/`importorskip` 导入、marker 别名及可选依赖跳过，共治理 139 条跳过。
+- Endpoint matching 新增 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
 
 ## [4.2.19] - 2026-12-26
 

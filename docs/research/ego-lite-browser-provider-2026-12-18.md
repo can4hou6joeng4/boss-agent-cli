@@ -1,6 +1,6 @@
 # ego lite 浏览器 provider 评估
 
-> 日期：2026-12-18；2026-12-24 在 v4.2.13 基线上复核落地。本文记录评估与后续显式 opt-in
+> 日期：2026-12-18；2026-12-26 在 v4.2.19 基线上复核。本文记录评估与后续显式 opt-in
 > 设计，不代表运行时已经接入 ego lite。本文评估的对象是 `boss` CLI 运行时浏览器通道；
 > 维护者 / Agent 在交互式场景使用 ego lite 的日常边界见
 > [ego-browser 使用边界](../maintainer/ego-browser-usage.md)，两者不冲突。
@@ -18,7 +18,7 @@ ego lite 的 TaskSpace 不是 Playwright CDP，CLI 也没有提供与现有
 
 ## 已核对的能力
 
-本机 `ego-browser skill` 输出显示 ego lite `v2.3.1` 提供（2026-12-24 复核：本机
+本机 `ego-browser skill` 输出显示 ego lite `v2.3.1` 提供（2026-12-26 复核：本机
 ego-browser `0.6.5.39`，usage guide 仍为 `v2.3.1`，能力描述未过期）：
 
 - `ego-browser nodejs` 的 TaskSpace / Page API；
@@ -116,5 +116,5 @@ ego-browser `0.6.5.39`，usage guide 仍为 `v2.3.1`，能力描述未过期）�
 - `existing-browser`：保持仅 CDP、无凭据读取、无浏览器启动、无降级。
 - schema / help / MCP 取值域：未改变。
 - 真实 BOSS 账号验证：未执行。
-- 2026-12-24 复核（v4.2.13）：上述各项均未变化，`POLICIES` 仍无 `ego-lite` 取值，
+- 2026-12-26 复核（v4.2.19）：上述各项均未变化，`POLICIES` 仍无 `ego-lite` 取值，
   `--browser-source` choices 仍为 `auto` / `existing-browser` / `stored-cookie` / `httpx-only`。

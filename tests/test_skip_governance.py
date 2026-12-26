@@ -2,7 +2,7 @@
 
 动机（参考 open-vetta 的 check-test-hygiene 思路）：pytest 的 skip/skipif 是
 「让红灯消失」的最常见通道——无治理时，测试悄悄跳过不会有人发现，绿灯失去
-含金量。本仓库 tests/ 现存 136 处跳过（含模块级标记），全部属于
+含金量。本仓库 tests/ 现存 139 处跳过（含模块级标记与可选依赖导入），全部属于
 平台/环境相关的合法跳过（Windows 行为差异、文件系统特性、root 权限语义、
 外部工具缺失、运行环境能力），但没有登记治理。
 
@@ -53,7 +53,9 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
 	),
 	(
 		"external-tool",
-		re.compile(r"shutil\.which|which\(|node|\bnpm\b|\bboss\b 入口"),
+		re.compile(
+			r"shutil\.which|which\(|node|\bnpm\b|\bboss\b 入口|importorskip"
+		),
 	),
 	(
 		"environment-capability",
@@ -82,6 +84,10 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 		if path.name == Path(__file__).name:
 			continue  # 本守卫自身不产生跳过
 		tree = ast.parse(path.read_text(encoding="utf-8"))
+		pytest_names = _pytest_names(tree)
+		pytest_mark_names = _pytest_mark_names(tree)
+		pytest_marker_names = _pytest_marker_names(tree)
+		imported_skip_names = _imported_skip_names(tree)
 		for statement in tree.body:
 			if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
 				continue
@@ -101,7 +107,9 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 				else [statement.value]
 			)
 			for marker in values:
-				if not _is_skip_decorator(marker):
+				if not _is_skip_decorator(
+					marker, pytest_names, pytest_mark_names, pytest_marker_names
+				):
 					continue
 				condition = (
 					ast.unparse(marker.args[0])
@@ -124,7 +132,9 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 		for node in ast.walk(tree):
 			if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
 				for decorator in node.decorator_list:
-					if not _is_skip_decorator(decorator):
+					if not _is_skip_decorator(
+						decorator, pytest_names, pytest_mark_names, pytest_marker_names
+					):
 						continue
 					condition = (
 						ast.unparse(decorator.args[0])
@@ -143,38 +153,101 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 							reason,
 						)
 					)
-			if (
-				isinstance(node, ast.Call)
-				and isinstance(node.func, ast.Attribute)
-				and node.func.attr == "skip"
-				and isinstance(node.func.value, ast.Name)
-				and node.func.value.id == "pytest"
+			if isinstance(node, ast.Call) and _is_skip_call(
+				node, pytest_names, imported_skip_names
 			):
+				name = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
 				reason = ast.unparse(node.args[0]) if node.args else ""
+				condition = ast.unparse(node) if name == "importorskip" else ""
 				found.append(
 					(
 						path.relative_to(ROOT).as_posix(),
 						node.lineno,
-						"",
+						condition,
 						reason,
 					)
 				)
 	return found
 
 
-def _is_skip_decorator(decorator: ast.expr) -> bool:
+def _pytest_names(tree: ast.Module) -> set[str]:
+	"""返回 pytest 模块的本地名称，包含 import 别名。"""
+	names = {"pytest"}
+	for node in tree.body:
+		if isinstance(node, ast.Import):
+			for alias in node.names:
+				if alias.name == "pytest":
+					names.add(alias.asname or alias.name)
+	return names
+
+
+def _pytest_mark_names(tree: ast.Module) -> set[str]:
+	"""返回 pytest.mark 的本地名称，包含 from pytest 导入别名。"""
+	names = {"mark"}
+	for node in tree.body:
+		if isinstance(node, ast.ImportFrom) and node.module == "pytest":
+			for alias in node.names:
+				if alias.name == "mark":
+					names.add(alias.asname or alias.name)
+	return names
+
+
+def _pytest_marker_names(tree: ast.Module) -> set[str]:
+	"""返回 skip/skipif 装饰器的本地名称。"""
+	names = {"skip", "skipif"}
+	for node in tree.body:
+		if isinstance(node, ast.ImportFrom) and node.module == "pytest.mark":
+			for alias in node.names:
+				if alias.name in names:
+					names.add(alias.asname or alias.name)
+	return names
+
+
+def _imported_skip_names(tree: ast.Module) -> set[str]:
+	"""返回 from pytest import skip/importorskip 的本地名称。"""
+	names: set[str] = set()
+	for node in tree.body:
+		if isinstance(node, ast.ImportFrom) and node.module == "pytest":
+			for alias in node.names:
+				if alias.name in {"skip", "importorskip"}:
+					names.add(alias.asname or alias.name)
+	return names
+
+
+def _is_skip_call(
+	node: ast.Call, pytest_names: set[str], imported_skip_names: set[str]
+) -> bool:
+	if isinstance(node.func, ast.Name):
+		return node.func.id in imported_skip_names
+	return (
+		isinstance(node.func, ast.Attribute)
+		and node.func.attr in {"skip", "importorskip"}
+		and isinstance(node.func.value, ast.Name)
+		and node.func.value.id in pytest_names
+	)
+
+
+def _is_skip_decorator(
+	decorator: ast.expr,
+	pytest_names: set[str],
+	pytest_mark_names: set[str],
+	pytest_marker_names: set[str],
+) -> bool:
 	"""判断装饰器是否为 pytest.mark.skip / pytest.mark.skipif。"""
 	node = decorator
 	if isinstance(node, ast.Call):
 		node = node.func
-	if not (isinstance(node, ast.Attribute) and node.attr in {"skip", "skipif"}):
+	if isinstance(node, ast.Name):
+		return node.id in pytest_marker_names
+	if not (isinstance(node, ast.Attribute) and node.attr in pytest_marker_names):
 		return False
 	value = node.value
 	# pytest.mark.skip / pytest.mark.skipif
 	if isinstance(value, ast.Attribute) and value.attr == "mark":
-		return isinstance(value.value, ast.Name) and value.value.id == "pytest"
-	# import 别名场景（本仓库当前没有，防御性支持 pytest.skipif 直用形态）
-	return isinstance(value, ast.Name) and value.id == "pytest"
+		return isinstance(value.value, ast.Name) and value.value.id in pytest_names
+	if isinstance(value, ast.Name) and value.id in pytest_mark_names:
+		return True
+	return False
 
 
 def _load_baseline() -> dict[str, dict[str, object]]:
@@ -248,3 +321,33 @@ def test_skip_baseline_entries_are_not_stale() -> None:
 	assert not dead, (
 		f"以下基线类别计数为零（条目已失去对应跳过，请从基线移除防漂移）：{dead}"
 	)
+
+
+def test_skip_scanner_handles_pytest_alias_and_importorskip() -> None:
+	tree = ast.parse(
+		"""
+import pytest as pt
+
+@pt.mark.skipif(True, reason="Windows only")
+def test_alias():
+	pt.importorskip("optional_package")
+	pt.skip("Windows only")
+	"""
+	)
+	pytest_names = _pytest_names(tree)
+	pytest_mark_names = _pytest_mark_names(tree)
+	pytest_marker_names = _pytest_marker_names(tree)
+	rows = []
+	for node in ast.walk(tree):
+		if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+			for decorator in node.decorator_list:
+				if _is_skip_decorator(
+					decorator, pytest_names, pytest_mark_names, pytest_marker_names
+				):
+					rows.append("decorator")
+		if isinstance(node, ast.Call) and _is_skip_call(
+			node, pytest_names, _imported_skip_names(tree)
+		):
+			rows.append("call")
+
+	assert rows == ["decorator", "call", "call"]

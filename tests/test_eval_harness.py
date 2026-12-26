@@ -1360,6 +1360,28 @@ def test_external_eval_deadline_rejects_runner_success_after_budget(tmp_path, mo
 	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
 
 
+def test_external_eval_deadline_reclassifies_timeout_after_budget(tmp_path, monkeypatch):
+	"""runner 超时清理越过总预算时，结果必须是 deadline_exceeded。"""
+	module = load_eval_module()
+	scenarios = module.load_scenarios(SCENARIOS_PATH)[:1]
+	clock = iter([0.0, 0.0, 10.1])
+
+	monkeypatch.setattr(module.time, "monotonic", lambda: next(clock))
+
+	def fake_run(command, cwd, input, capture_output, text, timeout, check):
+		raise module.subprocess.TimeoutExpired(command, timeout)
+
+	report = module.run_external_eval(
+		scenarios,
+		runner_cmd=["runner"],
+		results_dir=tmp_path,
+		run_command=fake_run,
+		deadline_seconds=10,
+	)
+
+	assert report["scenarios"][0]["with_mcp"]["status"] == "deadline_exceeded"
+
+
 def test_external_eval_without_deadline_keeps_full_scenario_timeout(tmp_path, monkeypatch):
 	"""deadline_seconds=None 表示不限总预算，每个场景仍拿到完整 timeout。"""
 	module = load_eval_module()

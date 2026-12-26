@@ -17,7 +17,7 @@
       "reason": "依赖运行环境能力（git 工作副本、SQLite dbstat、pwd 数据库、/dev/zero、解释器整数上限、macOS 文件旗标、锁定 Click 版本等），环境不满足时跳过属预期。"
     },
     "external-tool": {
-      "count": 15,
+      "count": 20,
       "review-by": "2027-03-31",
       "reason": "依赖外部工具（node 等）执行离线脚本回归，工具缺失时跳过属预期。"
     },
