@@ -7,6 +7,13 @@
 ### Fixed
 
 - External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
+- CDP 登录态扫描在 Cookie 读取失败或数据畸形时现在立即停止，不再回退到其他账号 context 或未验证的第一个 context；Playwright 连接会在失败路径释放。
+- External eval runner 在 `TimeoutExpired` 清理阶段越过总 deadline 时现在收口为 `deadline_exceeded`。
+
+### Added
+
+- Skip governance 现在识别 pytest 别名、`from pytest import skip/importorskip`、marker 别名及 `importorskip`，并将 139 条跳过按五类基线治理。
+- Endpoint matching 增加 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
 
 ## [4.2.19] - 2026-12-26
 
@@ -15,7 +22,6 @@
 ### Fixed
 
 - Hook 异常日志现在统一经过 `redact_sensitive_text` 脱敏，覆盖 hook 名称与异常文本中的 token、cookie 等敏感字段；`SyncHook` 仍会吞并记录异常，`BailHook` 的返回与错误传播行为保持不变。
-- 复用 CDP context 前现在必须验证本地凭据与目标页面的 `wt2` 属于同一账号；Cookie 读取失败、格式异常或账号不一致都会拒绝复用，`auto` 仅按既有策略降级到独立 headless，避免通过切换浏览器绕过平台风控。
 
 ## [4.2.18] - 2026-12-26
 
