@@ -12,6 +12,8 @@
 
 ### Added
 
+- 新增防御性模式文档层的英文导航，覆盖外部进程边界、总预算、传输证据、文件类型预检和主机形态脱敏规则。
+- 新增工具目录完备性守卫 `tests/test_tool_catalog_completeness.py`，校验工具使用文档、`llms.txt` 信封版本、native crawl 目录和 OpenAI / Anthropic / MCP 导出与运行时目录保持同步。
 - Skip governance 现在识别 pytest 别名、`from pytest import skip/importorskip`、marker 别名及 `importorskip`，并将 139 条跳过按五类基线治理。
 - Endpoint matching 增加 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
 
