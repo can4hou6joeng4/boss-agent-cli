@@ -6,16 +6,27 @@
 
 ### Fixed
 
-- External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
-- CDP 登录态扫描在 Cookie 读取失败或数据畸形时现在立即停止，不再回退到其他账号 context 或未验证的第一个 context；Playwright 连接会在失败路径释放。
-- External eval runner 在 `TimeoutExpired` 清理阶段越过总 deadline 时现在收口为 `deadline_exceeded`。
+暂无。
 
 ### Added
 
-- 新增防御性模式文档层的英文导航，覆盖外部进程边界、总预算、传输证据、文件类型预检和主机形态脱敏规则。
-- 新增工具目录完备性守卫 `tests/test_tool_catalog_completeness.py`，校验工具使用文档、`llms.txt` 信封版本、native crawl 目录和 OpenAI / Anthropic / MCP 导出与运行时目录保持同步。
-- Skip governance 现在识别 pytest 别名、`from pytest import skip/importorskip`、marker 别名及 `importorskip`，并将 139 条跳过按五类基线治理。
-- Endpoint matching 增加 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
+暂无。
+
+## [4.2.21] - 2026-12-27
+
+[4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)
+
+### Fixed
+
+- External eval runner 在线程启动失败时现在统一清理已启动的 runner、管道和线程资源，避免部分启动场景遗留子进程。
+- 测试中的墙钟等待和锁竞争改为事件同步与可控时钟，降低慢机器上的竞态与偶发失败。
+
+### Added
+
+- Star History workflow 拆分生成与发布职责，第三方生成脚本不再接触写入凭据，并新增 SVG 内容校验与工作流守卫。
+- ego lite 与 ego-browser 文档明确人工浏览器场景、`RATE_LIMITED` 与账号/环境风险的区别，以及风险状态下不得切换通道自动重试的边界。
+- 新增防御性模式文档的英文导航和工具目录完备性守卫，校验文档、信封版本、native crawl 目录及 OpenAI / Anthropic / MCP 导出与运行时目录同步。
+- 推广素材和发布渠道核对口径更新为动态复核，旧图像素材在重建与逐页检查前继续标记为不可直接发布。
 
 ## [4.2.20] - 2026-12-27
 

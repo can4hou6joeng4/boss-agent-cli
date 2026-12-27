@@ -1,6 +1,6 @@
 # boss-agent-cli 推广素材整理
 
-> 核验日期：2026-12-26。当前发布版本为 4.2.20，README release badge / GitHub Releases / PyPI 已核对。图像产物尚未重建，使用这套素材发布前需重建并复核整套素材。
+> 核验日期：2026-12-27。当前发布版本为 4.2.21，README release badge / GitHub Releases / PyPI 需在发布后核对。图像产物尚未重建，使用这套素材发布前需重建并复核整套素材。
 >
 > 唯一注册平台：BOSS 直聘（`zhipin`）。
 
@@ -108,4 +108,4 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 .venv/bin/boss schema --format mcp-tools | jq '.data.tools | length'
 ```
 
-当前结果（2026-12-26 核对）：当前发布版本为 `4.2.20`（release badge / GitHub Releases / PyPI 已核对）、`schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令，并重建图像产物。
+当前结果（2026-12-27 核对）：当前发布版本为 `4.2.21`；`schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令，并在发布后核对渠道状态、重建图像产物。
