@@ -4,18 +4,21 @@
 
 ## [Unreleased]
 
+## [4.2.21] - 2026-12-27
+
+[4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)
+
 ### Fixed
 
-- External eval runner 即使成功返回但已越过总 deadline，现在也会收口为 `deadline_exceeded`，避免单个场景完成后报告超出整轮预算的成功结果。
-- CDP 登录态扫描在 Cookie 读取失败或数据畸形时现在立即停止，不再回退到其他账号 context 或未验证的第一个 context；Playwright 连接会在失败路径释放。
-- External eval runner 在 `TimeoutExpired` 清理阶段越过总 deadline 时现在收口为 `deadline_exceeded`。
+- 外部评测的 I/O 线程启动失败时，评测器会终止子进程、等待已启动的线程退出并关闭管道。
+- 源码包中的历史评测样例改用仓库相对路径，避免携带生成报告时的本机目录。
+- 缓存过期和锁竞争测试改用可控时钟与事件同步，减少慢机器上的偶发失败。
 
-### Added
+### Changed
 
-- 新增防御性模式文档层的英文导航，覆盖外部进程边界、总预算、传输证据、文件类型预检和主机形态脱敏规则。
-- 新增工具目录完备性守卫 `tests/test_tool_catalog_completeness.py`，校验工具使用文档、`llms.txt` 信封版本、native crawl 目录和 OpenAI / Anthropic / MCP 导出与运行时目录保持同步。
-- Skip governance 现在识别 pytest 别名、`from pytest import skip/importorskip`、marker 别名及 `importorskip`，并将 139 条跳过按五类基线治理。
-- Endpoint matching 增加 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
+- Star History 工作流分开生成和发布图表。第三方生成脚本只接收星标时间数据，写回仓库前会校验两个 SVG 文件。
+- 浏览器指南区分限流与账号、环境风险，明确独立使用 ego lite 的范围以及写入结果未知时的处理方式。
+- 英文文档索引增加防御性模式入口。推广清单改为投稿前逐项核验发布渠道。
 
 ## [4.2.20] - 2026-12-27
 
@@ -37,6 +40,7 @@
 
 ### Fixed
 
+- 外部评测即使成功返回，只要已用尽整轮时间预算，结果就记为 `deadline_exceeded`。
 - Hook 异常日志现在统一经过 `redact_sensitive_text` 脱敏，覆盖 hook 名称与异常文本中的 token、cookie 等敏感字段；`SyncHook` 仍会吞并记录异常，`BailHook` 的返回与错误传播行为保持不变。
 
 ## [4.2.18] - 2026-12-26

@@ -1,6 +1,6 @@
 # boss-agent-cli 推广素材整理
 
-> 核验日期：2026-12-26。当前发布版本为 4.2.20，README release badge / GitHub Releases / PyPI 已核对。图像产物尚未重建，使用这套素材发布前需重建并复核整套素材。
+> 本文对应源码版本 `4.2.21`。对外发布前请核对 GitHub Releases 与 PyPI 的公开版本，重建图像并逐页复核。
 >
 > 唯一注册平台：BOSS 直聘（`zhipin`）。
 
@@ -49,7 +49,7 @@
 
 ### 5. 数据默认留在本机
 
-登录态、搜索缓存、候选池、本地简历和 AI 配置位于 `~/.boss-agent/`。登录态使用 Fernet + PBKDF2 机器绑定密钥；不引入运行时遥测或埋点。除用户显式发起的 API 调用和本地模型下载外，数据不离开本机；AI 支持云端，也支持 Ollama / vLLM OpenAI 兼容接口，模型权重不进入 Python 包。
+登录态、搜索缓存、候选池、本地简历和 AI 配置默认保存在 `~/.boss-agent/`。登录态使用机器绑定密钥加密。项目不收集运行时遥测。平台操作会向 BOSS 直聘发送请求。使用云端 AI 时，提示词和相关上下文会发送至配置的服务商，也可配置本地 Ollama 或 vLLM。
 
 证据：`README.md`、`CLAUDE.md`、`src/boss_agent_cli/auth/token_store.py`。
 
@@ -108,4 +108,4 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 .venv/bin/boss schema --format mcp-tools | jq '.data.tools | length'
 ```
 
-当前结果（2026-12-26 核对）：当前发布版本为 `4.2.20`（release badge / GitHub Releases / PyPI 已核对）、`schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令，并重建图像产物。
+2026-12-27 的本地核验结果为 `schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令。

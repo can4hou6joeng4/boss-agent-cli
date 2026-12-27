@@ -166,6 +166,16 @@ def test_tracked_files_reads_the_real_repository(verifier):
 	assert not any(name.startswith("src/") for name in tracked if name.endswith(".pyc"))
 
 
+def test_published_eval_samples_only_reference_their_repository_path(verifier):
+	"""只检查随源码包分发的样例，忽略本地生成的评测报告。"""
+	for name in verifier.tracked_files(ROOT, timeout=30):
+		if not name.startswith("evals/results/") or not name.endswith(".json"):
+			continue
+		sample = json.loads((ROOT / name).read_text(encoding="utf-8"))
+		if "result_path" in sample and sample["result_path"] != name:
+			pytest.fail(f"{name} 的 result_path 应使用仓库相对路径")
+
+
 def test_tracked_file_matching_ignores_wheel_dist_info_and_directories(verifier):
 	names = [
 		f"boss_agent_cli-{VERSION}/",
