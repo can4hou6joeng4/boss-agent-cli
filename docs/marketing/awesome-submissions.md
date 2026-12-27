@@ -2,9 +2,9 @@
 
 > **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
 >
-> **Current facts (2026-12-27):** 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. The current stable release is 4.2.21; PyPI, GitHub Release, GHCR, and the MCP Registry exact-version endpoint must be re-verified before submission. Re-check `boss schema` and package channels before submitting.
+> As of 2026-12-27, `boss schema` lists 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. Look up the [latest stable release](https://github.com/can4hou6joeng4/boss-agent-cli/releases/latest) and verify the same version on each channel before submitting.
 
-本文件记录 boss-agent-cli 向各大 awesome 列表投稿的模板与投稿记录，供维护者参考。最后更新：2026-12-27（命令 / 工具计数已复核为 39 / 16 / 92；4.2.21 的渠道状态须在发布后再次核对；提交前再次核对渠道状态）。
+这里汇总开源目录投稿模板和历史记录。投稿前重新运行 `boss schema`，并按[最新稳定版](https://github.com/can4hou6joeng4/boss-agent-cli/releases/latest)逐项核对发布渠道。
 
 ## 项目一句话介绍
 
@@ -50,10 +50,11 @@
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
-- [x] CI 全绿（pytest / ruff / mypy / CodeQL）
-- [x] 发布到 PyPI（`pip install boss-agent-cli`；发布后核对 4.2.21）
-- [x] GitHub Release 规范（发布后核对 4.2.21）
-- [x] MCP Registry 已收录当前版本（发布后核对 4.2.21 精确版本接口）
+- [ ] 核对发布提交的 CI 结果（pytest / ruff / mypy / CodeQL）。
+- [ ] 确认 GitHub Release 已公开，wheel 和 sdist 都可下载。
+- [ ] 从 [PyPI](https://pypi.org/project/boss-agent-cli/) 全新安装并确认 `boss --version`。
+- [ ] 核对 GHCR 版本镜像可匿名拉取，摘要与稳定版 `latest` 一致。
+- [ ] 按精确版本查询 MCP Registry，确认状态为 `active` 且 `isLatest` 为真。
 - [x] CHANGELOG 完整
 - [x] Code of Conduct + Security Policy
 - [x] Issue / PR 模板

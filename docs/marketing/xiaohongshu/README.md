@@ -26,7 +26,7 @@ python3 ~/.agents/skills/kami/scripts/build.py \
 
 ## 事实口径
 
-- 版本：文字已按 2026-12-27 准备发布的 `4.2.21` 更新；README release badge / GitHub Releases / PyPI 需在发布后复核
+- 文字对应源码版本 `4.2.21`，发布素材前须核对 GitHub Releases 与 PyPI 的公开版本。
 - 平台：仅注册 `zhipin`（BOSS 直聘）
 - 命令：39 个顶层命令、16 个一级招聘者子命令
 - MCP：92 个工具
