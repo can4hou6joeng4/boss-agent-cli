@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
+
 ## [4.2.21] - 2026-12-27
 
 [4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)

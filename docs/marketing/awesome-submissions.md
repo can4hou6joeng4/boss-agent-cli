@@ -12,7 +12,9 @@
 
 **English**: A BOSS Zhipin job-search and recruiter CLI for people and AI agents. It has 39 top-level commands, 16 recruiter subcommands, and 92 MCP tools; machine interfaces use a seven-key JSON envelope, while TTY users get an interactive terminal wizard. It also offers a typed Python SDK (PEP 561) and MCP integration for Claude Desktop / Cursor / Windsurf / OpenCode.
 
-## 推荐投稿目标
+## 历史投稿文案
+
+以下文案供核对项目描述时参考。投稿前先查本页的实际记录和上游贡献指南，避免向已收录、已关闭或正在评审的渠道重复提交。
 
 ### 1. [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers)
 
@@ -88,10 +90,11 @@
 5. "MIT License，本地加密存储且无遥测；平台与 AI 请求由用户命令触发"
 6. "CI 质量门禁、92 个 MCP 工具、下游 Python 嵌入零学习成本"
 
-## 实际投稿记录 & 渠道约束（2026-04-28 更新）
+## 实际投稿记录 & 渠道约束（2026-12-27 更新）
 
 | 列表 | 日期 | PR/Issue | 状态 | 接续动作 |
 |------|------|---------|------|---------|
+| [awesome-job-boards](https://github.com/emredurukn/awesome-job-boards#job-search-tools) | 2026-12-27 | [PR #579](https://github.com/emredurukn/awesome-job-boards/pull/579) | 等待上游评审 | 在 Job Search Tools 分类自荐，介绍职位搜索、福利筛选与本地岗位比较。后续修改沿用该 PR。 |
 | [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) | 2026-04-17 | PR #4992 | ✅ 已合并（2026-04-26） | 已完成 Glama / introspection 前置并成功并入列表，无需继续跟进此阻塞项 |
 | [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | — | — | ⚠️ 渠道限制 | **必须通过 Web UI issue 表单**（`/issues/new?template=recommend-resource.yml`），**禁止 gh CLI**（违规会被封禁，见 ROADMAP.md 与本文件「实际投稿记录 & 渠道约束」表） |
 | [awesome-agents (kyrolabs)](https://github.com/kyrolabs/awesome-agents) | 2026-04-27 | [PR #423](https://github.com/kyrolabs/awesome-agents/pull/423) | ⚠️ 已关闭（2026-04-28） | 由 `botbocks` 直接关闭，**无 review / 无 comment / 无 merge**；同仓库 `Software Development` 分区近期也有多条投稿被静默关闭，暂不建议立刻重投 |
@@ -103,9 +106,9 @@
 
 ### 接续路径
 
-1. **短期**：四个外部投稿 PR 均已关闭（2026-05-28 / 2026-07-21），均无评论；其中三条由本项目作者自行清理，一条由维护者关闭。按「不强投」策略不再对同渠道重投，后续只关注门槛明确的新渠道
-2. **中期**：如果 `awesome-agents` 后续出现明确投稿规范、批量 reopen、或新增同类条目被合并，再决定是否带更强 traction / 描述重投
-3. **长期**：把投稿状态和对外素材与每次 release 同步维护，避免再次出现“外部状态已变化，但仓库内记录仍滞后”的漂移
+1. 每次发版后核对公开渠道、命令示例和待评审投稿，收到反馈时在原 PR 处理。
+2. 只考虑分类匹配、允许项目自荐且有明确贡献规则的新渠道。先查目录、Issue 和 PR，再决定是否提交。
+3. 上游合并后记录收录链接。已关闭的投稿保留原结论，不重复提交。
 
 ### 投稿渠道约束快查表
 

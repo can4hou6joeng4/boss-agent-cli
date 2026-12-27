@@ -42,7 +42,16 @@ Install the CLI with [uv](https://docs.astral.sh/uv/getting-started/installation
 uv tool install boss-agent-cli
 ```
 
-Try these two commands offline. Neither needs an account or a browser.
+After installation, view the list of supported cities offline. No sign-in or browser is required.
+
+```bash
+boss cities
+boss --json cities
+```
+
+In an interactive terminal, the first command shows a table. The second returns JSON. Look for 杭州 (Hangzhou) in `data.cities`. An MCP host can call `boss_cities` with `{}` to get the same list.
+
+Before connecting an agent, you can also check the command catalog and default platform offline.
 
 ```bash
 boss schema --format native
