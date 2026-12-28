@@ -460,3 +460,197 @@ def test_clean_display_field_matches_per_row_units(tmp_path):
 	display = parsed["data"]["total_bytes_freed_display"]
 	assert display == _format_size(total)
 	assert display == _human_bytes(total)
+
+
+# ── 定向预约清理的边界 ──────────────────────────────────────────────
+
+
+def _seed_clean_boundary_state(tmp_path):
+	"""初始化真实缓存库，并放置普通清理本会删除的缓存、历史与导出文件。"""
+	from boss_agent_cli.cache.store import CacheStore
+
+	db_path = tmp_path / "cache" / "boss_agent.db"
+	with CacheStore(db_path) as cache:
+		cache.claim_candidate_action("security-1", "job-pending", "greet")
+		reference = cache.candidate_action_release_reference("job-pending", "greet")
+		assert reference is not None
+		cache.claim_candidate_action("security-2", "job-sent", "greet")
+		cache.mark_candidate_action_sent("security-2", "job-sent", "greet")
+		assert cache.claim_recruiter_greet("geek-pending", "job-recruiter") is None
+		cache.claim_recruiter_greet("geek-sent", "job-recruiter")
+		cache.record_recruiter_greet("geek-sent", "job-recruiter")
+		assert cache.claim_location_send(6) is None
+		cache.claim_location_send(5)
+		cache.record_location_send(5, job_id="job-location")
+
+	now = time.time()
+	with sqlite3.connect(db_path) as conn:
+		conn.execute("INSERT INTO search_cache VALUES ('expired', '{}', ?)", (now - 100000,))
+		conn.execute("INSERT INTO search_cache VALUES ('fresh', '{}', ?)", (now,))
+		conn.execute("INSERT INTO job_desc_cache VALUES ('job-desc', 'desc', ?)", (now,))
+		conn.commit()
+	index = tmp_path / "cache" / "index_cache.json"
+	index.write_text("{}", encoding="utf-8")
+	history = tmp_path / "chat-history" / "old.json"
+	history.parent.mkdir(parents=True)
+	history.write_text("{}", encoding="utf-8")
+	export = tmp_path / "chat-export" / "old.json"
+	export.parent.mkdir(parents=True)
+	export.write_text("{}", encoding="utf-8")
+	old = now - 31 * 86400
+	os.utime(history, (old, old))
+	os.utime(export, (old, old))
+	return db_path, reference, [index, history, export]
+
+
+def _assert_default_data_intact(db_path, files):
+	assert all(path.exists() for path in files)
+	with sqlite3.connect(db_path) as conn:
+		assert conn.execute("SELECT COUNT(*) FROM search_cache").fetchone()[0] == 2
+		assert conn.execute("SELECT COUNT(*) FROM job_desc_cache").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["execute", "dry-run"])
+def test_pending_claims_does_not_clean_default_cache_or_history(tmp_path, dry_run):
+	db_path, reference, files = _seed_clean_boundary_state(tmp_path)
+	args = ["clean", "--pending-claims", reference, *(["--dry-run"] if dry_run else [])]
+
+	code, parsed = _invoke(*args, tmp_path=tmp_path)
+
+	assert code == 0
+	assert [row["target"] for row in parsed["data"]["results"]] == ["未完成的动作预约"]
+	assert parsed["data"]["results"][0]["cleaned"] == 1
+	_assert_default_data_intact(db_path, files)
+	with sqlite3.connect(db_path) as conn:
+		pending = conn.execute(
+			"SELECT COUNT(*) FROM candidate_action_claims WHERE job_id = 'job-pending' AND status = 'pending'"
+		).fetchone()[0]
+		sent = conn.execute(
+			"SELECT COUNT(*) FROM candidate_action_claims WHERE job_id = 'job-sent' AND status = 'sent'"
+		).fetchone()[0]
+	assert pending == (1 if dry_run else 0)
+	assert sent == 1
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["execute", "dry-run"])
+def test_pending_recruiter_greet_does_not_clean_default_cache_or_history(tmp_path, dry_run):
+	db_path, _reference, files = _seed_clean_boundary_state(tmp_path)
+	args = [
+		"clean", "--pending-recruiter-greet", "geek-pending", "job-recruiter",
+		*(["--dry-run"] if dry_run else []),
+	]
+
+	code, parsed = _invoke(*args, tmp_path=tmp_path)
+
+	assert code == 0
+	assert [row["target"] for row in parsed["data"]["results"]] == ["招聘者招呼预约"]
+	assert parsed["data"]["results"][0]["cleaned"] == 1
+	_assert_default_data_intact(db_path, files)
+	with sqlite3.connect(db_path) as conn:
+		rows = conn.execute(
+			"SELECT geek_id, status FROM recruiter_greet_records ORDER BY geek_id"
+		).fetchall()
+	assert rows == ([("geek-pending", "pending"), ("geek-sent", "sent")] if dry_run else [("geek-sent", "sent")])
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["execute", "dry-run"])
+def test_pending_recruiter_location_does_not_clean_default_cache_or_history(tmp_path, dry_run):
+	db_path, _reference, files = _seed_clean_boundary_state(tmp_path)
+	args = ["clean", "--pending-recruiter-location", "6", *(["--dry-run"] if dry_run else [])]
+
+	code, parsed = _invoke(*args, tmp_path=tmp_path)
+
+	assert code == 0
+	assert [row["target"] for row in parsed["data"]["results"]] == ["招聘者工作地点预约"]
+	assert parsed["data"]["results"][0]["cleaned"] == 1
+	_assert_default_data_intact(db_path, files)
+	with sqlite3.connect(db_path) as conn:
+		rows = conn.execute(
+			"SELECT friend_id, status FROM recruiter_location_records ORDER BY friend_id"
+		).fetchall()
+	assert rows == ([("5", "sent"), ("6", "pending")] if dry_run else [("5", "sent")])
+
+
+@pytest.mark.parametrize(
+	"args, expected_flags",
+	[
+		(("--all",), ("--all",)),
+		(("--privacy",), ("--privacy",)),
+		(("--risk-lock",), ("--risk-lock",)),
+		(("--days", "7"), ("--days",)),
+	],
+	ids=["all", "privacy", "risk-lock", "days"],
+)
+def test_targeted_clean_rejects_combinations_without_deleting(tmp_path, args, expected_flags):
+	db_path, reference, files = _seed_clean_boundary_state(tmp_path)
+
+	code, parsed = _invoke(
+		"clean", "--pending-claims", reference, *args, tmp_path=tmp_path,
+	)
+
+	assert code == 1
+	assert parsed["ok"] is False
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	for flag in expected_flags:
+		assert flag in parsed["error"]["message"]
+	_assert_default_data_intact(db_path, files)
+	with sqlite3.connect(db_path) as conn:
+		assert conn.execute(
+			"SELECT COUNT(*) FROM candidate_action_claims WHERE job_id = 'job-pending' AND status = 'pending'"
+		).fetchone()[0] == 1
+		assert conn.execute("SELECT COUNT(*) FROM greet_records").fetchone()[0] == 0
+		assert conn.execute("SELECT COUNT(*) FROM recruiter_greet_records").fetchone()[0] == 2
+		assert conn.execute("SELECT COUNT(*) FROM recruiter_location_records").fetchone()[0] == 2
+
+
+@pytest.mark.parametrize(
+	"target_args",
+	[
+		("--pending-claims", "a" * 32),
+		("--pending-recruiter-greet", "geek-pending", "job-recruiter"),
+		("--pending-recruiter-location", "6"),
+	],
+	ids=["claims", "recruiter-greet", "recruiter-location"],
+)
+def test_targeted_dry_run_hint_has_no_days_and_executes(tmp_path, target_args):
+	_seed_clean_boundary_state(tmp_path)
+
+	code, preview = _invoke("clean", *target_args, "--dry-run", tmp_path=tmp_path)
+
+	assert code == 0
+	actions = preview["hints"]["next_actions"]
+	assert len(actions) == 1
+	argv = shlex.split(actions[0])
+	assert "--days" not in argv
+	assert all(flag not in argv for flag in ("--all", "--privacy", "--risk-lock", "--dry-run"))
+	assert argv[argv.index("--data-dir") + 1] == str(tmp_path.resolve())
+	executed = CliRunner().invoke(cli, argv[1:])
+	assert executed.exit_code == 0, executed.output
+	assert json.loads(executed.stdout)["ok"] is True
+
+
+def test_clean_all_risk_is_disclosed_in_help_schema_and_docs(tmp_path):
+	"""全量清理会删防重记录，CLI 帮助、native schema、MCP schema 与双语文档须同步披露。"""
+	from boss_agent_cli.schema.data import SCHEMA_DATA
+	from boss_agent_cli.schema.tool_catalog import build_tool_catalog
+
+	help_result = CliRunner().invoke(cli, ["clean", "--help"])
+	assert help_result.exit_code == 0
+	assert "防重记录" in help_result.output
+	assert "重复招呼或发送" in help_result.output
+	assert "不能用于清理单个预约" in help_result.output
+
+	native = SCHEMA_DATA["commands"]["clean"]["options"]["--all"]["description"]
+	assert "防重记录" in native and "重复招呼或发送" in native
+	tool = next(item for item in build_tool_catalog() if item.name == "boss_clean")
+	all_description = tool.input_schema["properties"]["all"]["description"]
+	assert "防重记录" in all_description and "重复招呼或发送" in all_description
+	for target in ("--pending-claims", "--pending-recruiter-greet", "--pending-recruiter-location"):
+		assert "不能与 --all / --privacy / --risk-lock / --days 同时使用" in SCHEMA_DATA["commands"]["clean"]["options"][target]["description"]
+
+	repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+	zh_doc = open(os.path.join(repo_root, "docs", "commands.md"), encoding="utf-8").read()
+	en_doc = open(os.path.join(repo_root, "docs", "commands.en.md"), encoding="utf-8").read()
+	assert "防重记录" in zh_doc and "不能用于只清理单个预约" in zh_doc
+	assert "deduplication records" in en_doc and "repeat" in en_doc
+	assert "default caches, and history files intact" in en_doc

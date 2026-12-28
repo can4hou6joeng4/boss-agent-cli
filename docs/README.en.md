@@ -40,7 +40,6 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 
 - [ADR index](adr/README.md) — recorded architecture decisions
 - [Decision notes](notes/README.md) — dated notes for implementation trade-offs outside the ADR scope
-- [Defensive patterns](defensive-patterns/README.md) — review rules distilled from postmortems
 
 ## Maintainers
 

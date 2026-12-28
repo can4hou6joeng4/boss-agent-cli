@@ -97,7 +97,7 @@ RULES: tuple[Rule, ...] = (
 	),
 	Rule(
 		name="command",
-		matched="src/boss_agent_cli/commands/, src/boss_agent_cli/register.py, src/boss_agent_cli/mcp_tools.py, src/boss_agent_cli/mcp_args.py",
+		matched="src/boss_agent_cli/commands/, src/boss_agent_cli/register.py, src/boss_agent_cli/mcp_tools.py, src/boss_agent_cli/mcp_args.py, src/boss_agent_cli/mcp_server.py, mcp-server/server.py",
 		facets=("命令面",),
 		smoke=True,
 		tests=(
@@ -231,11 +231,14 @@ def select_checks(hits: dict[str, RuleHit]) -> Selected:
 			)
 		# 命令面改动里若含 MCP 相关文件，追加 MCP 测试。
 		if rule.name == "command" and any(
-			path.endswith(("register.py", "mcp_tools.py", "mcp_args.py")) for path in hit.files
+			path.endswith(
+				("register.py", "mcp_tools.py", "mcp_args.py", "mcp_server.py", "mcp-server/server.py")
+			)
+			for path in hit.files
 		):
 			selected.add(
 				_pytest_check(rule.mcp_extra_tests),
-				f"命令面暴露到 MCP（{' '.join(p for p in hit.files if p.endswith(('register.py', 'mcp_tools.py', 'mcp_args.py')))}）",
+				f"命令面暴露到 MCP（{' '.join(p for p in hit.files if p.endswith(('register.py', 'mcp_tools.py', 'mcp_args.py', 'mcp_server.py', 'mcp-server/server.py')))}）",
 			)
 		if rule.tests:
 			for test in rule.tests:

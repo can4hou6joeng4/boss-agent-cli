@@ -14,7 +14,7 @@
 | 顶层命令数 | 39 个顶层命令 | 运行 `boss schema --format native`，数 `data.commands` |
 | 一级招聘者子命令数 | 16 个一级招聘者子命令 | `boss schema` 中 `hr` 的子命令数量 |
 | MCP 工具数 | 92 个 MCP 工具 | `boss schema --format mcp-tools` 或连接 MCP 后 `tools/list` |
-| 离线测试规模 | 12,000+ 项离线测试 | 提交前重新运行 `pytest --collect-only`；不要引用历史精确快照 |
+| 离线测试规模 | 14,000+ 项离线测试 | 提交前重新运行 `pytest --collect-only`；不要引用历史精确快照 |
 | 运行环境 | 需要 Python 3.11 或更高版本 | `pyproject.toml` 的 `requires-python` |
 | 许可证 | MIT | 仓库 `LICENSE` |
 | 当前注册平台 | 仅 `zhipin`（BOSS 直聘） | `boss --json platforms` |
@@ -28,11 +28,11 @@
 
 ### 中文（约 80 字）
 
-> boss-agent-cli 是面向求职者、招聘者和 AI Agent 的开源 BOSS 直聘 CLI/MCP 工具：提供 39 个顶层命令与 92 个 MCP 工具，统一输出 JSON 信封，支持 schema 能力发现、可恢复 workflow 和有界浏览器操作。真人可用终端向导，Agent 可通过 JSON、MCP 或 Python API 调用同一套流程；仓库共包含 12,000+ 项离线测试。
+> boss-agent-cli 是面向求职者、招聘者和 AI Agent 的开源 BOSS 直聘 CLI/MCP 工具：提供 39 个顶层命令与 92 个 MCP 工具，统一输出 JSON 信封，支持 schema 能力发现、可恢复 workflow 和有界浏览器操作。真人可用终端向导，Agent 可通过 JSON、MCP 或 Python API 调用同一套流程；仓库共包含 14,000+ 项离线测试。
 
 ### English（约 80 words）
 
-> boss-agent-cli is an MIT-licensed, open-source BOSS Zhipin CLI and MCP harness for job seekers, recruiters, and AI agents. It exposes 39 top-level commands and 92 MCP tools, emits a consistent seven-key JSON envelope, and supports schema-based capability discovery, resumable workflows, a Python API, and bounded browser operations. It requires Python 3.11+, stores credentials locally with encryption, and registers only the zhipin platform. Write actions need explicit confirmation and never auto-replay unknown outcomes. The public repository currently contains 12,000+ offline tests.
+> boss-agent-cli is an MIT-licensed, open-source BOSS Zhipin CLI and MCP harness for job seekers, recruiters, and AI agents. It exposes 39 top-level commands and 92 MCP tools, emits a consistent seven-key JSON envelope, and supports schema-based capability discovery, resumable workflows, a Python API, and bounded browser operations. It requires Python 3.11+, stores credentials locally with encryption, and registers only the zhipin platform. Write actions need explicit confirmation and never auto-replay unknown outcomes. The public repository currently contains 14,000+ offline tests.
 
 ## 三、面向 awesome-list / 开源仓库的介绍模板
 
@@ -72,7 +72,7 @@
 > - **边界**：长流程受 timeout / retry / 预算 / checkpoint / stop 约束；命中平台风控或安全页即停止并保存 checkpoint，不做无界重试。
 > - **写操作**：需显式确认；结果未知时明确标记并不自动重放。
 > - **运行环境**：Python 3.11+，MIT 许可，凭据本地加密存储，当前仅注册 `zhipin` 平台。
-> - **工程**：仓库包含 12,000+ 项离线测试，CI 覆盖多 Python 版本、ruff、mypy 与文档一致性检查。
+> - **工程**：仓库包含 14,000+ 项离线测试，CI 覆盖多 Python 版本、ruff、mypy 与文档一致性检查。
 
 发送前需人工确认：
 

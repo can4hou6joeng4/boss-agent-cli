@@ -576,7 +576,11 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 				"type": "object",
 				"properties": {
 					"dry_run": {"type": "boolean", "description": "仅预览不删除", "default": False},
-					"all": {"type": "boolean", "description": "全量清理", "default": False},
+					"all": {
+						"type": "boolean",
+						"description": "全量清理并删除防重记录（打招呼/投递、招聘者招呼与工作地点），之后可能重复招呼或发送；不能用于清理单个预约",
+						"default": False,
+					},
 					"days": {
 						"type": "integer",
 						"minimum": 0,
@@ -587,10 +591,21 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 					"pending_claims": {
 						"type": "string",
 						"minLength": 32,
-						"description": "释放失败信封中的 claim_reference；仅清除对应的本次 greet/apply 预约，其他预约保持不变",
+						"description": "释放失败信封中的 claim_reference；仅清除对应预约，不连带清理默认缓存；须单独使用，不能与 all 或显式 days 同时使用",
 					},
 				},
 				"required": [],
+				"not": {
+					"required": ["pending_claims"],
+					"properties": {
+						"all": {"const": True},
+						"days": {"type": "integer"},
+					},
+					"anyOf": [
+						{"properties": {"all": {"const": True}}, "required": ["all"]},
+						{"required": ["days"]},
+					],
+				},
 			},
 		),
 		ToolDefinition(

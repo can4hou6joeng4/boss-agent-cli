@@ -481,6 +481,8 @@ def test_call_tool_reports_missing_conditional_argument(monkeypatch, tool_name, 
 		("boss_ai_cover_letter", {"resume": "synthetic-resume", "jd_text": "synthetic-job-description", "job_id": "synthetic-job"}),
 		("boss_shortlist_annotate", {"security_id": "synthetic-security", "job_id": "synthetic-job"}),
 		("boss_wizard", {}),
+		("boss_clean", {"pending_claims": "a" * 32, "all": True}),
+		("boss_clean", {"pending_claims": "a" * 32, "days": 7}),
 	],
 )
 def test_call_tool_rejects_schema_condition_failures_before_cli(monkeypatch, tool_name, arguments):

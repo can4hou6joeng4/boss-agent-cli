@@ -69,6 +69,9 @@ def test_interrupted_chat_export_without_output_path_uses_local_text():
 		(("preset", "remove", "p"), "boss_preset_list"),
 		(("watch", "add", "w", "q"), "boss_watch_list"),
 		(("watch", "remove", "w"), "boss_watch_list"),
+		(("watch", "run", "daily"), "boss_stats"),
+		(("watch", "run", "--all"), "boss_stats"),
+		(("clean", "--days", "30"), "boss clean --dry-run"),
 		(("crawl", "shortlist", "run-1", "--all"), "boss_shortlist_list"),
 		(("hr", "download-resume", "f1", "--message-id", "m1", "--output", "resume.pdf"), "输出目录"),
 		(("agent", "stop", "--reason", "manual-stop"), "boss_agent_stats"),
@@ -90,6 +93,40 @@ def test_platform_write_tools_keep_platform_recovery_text():
 	envelope = _interrupted_failure(("greet", "s1", "j1"), "WORKFLOW_TIMEOUT", b"", may_write=True)
 
 	assert "平台实际结果" in envelope["error"]["recovery_action"]
+
+
+def test_agent_stop_interrupt_does_not_claim_latch_was_written():
+	envelope = _interrupted_failure(
+		("agent", "stop", "--reason", "manual-stop"), "WORKFLOW_TIMEOUT", b"", may_write=True
+	)
+
+	error = envelope["error"]
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
+	assert "停止请求已写入本机" not in error["recovery_action"]
+	assert "可能已写入" in error["recovery_action"]
+	assert "也可能尚未写入" in error["recovery_action"]
+	assert "boss_agent_stats" in error["recovery_action"]
+	assert "不产生平台写入" in error["recovery_action"]
+	assert "平台实际结果" not in error["recovery_action"]
+	assert "checkpoint" not in error["recovery_action"]
+
+
+def test_bad_cli_output_uses_local_recovery_for_clean_and_watch_run():
+	for argv, expected_hint in (
+		(("clean", "--days", "30"), "boss clean --dry-run"),
+		(("watch", "run", "daily"), "boss_stats"),
+		(("agent", "stop", "--reason", "manual-stop"), "boss_agent_stats"),
+	):
+		result = mcp_server._parse_cli_output(argv, "not a JSON envelope\n", "", returncode=0)
+
+		action = result["error"]["recovery_action"]
+		assert result["error"]["details"]["outcome_unknown"] is True
+		assert result["error"]["details"]["replay_safe"] is False
+		assert expected_hint in action
+		assert "不产生平台写入" in action
+		assert "平台实际结果" not in action
+		assert "checkpoint" not in action
 
 
 @pytest.mark.parametrize(
