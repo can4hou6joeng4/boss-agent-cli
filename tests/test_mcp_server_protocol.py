@@ -76,4 +76,6 @@ asyncio.run(main())
 	assert preview["data"]["dry_run"] is True
 	assert preview["data"]["sent"] is False
 	assert unapproved["error"]["code"] == "CONFIRMATION_REQUIRED"
+	assert "outcome_unknown" not in (unapproved["error"].get("details") or {})
+	assert "replay_safe" not in (unapproved["error"].get("details") or {})
 	assert not (tmp_path / "cache" / "boss_agent.db").exists()
