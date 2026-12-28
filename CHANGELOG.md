@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- 裸 CDP 执行 `evaluate_js*` 前校验聊天页 context 的 `wt2` 与本地凭据一致；`refresh_stoken_via_cdp` 按期望账号选择 context，无法确认账号或上下文不唯一时拒绝执行，避免跨账号派发脚本或混用 stoken。
 - 风险锁只持久化 CDP 端点的 scheme / host / port，不再把 `--cdp-url` 中的 path、query 或 fragment（可能包含凭据）原样写入本地 JSON；读取历史锁文件时同样归一化。
 - 贡献者 SVG 生成器在头像响应缺少 `Content-Type` 时按空类型处理并拒绝渲染，不再回退为 `image/png` 绕过头像 MIME 白名单。
 - 本地模型导入现在拒绝 `models/` 或 `models/<name>` 为符号链接/非目录，并校验目标目录解析后仍位于模型目录内，避免沿链接把模型文件写穿到数据目录之外。

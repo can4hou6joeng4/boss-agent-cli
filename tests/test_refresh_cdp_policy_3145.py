@@ -141,9 +141,10 @@ def test_force_refresh_passes_the_source_policy(tmp_path: Path, monkeypatch: pyt
 	manager = AuthManager(tmp_path)
 	manager._store.save(token)
 
-	def fake_refresh(cdp_url=None, *, policy=None):
+	def fake_refresh(cdp_url=None, *, policy=None, expected_wt2=None):
 		seen["cdp_url"] = cdp_url
 		seen["policy"] = policy
+		seen["expected_wt2"] = expected_wt2
 		return "fresh-stoken"
 
 	monkeypatch.setattr(manager_module, "probe_cdp", lambda url: "ws://fake-cdp")
@@ -153,4 +154,5 @@ def test_force_refresh_passes_the_source_policy(tmp_path: Path, monkeypatch: pyt
 
 	assert seen["cdp_url"] == "http://127.0.0.1:9222"
 	assert getattr(seen["policy"], "name", None) == "stored-cookie"
+	assert seen["expected_wt2"] == "synthetic"
 	assert manager._store.load()["stoken"] == "fresh-stoken"
