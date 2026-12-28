@@ -385,6 +385,24 @@ def test_contributing_documents_current_schema_version():
 	assert not mismatches, "贡献指南的信封版本已漂移：\n" + "\n".join(mismatches)
 
 
+def test_promotion_article_uses_complete_seven_key_envelope():
+	"""推广长文的 JSON 示例必须保持完整七键信封，避免文案退化为缩水子集。"""
+	from boss_agent_cli.services.operation_identity import ENVELOPE_KEYS, SCHEMA_VERSION
+
+	content = _read("docs/marketing/promotion-article.md")
+	blocks = re.findall(r"^```json[ \t]*\n(.*?)^```[ \t]*$", content, re.M | re.S)
+	envelopes = []
+	for block in blocks:
+		parsed = json.loads(block)
+		if isinstance(parsed, dict) and set(parsed) & ENVELOPE_KEYS:
+			envelopes.append(parsed)
+
+	assert envelopes, "推广长文应包含 JSON 信封示例"
+	for envelope in envelopes:
+		assert set(envelope) == ENVELOPE_KEYS, "推广长文 JSON 示例必须恰好包含七键信封"
+		assert envelope["schema_version"] == SCHEMA_VERSION, "推广长文信封版本已漂移"
+
+
 def test_command_references_document_hr_jobs_detail():
 	"""中英文命令表都必须在 hr jobs 命令单元中列出 detail。"""
 	pattern = re.compile(r"^\|\s*(`boss hr jobs[^|]+?)\s*\|", re.MULTILINE)

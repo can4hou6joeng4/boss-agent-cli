@@ -59,13 +59,16 @@ boss shortlist add <security_id> <job_id>
 
 ## AI Agent 集成
 
-这才是这个项目的真正价值。所有命令输出 JSON 信封：
+这才是这个项目的真正价值。机器模式输出 JSON 信封：
 
 ```json
 {
   "ok": true,
+  "schema_version": "2.0",
   "command": "search",
-  "data": [...],
+  "data": [],
+  "pagination": {"page": 1, "page_size": 15},
+  "error": null,
   "hints": {"next_actions": ["boss detail <security_id>"]}
 }
 ```
