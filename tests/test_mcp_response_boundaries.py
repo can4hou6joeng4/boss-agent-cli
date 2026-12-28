@@ -400,9 +400,12 @@ def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) 
 		original_fallback = mcp_server.serialization_failure_envelope
 		for degraded in (False, True):
 		    counts = {"boundary": 0, "serializer": 0, "fallback": 0}
+		    error = None if ok else {"code": code, "message": "合成错误说明", "recoverable": False,
+		               "recovery_action": "合成恢复说明", "details": details}
+		    if isinstance(error, dict) and details is None:
+		        error.pop("details")
 		    payload = {"ok": ok, "schema_version": "2.0", "command": "status", "data": None,
-		               "pagination": None, "error": None if ok else {"code": code, "recoverable": False,
-		               "recovery_action": "合成恢复说明", "details": details}, "hints": None}
+		               "pagination": None, "error": error, "hints": None}
 		    raw_plain = json.dumps(payload)
 		    depth = 0
 		    if degraded:
