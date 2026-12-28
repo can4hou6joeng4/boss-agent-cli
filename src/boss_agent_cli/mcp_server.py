@@ -1085,10 +1085,22 @@ def _run_boss(*args: str, may_write: bool = True) -> dict[str, Any]:
 	except OSError as exc:
 		return _spawn_failure(args, exc)
 	try:
-		output = process.communicate(timeout=timeout)
-	except subprocess.TimeoutExpired as exc:
-		timed_out = True
-		output = _stop_sync_cli_process(process, exc, timeout=timeout)
+		try:
+			output = process.communicate(timeout=timeout)
+		except subprocess.TimeoutExpired as exc:
+			timed_out = True
+			output = _stop_sync_cli_process(process, exc, timeout=timeout)
+	except OSError:
+		# 子进程已经启动；communicate 失败不能伪装成启动失败，更不能把写工具
+		# 标成「未产生任何平台操作」。先限时清理已启动的进程树，再按结果未知返回。
+		_cleanup_sync_cli_process(process)
+		return _cli_failure(
+			args,
+			"CLI_ERROR",
+			"底层 CLI 输出读取失败",
+			outcome_unknown=may_write,
+			recovery_action=_write_interrupt_recovery(args) if may_write else _READ_UNPARSEABLE_RECOVERY,
+		)
 	if timed_out:
 		return _interrupted_failure(args, "WORKFLOW_TIMEOUT", output[0], may_write=may_write)
 	stdout, stderr = output
@@ -1158,7 +1170,7 @@ def _stop_sync_cli_process(
 	output = _wait_sync_child_grace(process, output, _TERMINATE_GRACE_SECONDS)
 	_terminate_sync_process_tree(process)
 	output = _wait_sync_child_grace(process, output, _TERMINATE_GRACE_SECONDS)
-	_close_sync_pipes(process)
+	_close_sync_pipes_if_safe(process)
 	return output
 
 
@@ -1167,23 +1179,51 @@ def _wait_sync_child_grace(
 	output: tuple[bytes, bytes],
 	grace: float,
 ) -> tuple[bytes, bytes]:
-	"""Wait for the direct child; pipe EOF is handled after tree cleanup."""
-	if process.poll() is not None:
-		return output
+	"""Drain the child's pipes during the grace window.
+
+	``Popen.wait()`` does not read stdout/stderr. After SIGINT the CLI writes its
+	checkpoint envelope to stdout, so waiting without communicate loses that
+	envelope (or deadlocks when the output fills the pipe). ``communicate`` keeps
+	prior partial output and appends anything written during the grace period.
+	"""
 	try:
-		process.wait(timeout=grace)
-	except subprocess.TimeoutExpired:
-		pass
-	return output
+		stdout, stderr = process.communicate(timeout=grace)
+	except subprocess.TimeoutExpired as exc:
+		return _merge_partial_output(output, _partial_sync_output(process, exc))
+	except (OSError, ValueError):
+		# 读取管道失败的兜底：不要吞掉已经拿到的 partial output。
+		return output
+	return _merge_partial_output(output, (stdout, stderr))
 
 
-def _close_sync_pipes(process: subprocess.Popen[bytes]) -> None:
+def _close_sync_pipes_if_safe(process: subprocess.Popen[bytes]) -> None:
+	"""Close only pipes that have no live reader/owner left.
+
+	Never block on ``close()`` while a Windows reader thread may still be
+	draining a pipe held by a descendant: that would turn bounded timeout
+	cleanup back into an unbounded wait.
+	"""
 	for pipe in (process.stdin, process.stdout, process.stderr):
+		if pipe is None or getattr(pipe, "closed", False):
+			continue
+		if os.name == "nt" and _pipe_has_live_thread(process, pipe):
+			continue
 		try:
-			if pipe is not None:
-				pipe.close()
-		except OSError:
+			pipe.close()
+		except (OSError, ValueError):
 			pass
+
+
+def _pipe_has_live_thread(process: subprocess.Popen[bytes], pipe: object) -> bool:
+	threads = []
+	if pipe is process.stdout:
+		threads.append(getattr(process, "stdout_thread", None))
+	elif pipe is process.stderr:
+		threads.append(getattr(process, "stderr_thread", None))
+	elif pipe is process.stdin:
+		threads.append(getattr(process, "_stdin_thread", None))
+	threads.append(getattr(pipe, "_reader_thread", None))
+	return any(thread is not None and thread.is_alive() for thread in threads)
 
 
 def _cleanup_sync_cli_process(
@@ -1193,32 +1233,29 @@ def _cleanup_sync_cli_process(
 ) -> None:
 	if interrupt_signal is not None:
 		_signal_sync_cli(process, interrupt_signal)
-		try:
-			process.wait(timeout=_CHECKPOINT_GRACE_SECONDS)
+		if _drain_sync_child_bounded(process, _CHECKPOINT_GRACE_SECONDS):
 			return
-		except subprocess.TimeoutExpired:
-			pass
 	if process.poll() is None:
 		try:
 			process.terminate()
 		except OSError:
 			pass
-		try:
-			process.wait(timeout=_TERMINATE_GRACE_SECONDS)
+		if _drain_sync_child_bounded(process, _TERMINATE_GRACE_SECONDS):
 			return
-		except subprocess.TimeoutExpired:
-			pass
 	_terminate_sync_process_tree(process)
+	_drain_sync_child_bounded(process, _TERMINATE_GRACE_SECONDS)
+	_close_sync_pipes_if_safe(process)
+
+
+def _drain_sync_child_bounded(process: subprocess.Popen[bytes], grace: float) -> bool:
+	"""Consume output for at most ``grace`` seconds; return True if child exited."""
 	try:
-		process.wait(timeout=_TERMINATE_GRACE_SECONDS)
+		process.communicate(timeout=grace)
+		return process.poll() is not None
 	except subprocess.TimeoutExpired:
-		pass
-	for pipe in (process.stdin, process.stdout, process.stderr):
-		try:
-			if pipe is not None:
-				pipe.close()
-		except OSError:
-			pass
+		return False
+	except (OSError, ValueError):
+		return process.poll() is not None
 
 
 def _partial_sync_output(
@@ -1241,8 +1278,28 @@ def _merge_partial_output(
 	before: tuple[bytes, bytes],
 	after: tuple[bytes, bytes],
 ) -> tuple[bytes, bytes]:
-	"""Merge chunks already returned by TimeoutExpired with a later communicate."""
-	return before[0] or after[0], before[1] or after[1]
+	"""Merge chunks already returned by TimeoutExpired with a later communicate.
+
+	``Popen.communicate`` may return the full cumulative buffer after a repeated
+	call, while embedders/tests may pass only the newly written suffix. Handle
+	both without dropping the checkpoint written during the grace window.
+	"""
+	def _merge_single(previous: bytes, later: bytes) -> bytes:
+		if not later:
+			return previous
+		if not previous:
+			return later
+		if later.startswith(previous):
+			return later
+		if previous.startswith(later):
+			# communicate() may return a cumulative snapshot that does not include
+			# bytes already read out of the pipe; never drop the previous buffer.
+			return previous
+		if previous.endswith(later):
+			return previous
+		return previous + later
+
+	return _merge_single(before[0], after[0]), _merge_single(before[1], after[1])
 
 
 async def _stop_cli_process(
@@ -1312,8 +1369,9 @@ def _interrupted_failure(
 	try:
 		checkpoint_result = json.loads(stdout)
 	except (ValueError, RecursionError):
-		# ValueError 已覆盖 JSONDecodeError / UnicodeDecodeError 与超长整数。
-		checkpoint_result = None
+		# 子进程在 SIGINT 前可能已输出诊断/进度文本。只在明确以 JSON 对象
+		# 收尾时尝试最后一段合法信封，不能把任意行文本误当 checkpoint。
+		checkpoint_result = _trailing_json_object(stdout)
 	if isinstance(checkpoint_result, dict) and _is_cli_envelope(checkpoint_result, None):
 		child_error = checkpoint_result.get("error")
 		if isinstance(child_error, dict) and child_error.get("code") in RISK_ERROR_CONTRACTS:
@@ -1328,6 +1386,26 @@ def _interrupted_failure(
 		recovery_action=_write_interrupt_recovery(args) if may_write else _read_interrupt_recovery(args),
 		checkpoint_result=checkpoint_result if isinstance(checkpoint_result, dict) else None,
 	)
+
+
+def _trailing_json_object(raw: bytes) -> Any:
+	"""Extract the last complete JSON object from byte output, if any."""
+	if not raw:
+		return None
+	text = raw.decode("utf-8", errors="replace").rstrip()
+	if not text.endswith("}"):
+		return None
+	start = text.rfind("{")
+	while start != -1:
+		try:
+			parsed = json.loads(text[start:])
+		except (ValueError, RecursionError):
+			start = text.rfind("{", 0, start)
+			continue
+		if isinstance(parsed, dict):
+			return parsed
+		return None
+	return None
 
 
 def _async_launch_args(args: tuple[str, ...]) -> tuple[str, ...]:
