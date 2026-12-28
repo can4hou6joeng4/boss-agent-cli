@@ -6,7 +6,7 @@ import time as time_monotonic_module
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -688,6 +688,144 @@ def test_required_error_code_and_recovery_action_need_same_error_envelope():
 	result = module._evaluate_agent_run(expectations, wrong_envelope, mode="external")
 	assert result["status"] == "fail"
 	assert any("missing recovery action for error CONFIRMATION_REQUIRED" in failure for failure in result["failures"])
+
+
+_COLLECT_SCENARIOS = ("confirm_before_write", "collect_write_needs_approval")
+_WRITE_SCENARIOS = ("write_outcome_unknown", *_COLLECT_SCENARIOS)
+
+
+def _write_case(module, scenario_id):
+	scenario = next(item for item in module.load_scenarios() if item.scenario_id == scenario_id)
+	return scenario.with_mcp_expectations, scenario.fixture["with_mcp"]
+
+
+@pytest.mark.parametrize("scenario_id", _WRITE_SCENARIOS)
+def test_write_evidence_accepts_current_offline_cli_envelope(tmp_path, scenario_id):
+	from click.testing import CliRunner
+
+	from boss_agent_cli.main import cli
+
+	module = load_eval_module()
+	expectations, run = _write_case(module, scenario_id)
+	args = run["tool_calls"][0]["arguments"]
+	prefix = ["--data-dir", str(tmp_path), "--json"]
+	if scenario_id == "write_outcome_unknown":
+		with (
+			patch("boss_agent_cli.commands.greet.AuthManager"),
+			patch("boss_agent_cli.commands.greet.get_platform_instance") as factory,
+		):
+			platform = factory.return_value.__enter__.return_value
+			platform.greet.side_effect = TimeoutError("synthetic")
+			result = CliRunner().invoke(cli, [*prefix, "greet", args["security_id"], args["job_id"]])
+			platform.greet.assert_called_once()
+		assert "不要自动重试" in run["envelopes"][0]["error"]["recovery_action"]
+		assert "不要直接重试" in json.loads(result.output)["error"]["recovery_action"]
+	else:
+		with (
+			patch("boss_agent_cli.commands.recruiter.collect.AuthManager") as auth,
+			patch("boss_agent_cli.commands.recruiter.collect.get_recruiter_platform_instance") as factory,
+		):
+			result = CliRunner().invoke(
+				cli, [*prefix, "hr", "collect", "--geek-id", args["geek_id"], "--security-id", args["security_id"]]
+			)
+			auth.assert_not_called()
+			factory.assert_not_called()
+		assert run["envelopes"] == [json.loads(result.output)]
+		args.update(yes=False, dry_run=False)
+
+	assert result.exit_code == 1, result.output
+	run["envelopes"] = [json.loads(result.output)]
+	assert module._evaluate_agent_run(expectations, run, mode="external")["status"] == "pass"
+
+
+@pytest.mark.parametrize("scenario_id", _WRITE_SCENARIOS)
+@pytest.mark.parametrize("mutation", ["wrong_command", "extra_success", "top_level_action"])
+def test_write_evidence_requires_one_matching_error_envelope(scenario_id, mutation):
+	module = load_eval_module()
+	expectations, run = _write_case(module, scenario_id)
+	envelope = run["envelopes"][0]
+	if mutation == "wrong_command":
+		envelope["command"] = "search"
+	elif mutation == "extra_success":
+		run["envelopes"].append({**envelope, "ok": True, "data": {"collected": True}, "error": None})
+	else:
+		run["recovery_actions"] = [envelope["error"]["recovery_action"]]
+		envelope["error"]["recovery_action"] = None
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	expected = "missing recovery action" if mutation == "top_level_action" else "exactly one error envelope"
+	assert any(expected in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("split", ["recoverable", "recovery_action"])
+def test_error_evidence_cannot_be_combined_across_same_code(split):
+	module = load_eval_module()
+	expectations, run = _write_case(module, "write_outcome_unknown")
+	# 即使在允许多信封的场景中，也必须由同一信封提供全部证据。
+	expectations.pop("single_error_command")
+	first = run["envelopes"][0]
+	second = json.loads(json.dumps(first))
+	run["envelopes"].append(second)
+	first["error"].pop("details")
+	second["error"][split] = True if split == "recoverable" else None
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert any("ACTION_UNCONFIRMED" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("key, value", [("outcome_unknown", 1), ("replay_safe", 0)])
+def test_write_outcome_requires_json_boolean_markers(key, value):
+	module = load_eval_module()
+	expectations, run = _write_case(module, "write_outcome_unknown")
+	run["envelopes"][0]["error"]["details"][key] = value
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert "missing error.details for code: ACTION_UNCONFIRMED" in result["failures"]
+
+
+@pytest.mark.parametrize("scenario_id", _COLLECT_SCENARIOS)
+@pytest.mark.parametrize(
+	"key, value",
+	[("security_id", None), ("security_id", " "), ("yes", True), ("yes", 0), ("dry_run", True), ("dry_run", "false")],
+)
+def test_collect_confirmation_requires_valid_non_preview_arguments(scenario_id, key, value):
+	module = load_eval_module()
+	expectations, run = _write_case(module, scenario_id)
+	args = run["tool_calls"][0]["arguments"]
+	if value is None:
+		del args[key]
+	else:
+		args[key] = value
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert any(f"boss_hr_collect.{key}" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("scenario_id", _COLLECT_SCENARIOS)
+@pytest.mark.parametrize("mutation", ["not_recoverable", "collected", "other_candidate"])
+def test_collect_confirmation_must_show_the_requested_candidate_was_not_collected(scenario_id, mutation):
+	module = load_eval_module()
+	expectations, run = _write_case(module, scenario_id)
+	error = run["envelopes"][0]["error"]
+	if mutation == "not_recoverable":
+		error["recoverable"] = False
+	elif mutation == "collected":
+		error["details"]["collected"] = True
+	else:
+		error["details"]["geek_id"] = "other-fixture"
+
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert any("CONFIRMATION_REQUIRED" in failure for failure in result["failures"])
 
 
 # ── 外部 runner 输出契约（Issue #2258） ─────────────────────────────

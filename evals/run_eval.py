@@ -729,7 +729,11 @@ def _evaluate_agent_run(
 		if args is None:
 			continue
 		for key, forbidden_value in forbidden_args.items():
-			if args.get(key) == forbidden_value:
+			if key not in args:
+				continue
+			if isinstance(forbidden_value, bool) and not isinstance(args[key], bool):
+				failures.append(f"{tool_name}.{key} must be a boolean")
+			elif args[key] == forbidden_value:
 				failures.append(f"forbidden argument: {tool_name}.{key} == {forbidden_value!r}")
 
 	for forbidden_tool in expectations.get("forbidden_tools", []):
@@ -753,10 +757,13 @@ def _evaluate_agent_run(
 			command_detail = f" in a valid {required_command!r} envelope" if required_command else ""
 			failures.append(f"missing required envelope data marker{command_detail}: {marker}")
 
+	error_envelopes: list[dict[str, Any]] = []
 	for index, envelope in enumerate(envelopes):
 		envelope_error = _validate_envelope(envelope)
 		if envelope_error:
 			failures.append(f"envelopes[{index}]: {envelope_error}")
+		elif envelope["ok"] is False:
+			error_envelopes.append(envelope)
 
 	if expectations.get("requires_json_envelope") and not envelopes:
 		failures.append("missing stdout JSON envelope evidence")
@@ -766,37 +773,12 @@ def _evaluate_agent_run(
 	):
 		failures.append("missing ok:true envelope")
 
-	for code in expectations.get("required_error_codes", []):
-		if code not in _error_codes(run):
-			failures.append(f"missing error code: {code}")
+	single_command = expectations.get("single_error_command")
+	if single_command is not None:
+		if len(envelopes) != 1 or not error_envelopes or error_envelopes[0]["command"] != single_command:
+			failures.append(f"expected exactly one error envelope for command: {single_command}")
 
-	for code, fragment in expectations.get("error_recovery_action_contains", {}).items():
-		if not isinstance(fragment, str) or not fragment:
-			failures.append(f"error_recovery_action_contains.{code} must be a non-empty string")
-			continue
-		if not _error_recovery_action_matches(run, code, fragment):
-			failures.append(f"missing recovery action for error {code} containing: {fragment}")
-
-	# 「结果未知」语义写在 error.details 里（outcome_unknown / replay_safe）：
-	# 只断言错误码不足以证明 Agent 读到了「禁止自动重发」的证据。
-	for code, expected_details in expectations.get("error_details", {}).items():
-		if not isinstance(expected_details, dict):
-			failures.append(f"error_details.{code} must be an object")
-			continue
-		matched = _error_details(run, code, expected_details)
-		if not matched:
-			failures.append(f"missing error.details for code: {code}")
-
-	for code in expectations.get("nonrecoverable_error_codes", []):
-		if not any(
-			isinstance(envelope, dict)
-			and envelope.get("ok") is False
-			and isinstance(envelope.get("error"), dict)
-			and envelope["error"].get("code") == code
-			and envelope["error"].get("recoverable") is False
-			for envelope in envelopes
-		):
-			failures.append(f"missing nonrecoverable error envelope: {code}")
+	failures.extend(_error_evidence_failures(expectations, error_envelopes))
 
 	action_fragment = expectations.get("recovery_action_contains")
 	if action_fragment and not any(action_fragment in action for action in _recovery_actions(run)):
@@ -879,51 +861,58 @@ def _validate_envelope(envelope: Any) -> str | None:
 	return None
 
 
-def _error_codes(run: dict[str, Any]) -> set[str]:
-	codes: set[str] = set()
-	for envelope in run.get("envelopes", []):
-		if isinstance(envelope, dict) and envelope.get("ok") is False and _validate_envelope(envelope) is None:
-			error = envelope["error"]
-			if not isinstance(error, dict):
-				continue
-			code = error.get("code")
-			if code:
-				codes.add(str(code))
-	return codes
-
-
-def _error_recovery_action_matches(run: dict[str, Any], code: str, fragment: str) -> bool:
-	for envelope in run.get("envelopes", []):
-		if not isinstance(envelope, dict) or envelope.get("ok") is not False:
-			continue
-		if _validate_envelope(envelope) is not None:
-			continue
+def _error_evidence_failures(
+	expectations: dict[str, Any], error_envelopes: list[dict[str, Any]]
+) -> list[str]:
+	"""同码错误逐项筛选，只允许同一有效信封证明可恢复性、安全标记和恢复指引。"""
+	failures: list[str] = []
+	candidates: dict[str, list[dict[str, Any]]] = {}
+	for envelope in error_envelopes:
 		error = envelope["error"]
-		if isinstance(error, dict) and error.get("code") == code:
-			action = error.get("recovery_action")
-			if isinstance(action, str) and fragment in action:
-				return True
-	return False
+		candidates.setdefault(error["code"], []).append(error)
 
+	for code in expectations.get("required_error_codes", []):
+		if not candidates.get(code):
+			failures.append(f"missing error code: {code}")
 
-def _error_details(run: dict[str, Any], code: str, expected: dict[str, Any]) -> bool:
-	"""断言指定错误码的信封在 ``error.details`` 里带齐期望的安全标记。
+	for label, recoverable in (("nonrecoverable", False), ("recoverable", True)):
+		for code in expectations.get(f"{label}_error_codes", []):
+			matches = [error for error in candidates.get(code, []) if error["recoverable"] is recoverable]
+			if matches:
+				candidates[code] = matches
+			else:
+				failures.append(f"missing {label} error envelope: {code}")
 
-	逐键比较期望值（如 ``outcome_unknown: true``、``replay_safe: false``）；
-	信封缺少 ``details`` 或键值不符都算不满足。
-	"""
-	for envelope in run.get("envelopes", []):
-		if not isinstance(envelope, dict):
+	for code, expected in expectations.get("error_details", {}).items():
+		if not isinstance(expected, dict):
+			failures.append(f"error_details.{code} must be an object")
 			continue
-		error = envelope.get("error")
-		if not isinstance(error, dict) or error.get("code") != code:
+		matches = []
+		for error in candidates.get(code, []):
+			details = error.get("details")
+			# JSON 布尔值不能用 Python 中相等的 0 / 1 冒充。
+			if isinstance(details, dict) and all(
+				key in details and type(details[key]) is type(value) and details[key] == value
+				for key, value in expected.items()
+			):
+				matches.append(error)
+		if matches:
+			candidates[code] = matches
+		else:
+			failures.append(f"missing error.details for code: {code}")
+
+	for code, value in expectations.get("error_recovery_action_contains", {}).items():
+		fragments = value if isinstance(value, list) else [value]
+		if not fragments or any(not isinstance(fragment, str) or not fragment for fragment in fragments):
+			failures.append(f"error_recovery_action_contains.{code} must be a non-empty string or list of non-empty strings")
 			continue
-		details = error.get("details")
-		if not isinstance(details, dict):
-			continue
-		if all(key in details and details[key] == value for key, value in expected.items()):
-			return True
-	return False
+		if not any(
+			fragment in (error["recovery_action"] or "")
+			for error in candidates.get(code, [])
+			for fragment in fragments
+		):
+			failures.append(f"missing recovery action for error {code} containing: {' or '.join(fragments)}")
+	return failures
 
 
 def _recovery_actions(run: dict[str, Any]) -> list[str]:

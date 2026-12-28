@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 离线外部评测的错误证据现在绑定到同一个有效错误信封：同一错误码的可恢复性、`error.details` 安全标记和恢复指引不能跨信封拼接；`error_details` 严格区分 JSON 类型；写操作场景拒绝额外成功信封或错误命令，并要求确认类错误回显请求候选人与 `collected=false`。
+
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
