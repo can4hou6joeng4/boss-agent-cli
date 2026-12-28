@@ -34,6 +34,30 @@ def test_browser_session_defaults():
 	assert session._cookies == {"wt2": "abc"}
 
 
+def test_browser_session_log_redacts_custom_logger_message():
+	secret = "secret-" + "candidate"
+	logger = MagicMock()
+	session = BrowserSession(cookies={}, user_agent="UA", logger=logger)
+
+	session._log(f"request failed token={secret}")
+
+	logged = logger.debug.call_args.args[0]
+	assert secret not in logged
+	assert "token=[REDACTED]" in logged
+
+
+def test_browser_session_log_redacts_verbose_stderr(monkeypatch, capsys):
+	secret = "cookie-" + "candidate"
+	monkeypatch.setenv("BOSS_BROWSER_VERBOSE", "1")
+	session = BrowserSession(cookies={}, user_agent="UA")
+
+	session._log(f"request failed Cookie: wt2={secret}")
+
+	err = capsys.readouterr().err
+	assert secret not in err
+	assert "Cookie: [REDACTED]" in err
+
+
 def test_fetch_ws_url_success():
 	with patch("httpx.get") as mock_get:
 		mock_resp = MagicMock()
