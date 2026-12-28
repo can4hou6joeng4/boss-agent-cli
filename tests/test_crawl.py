@@ -289,7 +289,10 @@ def test_hook_registration_happens_before_first_navigation(monkeypatch, tmp_path
 		def wait(self, **kwargs):
 			return types.SimpleNamespace(
 				url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
-				response=types.SimpleNamespace(body=_page()),
+				response=types.SimpleNamespace(
+					body=_page(),
+					url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
+				),
 			)
 
 	class Page:
@@ -345,7 +348,12 @@ def test_fetch_page_falls_back_to_in_page_fetch_when_listen_returns_html(monkeyp
 			pass
 
 		def wait(self, **kwargs):
-			return types.SimpleNamespace(response=types.SimpleNamespace(body="<html>ok page but wrong packet</html>"))
+			return types.SimpleNamespace(
+				response=types.SimpleNamespace(
+					body="<html>ok page but wrong packet</html>",
+					url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
+				)
+			)
 
 	class Page:
 		url = "https://www.zhipin.com/web/geek/jobs"
@@ -370,6 +378,7 @@ def test_fetch_page_falls_back_to_in_page_fetch_when_listen_returns_html(monkeyp
 			return {
 				"status": 200,
 				"text": json.dumps(_page(_job("job-page", "sec-page"))),
+				"url": "https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
 			}
 
 		class set:
@@ -418,7 +427,12 @@ def test_fetch_page_never_falls_back_to_httpx_when_listen_and_page_js_fail(monke
 			pass
 
 		def wait(self, **kwargs):
-			return types.SimpleNamespace(response=types.SimpleNamespace(body="<html>bad packet</html>"))
+			return types.SimpleNamespace(
+				response=types.SimpleNamespace(
+					body="<html>bad packet</html>",
+					url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
+				)
+			)
 
 	class Page:
 		url = "https://www.zhipin.com/web/geek/jobs"
@@ -486,7 +500,11 @@ def test_fetch_detail_requests_job_card_inside_page_not_httpx(monkeypatch, tmp_p
 
 		def run_js(self, script, path, params, timeout_ms, *, timeout):
 			calls.append((path, params))
-			return {"status": 200, "text": json.dumps({"code": 0, "zpData": {"jobCard": {"postDescription": "jd"}}})}
+			return {
+				"status": 200,
+				"text": json.dumps({"code": 0, "zpData": {"jobCard": {"postDescription": "jd"}}}),
+				"url": "https://www.zhipin.com/wapi/zpgeek/job/card.json",
+			}
 
 	session = DrissionCrawlerSession(
 		profile_path=tmp_path / "profile",
@@ -506,7 +524,11 @@ def test_fetch_detail_in_page_risk_code_stops(tmp_path):
 		url = "https://www.zhipin.com/web/geek/jobs"
 
 		def run_js(self, script, path, params, timeout_ms, *, timeout):
-			return {"status": 200, "text": json.dumps({"code": 37, "message": "您的访问环境存在异常"})}
+			return {
+				"status": 200,
+				"text": json.dumps({"code": 37, "message": "您的访问环境存在异常"}),
+				"url": "https://www.zhipin.com/wapi/zpgeek/job/card.json",
+			}
 
 	session = DrissionCrawlerSession(
 		profile_path=tmp_path / "profile",
@@ -535,7 +557,10 @@ def test_listener_parses_string_json_response(monkeypatch, tmp_path):
 		def wait(self, **kwargs):
 			return types.SimpleNamespace(
 				url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
-				response=types.SimpleNamespace(body=json.dumps(_page(_job("job-1", "sec-1")))),
+				response=types.SimpleNamespace(
+					body=json.dumps(_page(_job("job-1", "sec-1"))),
+					url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100",
+				),
 			)
 
 	class Page:
@@ -733,7 +758,13 @@ def test_wait_for_joblist_packet_skips_unrecognizable_and_earlier_pages(tmp_path
 	session, page = _paging_session(tmp_path, monkeypatch)
 	session._start_joblist_listener()
 	assert page.packets == []
-	unknown = types.SimpleNamespace(url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI")
+	unknown = types.SimpleNamespace(
+		url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI",
+		response=types.SimpleNamespace(
+			url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI",
+			body={"code": 0, "zpData": {"jobList": []}},
+		),
+	)
 	page.packets.append(unknown)
 	page._enqueue(1)
 	page._enqueue(2)
@@ -763,7 +794,9 @@ def test_fetch_page_stops_on_risk_in_an_unmatched_packet(tmp_path, monkeypatch, 
 		if page_no == 1:
 			packet = page.packets[-1]
 			packet.url = packet.url.replace("query=AI", "query=Python")
-			packet.response = types.SimpleNamespace(**response)
+			response_data = dict(response)
+			response_data.setdefault("url", packet.response.url)
+			packet.response = types.SimpleNamespace(**response_data)
 
 	monkeypatch.setattr(page, "_enqueue", enqueue_with_risk)
 	fallback_calls = []
@@ -782,7 +815,9 @@ def test_fetch_page_keeps_rate_limits_from_an_earlier_page(tmp_path, monkeypatch
 	def enqueue_with_limit(page_no):
 		enqueue(page_no)
 		if page_no == 1:
-			page.packets[-1].response = types.SimpleNamespace(**response)
+			page.packets[-1].response = types.SimpleNamespace(
+				url=page.packets[-1].response.url, **response
+			)
 
 	monkeypatch.setattr(page, "_enqueue", enqueue_with_limit)
 	cooldowns = []
@@ -808,7 +843,10 @@ def test_fetch_page_ignores_same_page_with_mismatched_request(tmp_path, monkeypa
 		matched = page.packets[-1]
 		unrelated = types.SimpleNamespace(
 			url=matched.url.replace(*change),
-			response=types.SimpleNamespace(body=_page(_job("unrelated", "fixture"))),
+			response=types.SimpleNamespace(
+				body=_page(_job("unrelated", "fixture")),
+				url=matched.response.url,
+			),
 		)
 		page.packets.insert(0, unrelated)
 
