@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
+
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
