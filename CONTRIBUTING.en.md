@@ -36,13 +36,19 @@ Python **≥ 3.11** is required. We use [`uv`](https://github.com/astral-sh/uv) 
 
 ## Local Verification
 
-Before submitting code changes, run the one-shot gate (ruff + full offline test suite + mypy):
+For everyday commits, run only the checks relevant to what you changed per the Layered Check Matrix below. First preview which checks will be selected:
+
+```bash
+uv run python scripts/check_changed.py --list-only
+```
+
+When a change spans several surfaces, when you need ruff + the full offline test suite + mypy in one go, or before a release, run the one-shot gate:
 
 ```bash
 uv run python scripts/quality_baseline.py
 ```
 
-Run individual steps only to narrow down a failure:
+Run individual steps to narrow down a failure or fill in a layered check:
 
 ```bash
 uv run pytest tests/ -q
@@ -52,7 +58,7 @@ uv run boss --help
 uv run boss schema --format native
 ```
 
-Before opening a PR, also run the offline smoke contract and the MCP eval (`fixture` mode is fully offline and can run inside an agent session; only `--mode external`, which launches an external runner, needs a standalone terminal):
+When changing the command surface, or when you need full evidence before opening a PR, also run the offline smoke contract and the MCP eval (`fixture` mode is fully offline and can run inside an agent session; only `--mode external`, which launches an external runner, needs a standalone terminal):
 
 ```bash
 BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
@@ -92,15 +98,19 @@ Before investing in promotion, examples, or integrations, check those passive si
 
 1. **Fork** the repo and clone your fork.
 2. **Branch** from `master`: `git checkout -b feat/your-feature`.
-3. **TDD first**: write failing tests, then implementation, then run the suite.
+3. **TDD first**: write failing tests, then implementation, then run the relevant layered tests.
 4. **Lint + Test** locally:
    ```bash
    uv run ruff check src/ tests/ scripts/ mcp-server/
-   uv run pytest tests/ -q
+   uv run mypy src/boss_agent_cli
+   uv run python scripts/check_changed.py --list-only
+   uv run python scripts/check_changed.py
    ```
+   Run the minimal relevant checks that the output selects; record anything you did not execute instead of claiming it passed.
 5. **Commit** atomically — one logical change per commit.
 6. **Push** and open a PR against `master`.
 7. **CI green** is a hard prerequisite before merge: the `CI` workflow runs ruff / mypy / pre-commit and tests on Python 3.11, 3.12, 3.13 and 3.14 for every PR (fork PRs included, no secrets needed), plus CodeQL and GitGuardian scans. Tests are fully offline; don't add tests that need the network, a real browser or a real account.
+- **Fill in the PR template evidence section**: list each command actually run, its result, any failure summary, and every check not run with its reason; do not tick or claim a check that was not executed. Read `docs/platform-risk.md` when touching Cookie / CDP / patchright / real accounts, and `docs/maintainer/release-checklist.md` for release work, and keep commits free of unredacted sensitive data.
 
 Maintainers will `squash merge`, so the squash title must follow the commit convention above.
 

@@ -112,7 +112,7 @@ RULES: tuple[Rule, ...] = (
 	),
 	Rule(
 		name="docs",
-		matched="README*, CONTRIBUTING*, docs/, llms.txt",
+		matched="README*, CONTRIBUTING*, docs/, llms.txt, .github/PULL_REQUEST_TEMPLATE.md",
 		facets=("文档",),
 		tests=(
 			"tests/test_agent_docs.py",

@@ -36,13 +36,19 @@ Python **≥ 3.11** 是最低要求。项目使用 [`uv`](https://github.com/ast
 
 ## 本地验证
 
-代码改动提交前先跑一键门禁（ruff + 全量离线测试 + mypy）：
+日常提交按下方「分层检查矩阵」只跑与改动面相关的检查。先看会选中什么：
+
+```bash
+uv run python scripts/check_changed.py --list-only
+```
+
+跨多个改动面、需要一次跑完 ruff + 全量离线测试 + mypy，或发布前完整门禁时，再跑一键门禁：
 
 ```bash
 uv run python scripts/quality_baseline.py
 ```
 
-需要定位单步时再单独运行：
+需要定位单步或补跑分层检查时单独运行：
 
 ```bash
 uv run pytest tests/ -q
@@ -52,7 +58,7 @@ uv run boss --help
 uv run boss schema --format native
 ```
 
-打开 PR 前再跑离线冒烟契约与 MCP eval（`fixture` 模式纯离线，可直接在 Agent 会话内运行；只有 `--mode external` 启动外部 runner 时才需要独立终端）：
+命中命令面或打开 PR 前需要完整证据时，再跑离线冒烟契约与 MCP eval（`fixture` 模式纯离线，可直接在 Agent 会话内运行；只有 `--mode external` 启动外部 runner 时才需要独立终端）：
 
 ```bash
 BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
@@ -92,15 +98,19 @@ git diff --check
 
 1. **Fork** 本仓库并 clone 到本地。
 2. 从 `master` 创建功能分支：`git checkout -b feat/your-feature`。
-3. **先写测试**：写失败的测试，再写实现，再跑全套。
+3. **先写测试**：写失败的测试，再写实现，再跑相关分层测试。
 4. **本地 lint + 测试**：
    ```bash
    uv run ruff check src/ tests/ scripts/ mcp-server/
-   uv run pytest tests/ -q
+   uv run mypy src/boss_agent_cli
+   uv run python scripts/check_changed.py --list-only
+   uv run python scripts/check_changed.py
    ```
+   按输出执行最小相关检查；未在当前环境执行的项要如实记录，未勾选或写成通过。
 5. **原子提交**：每个 commit 只做一件事。
 6. **Push** 并向 `master` 发起 Pull Request。
 7. **CI 全绿**才能合并：`CI` 工作流在 PR 上跑 ruff / mypy / pre-commit 和 Python 3.11、3.12、3.13、3.14 的测试（fork 的 PR 同样会跑，不需要任何 secret），另有 CodeQL 和 GitGuardian 安全扫描。测试全部离线，不要写需要网络、真实浏览器或真实账号的测试。
+- **填写 PR 模板证据区**：逐条写明实际执行的命令、结果、失败摘要与未执行项及原因；未执行的不要勾选或写成通过。涉及 Cookie / CDP / patchright / 真实账号时阅读 `docs/platform-risk.md`；涉及发布时阅读 `docs/maintainer/release-checklist.md`，并确保提交中不含未脱敏的敏感信息。
 
 维护者会使用 squash merge，所以最终 squash 标题也要遵守上面的 commit 格式。
 
