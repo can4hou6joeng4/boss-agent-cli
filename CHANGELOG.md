@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [4.2.23] - 2026-12-28
+
+[4.2.23 发行说明 / Release notes](docs/releases/4.2.23.md)
+
+### Fixed
+
+- 爬虫只在可信 HTTPS BOSS 页面执行页面内请求；Cookie 播种要求安全终址并强制 Secure，监听分页参数按已验证响应 URL 匹配。
+- 外域页面不参与平台风控分类，避免伪造安全页诱导持久化错误账号风险锁。
+- MCP 子进程错误信封校验 message、recovery_action、details 与 hints 的类型边界；超时或取消时有界回收整个异步 CLI 进程树，并保护 PID 复用场景。
+- 发布校验覆盖 wheel 内容、布局、ZIP CRC、sdist 成员类型与 fresh-install 探针；Star History 发布作业的 checkout 使用只读权限，写 PAT 仅注入最终推送步骤。
+
+### Changed
+
+- 发布与文档守卫强化版本、回执、工具目录、跳过治理、重命名增量门禁和开源文档索引的一致性检查。
+
 ### Changed
 
 - 统一推广草稿对写操作确认、JSON 信封与旧版小红书图文的措辞，避免把按命令确认误写为所有写操作都需 `--yes`，并明确旧素材重建前不可发布。
