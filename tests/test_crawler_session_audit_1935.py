@@ -183,6 +183,7 @@ def test_decode_fetch_response_rejects_missing_final_url(tmp_path) -> None:
 	[
 		{"unsafe_final_url": True, "url": "https://evil.example/wapi/test"},
 		{"status": 200, "error": True, "unsafe_final_url": True, "url": "http://www.zhipin.com/wapi/test"},
+		{"status": 200, "unsafe_final_url": True, "url": "https://www.zhipin.com/wapi/test"},
 	],
 )
 def test_decode_fetch_response_rejects_unsafe_final_url_marker(tmp_path, raw) -> None:
@@ -337,21 +338,26 @@ def test_decode_fetch_response_preserves_official_https_risk_pages(tmp_path, url
 
 def test_decode_fetch_response_rejects_unsafe_final_url_risk_page(tmp_path) -> None:
 	session = _session(tmp_path)
+	cooldowns: list[float] = []
+	session._cooldown_callback = cooldowns.append
 	raw = {
 		"status": 200,
-		"url": "http://www.zhipin.com/web/passport/zp/403.html?code=31",
+		"url": "https://evil.example/web/passport/zp/403.html?code=31",
 		"text": "<html><title>访问受限</title></html>",
 		"content_type": "text/html",
 		"unsafe_final_url": True,
 		"security_response": {
-			"url": "http://www.zhipin.com/web/passport/zp/403.html?code=31",
+			"url": "https://www.zhipin.com/web/passport/zp/403.html?code=31",
 			"content_type": "text/html",
 			"title": "访问受限",
 		},
 	}
 
-	with pytest.raises(RuntimeError, match="最终地址"):
+	with pytest.raises(RuntimeError, match="最终地址") as caught:
 		session._decode_fetch_response(raw)
+
+	assert not isinstance(caught.value, CrawlRiskError)
+	assert cooldowns == []
 
 
 def test_fetch_joblist_in_page_navigates_away_from_unsafe_page_url(tmp_path) -> None:
@@ -413,17 +419,21 @@ def test_fetch_joblist_in_page_keeps_secure_page_without_navigation(tmp_path) ->
 def test_crawl_fetch_script_validates_final_url_before_reading_body() -> None:
 	from boss_agent_cli.crawler.transport import _CRAWL_FETCH_SCRIPT
 
-	assert _CRAWL_FETCH_SCRIPT.index("isSecureZhipinUrl(resp.url)") < _CRAWL_FETCH_SCRIPT.index(
-		"await resp.text()"
-	)
+	final_url_check = _CRAWL_FETCH_SCRIPT.index("const secureFinalUrl = isSecureZhipinUrl(resp.url)")
+	reject_unsafe = _CRAWL_FETCH_SCRIPT.index("if (!secureFinalUrl)")
+	read_body = _CRAWL_FETCH_SCRIPT.index("await resp.text()")
+
+	assert final_url_check < reject_unsafe < read_body
 
 
 @pytest.mark.parametrize(
 	"status,final_url",
 	[
 		(429, "https://www.zhipin.com/wapi/zpgeek/search/joblist.json"),
+		(200, "https://www.zhipin.com/wapi/zpgeek/search/joblist.json"),
 		(200, "http://www.zhipin.com/wapi/zpgeek/search/joblist.json"),
 		(200, "https://evil.example/wapi/zpgeek/search/joblist.json"),
+		(429, "https://evil.example/wapi/zpgeek/search/joblist.json"),
 	],
 )
 def test_crawl_fetch_script_returns_final_url_metadata(tmp_path, status, final_url) -> None:
@@ -432,26 +442,34 @@ def test_crawl_fetch_script_returns_final_url_metadata(tmp_path, status, final_u
 	node = shutil.which("node")
 	if node is None:
 		pytest.skip("此离线 JavaScript 回归需要 Node")
+	secure_final_url = final_url.startswith("https://www.zhipin.com/")
 	probe = f"""
+globalThis.textCalls = 0;
 globalThis.fetch = async () => ({{
 	status: {status}, url: {json.dumps(final_url)},
 	headers: {{get: (name) => name.toLowerCase() === 'retry-after' ? '17' : 'application/json'}},
-	text: async () => '{{"code":0,"zpData":{{}}}}'
+	text: async () => {{ globalThis.textCalls += 1; return '{{"code":0,"zpData":{{}}}}'; }}
 }});
 const result = await ({_CRAWL_FETCH_SCRIPT})('/wapi/zpgeek/search/joblist.json', {{}}, 100);
-process.stdout.write(result);
+process.stdout.write(JSON.stringify({{result: JSON.parse(result), textCalls: globalThis.textCalls}}));
 """
 	path = tmp_path / f"crawl-fetch-{status}.mjs"
 	path.write_text(probe, encoding="utf-8")
 	result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=30, check=True)
-	response = json.loads(result.stdout)
+	probe_result = json.loads(result.stdout)
+	response = probe_result["result"]
 
 	assert response["url"] == final_url
-	if status == 429:
+	if not secure_final_url:
+		assert response["unsafe_final_url"] is True
+		assert probe_result["textCalls"] == 0
+	elif status == 429:
 		assert response["status"] == 429
 		assert response["content_type"] == "application/json"
+		assert probe_result["textCalls"] == 0
 	else:
-		assert response["unsafe_final_url"] is True
+		assert response["text"] == '{"code":0,"zpData":{}}'
+		assert probe_result["textCalls"] == 1
 
 
 def _json_string(value: str) -> str:

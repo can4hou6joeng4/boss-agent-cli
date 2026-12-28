@@ -153,21 +153,16 @@ async function (path, params, timeoutMs) {
 				method: 'GET', credentials: 'include', signal: controller.signal,
 				headers: {'Accept': 'application/json, text/plain, */*'},
 			});
+			const secureFinalUrl = isSecureZhipinUrl(resp.url);
+			if (!secureFinalUrl) {
+				return JSON.stringify({status: resp.status, text: '', url: resp.url || '',
+					content_type: resp.headers.get('Content-Type') || '',
+					unsafe_final_url: true});
+			}
 			if (resp.status === 429) return JSON.stringify({status: 429, text: '', url: resp.url,
 				content_type: resp.headers.get('Content-Type') || '',
 				retry_after: resp.headers.get('Retry-After') || ''});
-			const secureFinalUrl = isSecureZhipinUrl(resp.url);
 			const text = await resp.text();
-			if (!secureFinalUrl) {
-				const title = (text.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';
-				const contentType = resp.headers.get('Content-Type') || '';
-				const isHtml = /html/i.test(contentType) || /^\\s*(?:<!doctype html|<html)/i.test(text);
-				return JSON.stringify({status: resp.status, text, url: resp.url || '',
-					content_type: isHtml ? 'text/html' : contentType,
-					security_response: {url: resp.url || '', content_type: isHtml ? 'text/html' : contentType,
-						title, restricted: /访问受限|安全验证|安全校验|风险验证/.test(text)},
-					unsafe_final_url: true});
-			}
 			return JSON.stringify({status: resp.status, text, url: resp.url,
 				content_type: resp.headers.get('Content-Type') || '',
 				retry_after: resp.headers.get('Retry-After') || ''});
@@ -626,18 +621,7 @@ class DrissionCrawlerSession:
 		if status <= 0 and not raw.get("unsafe_final_url"):
 			raise RuntimeError("页面内请求失败")
 		final_url = raw.get("url")
-		unsafe_final_url = bool(raw.get("unsafe_final_url"))
-		if not isinstance(final_url, str) or not is_secure_zhipin_url(final_url):
-			if unsafe_final_url:
-				security = raw.get("security_response")
-				if isinstance(security, dict):
-					page_risk = platform_risk_page_response(
-						url=str(security.get("url") or ""),
-						content_type=str(security.get("content_type") or ""),
-						body=f"<title>{security.get('title', '')}</title>",
-					)
-					if page_risk is not None and is_secure_zhipin_url(str(security.get("url") or "")):
-						raise CrawlRiskError.from_response(page_risk)
+		if raw.get("unsafe_final_url") or not isinstance(final_url, str) or not is_secure_zhipin_url(final_url):
 			raise RuntimeError("页面内请求最终地址不是受信任的 HTTPS BOSS 地址")
 		text = str(raw.get("text") or "")
 		try:
