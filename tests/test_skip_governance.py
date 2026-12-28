@@ -38,7 +38,10 @@ BASELINE_PATH = TESTS_DIR / "skip-governance-baseline.json"
 _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
 	(
 		"windows-nt",
-		re.compile(r"win32|windows|os\.name == ['\"]nt['\"]|\bnt\b"),
+		re.compile(
+			r"win32|windows|os\.name == ['\"]nt['\"]|\bnt\b|"
+			r"posix process sessions|posix process-group semantics"
+		),
 	),
 	(
 		"root-or-perm",
@@ -48,7 +51,8 @@ _CATEGORY_RULES: list[tuple[str, re.Pattern[str]]] = [
 		"fs-feature",
 		re.compile(
 			r"mkfifo|fifo|symlink|os\.link|hard ?link|硬链接|符号链接|"
-			r"utf8|utf-8|posix 文件系统|file ?system|文件系统|immutable|darwin"
+		r"utf8|utf-8|posix 文件系统|"
+			r"file ?system|文件系统|immutable|darwin"
 		),
 	),
 	(

@@ -886,12 +886,23 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 		return False
 	error = payload["error"]
 	if ok:
-		return error is None
+		return error is None and (payload["hints"] is None or isinstance(payload["hints"], dict))
+	if payload["hints"] is not None and not isinstance(payload["hints"], dict):
+		return False
+	if not isinstance(error, dict):
+		return False
+	code = error.get("code")
+	message = error.get("message")
+	recovery_action = error.get("recovery_action")
+	details = error.get("details")
 	return (
-		isinstance(error, dict)
-		and isinstance(error.get("code"), str)
+		isinstance(code, str)
+		and bool(code.strip())
+		and isinstance(message, str)
 		and type(error.get("recoverable")) is bool
 		and "recovery_action" in error
+		and (recovery_action is None or (isinstance(recovery_action, str) and bool(recovery_action.strip())))
+		and ("details" not in error or isinstance(details, dict))
 	)
 
 
@@ -1401,11 +1412,10 @@ async def _stop_cli_process(
 	try:
 		return await asyncio.wait_for(asyncio.shield(output), _TERMINATE_GRACE_SECONDS)
 	except asyncio.TimeoutError:
-		if process.returncode is None:
-			try:
-				process.kill()
-			except ProcessLookupError:
-				pass
+		# The direct child may already have exited while a descendant still owns
+		# stdout/stderr.  The dedicated session/process group is required to close
+		# those inherited pipes; waiting on the child alone cannot do so.
+		await asyncio.to_thread(_terminate_async_process_tree, process)
 		try:
 			return await asyncio.wait_for(asyncio.shield(output), _TERMINATE_GRACE_SECONDS)
 		except asyncio.TimeoutError:
@@ -1414,6 +1424,43 @@ async def _stop_cli_process(
 			output.cancel()
 			await asyncio.gather(output, return_exceptions=True)
 			return b"", b""
+
+
+def _terminate_async_process_tree(process: asyncio.subprocess.Process) -> None:
+	"""Kill an async CLI process and descendants without touching the browser."""
+	root_alive = getattr(process, "returncode", None) is None
+	if _is_windows_cli():
+		if not root_alive:
+			return
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=_TERMINATE_GRACE_SECONDS,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+	else:
+		if not root_alive:
+			# The root may have exited while a forked descendant still owns the
+			# pipes.  Probe the dedicated process group first; if the group is
+			# already gone, never send a signal to a potentially reused PID.
+			try:
+				os.killpg(process.pid, 0)
+			except (OSError, ProcessLookupError):
+				return
+		try:
+			os.killpg(process.pid, signal.SIGKILL)
+		except (OSError, ProcessLookupError):
+			pass
+	if root_alive:
+		try:
+			process.kill()
+		except (ProcessLookupError, OSError):
+			pass
 
 
 def _cli_interrupt_signal() -> int:
@@ -1572,6 +1619,7 @@ async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
 			stderr=asyncio.subprocess.PIPE,
 			stdin=asyncio.subprocess.DEVNULL,
 			env=_boss_child_env(),
+			start_new_session=True,
 		)
 	else:
 		spawn_coroutine = asyncio.create_subprocess_exec(
