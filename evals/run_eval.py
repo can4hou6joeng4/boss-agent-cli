@@ -733,6 +733,14 @@ def _run_data_error(
 	return None
 
 
+def _envelope_data_text(envelope: dict[str, Any]) -> str | None:
+	"""序列化 envelope.data 用于 marker 匹配；不可序列化时返回 None，按无匹配处理。"""
+	try:
+		return json.dumps(envelope.get("data"), ensure_ascii=False)
+	except (TypeError, ValueError, RecursionError, OverflowError):
+		return None
+
+
 def _external_error_result(scenario: EvalScenario, status: str, detail: str) -> dict[str, Any]:
 	return {
 		"id": scenario.scenario_id,
@@ -845,7 +853,8 @@ def _evaluate_agent_run(
 			continue
 		required_command = marker_commands.get(marker) if isinstance(marker_commands, dict) else None
 		if not any(
-			marker in json.dumps(envelope.get("data"), ensure_ascii=False)
+			(envelope_data := _envelope_data_text(envelope)) is not None
+			and marker in envelope_data
 			and (required_command is None or envelope.get("command") == required_command)
 			and (required_command is None or _validate_envelope(envelope) is None)
 			for envelope in evidence

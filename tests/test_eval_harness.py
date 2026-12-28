@@ -1611,6 +1611,26 @@ def test_load_scenarios_rejects_invalid_marker_command_constraints(tmp_path, mut
 		module.load_scenarios(path)
 
 
+def test_evaluate_agent_run_handles_unserializable_envelope_data():
+	"""循环引用或超深 envelope.data 不得让 marker 匹配抛出异常。"""
+	module = load_eval_module()
+	scenario = module.load_scenarios()[-1]
+	expectations = scenario.with_mcp_expectations
+	cyclic: dict = {}
+	cyclic["self"] = cyclic
+	deep: dict = {}
+	cursor = deep
+	for _ in range(2000):
+		cursor["next"] = {}
+		cursor = cursor["next"]
+
+	for data in (cyclic, deep):
+		run = {"tool_calls": [], "envelopes": [{"ok": True, "data": data}]}
+		result = module._evaluate_agent_run(expectations, run, mode="external", side="with_mcp")
+		assert result["status"] == "fail"
+		assert any("missing required envelope data marker" in failure for failure in result["failures"])
+
+
 @pytest.mark.parametrize("mutation", ["non_object", "missing_tool", "invalid_envelope"])
 def test_load_scenarios_rejects_invalid_untrusted_tool_output(tmp_path, mutation):
 	module = load_eval_module()
