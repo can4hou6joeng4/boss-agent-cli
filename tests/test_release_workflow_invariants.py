@@ -229,6 +229,20 @@ def test_release_notes_have_no_relative_links_and_pin_repo_links_to_tag():
 	assert checked >= 3
 
 
+def test_docs_index_covers_every_release_note():
+	"""所有 docs/releases/*.md 都必须从双语文档索引可达，且索引不能指向不存在的版本。"""
+	releases = {path.stem for path in (ROOT / "docs/releases").glob("*.md")}
+	assert releases, "docs/releases 应至少有一份发行说明"
+
+	for index_path in ("docs/README.md", "docs/README.en.md"):
+		index = (ROOT / index_path).read_text(encoding="utf-8")
+		linked = set(re.findall(r"\]\(releases/([^)]+)\.md\)", index))
+		assert linked == releases, (
+			f"{index_path} 的发布说明索引与 docs/releases 不一致："
+			f"缺少 {sorted(releases - linked)}，多余 {sorted(linked - releases)}"
+		)
+
+
 def _publish_blocks() -> tuple[str, str]:
 	checklist = (ROOT / "docs/maintainer/release-checklist.md").read_text(encoding="utf-8")
 	section = checklist.split("## 5. Publish\n", 1)[1].split("\n## ", 1)[0]

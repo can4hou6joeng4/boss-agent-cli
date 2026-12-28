@@ -21,14 +21,14 @@
 
 ## 序列化契约
 
-- **纯新增，不破坏既有结构**：`usage` 未登记的工具（当前 92 个工具里除 8 个外全部）导出的描述、参数 schema、工具计数、七键信封与 `schema_version` 全部不变。
+- **纯新增，不破坏既有结构**：`usage` 未登记的工具（当前 92 个工具里除 14 个外全部）导出的描述、参数 schema、工具计数、七键信封与 `schema_version` 全部不变。
 - **追加位置**：登记了 `usage` 的工具，其描述末尾追加一行 `工具选择指引：【适用范围】…；【何时使用】…；【何时避免】…；【替代方案】…。`，位于可用性说明（`[可用性: ...]`）之后。
 - **四种工具列表同源**：三种工具格式导出（`openai-tools` / `anthropic-tools` / `mcp-tools`）与运行时 MCP `tools/list` 共用同一目录；已登记工具在这四种工具列表表面呈现一致的指引文本，守卫测试逐格式核对该段完整且只出现一次。OpenAI / Anthropic 导出可能在其后追加参数约束说明。
 - **native schema 不承载本批指引**：native schema 继续描述 CLI 命令目录，只内嵌 crawl 工具；本批已登记工具的指引不会出现在 native schema 中。三种工具格式导出与运行时 `tools/list` 只把选择指引追加在已登记工具的描述末尾，不增加顶层 `usage` 字段。
 
 ## 覆盖范围
 
-只给「易混对」的高价值工具登记，不追求全覆盖。当前登记 8 个：
+只给「易混对」的高价值工具登记，不追求全覆盖。当前登记 14 个：
 
 | 工具 | 易混对 |
 |---|---|
@@ -40,6 +40,12 @@
 | `boss_hr_greet` | 需批准的首次招呼写 vs 只读推荐卡片 |
 | `boss_wizard` | run / resume / stop 写状态 vs status 只读；风控停止后不自行 resume |
 | `boss_ai_suggest` | record-only 建议 vs 真正改写简历 |
+| `boss_hr_location` | 需批准的工作地点卡片写 vs 只读聊天核对；结果未知不重发 |
+| `boss_clean` | 定向预约清理 vs `all=true` 删除防重记录的高风险 |
+| `boss_agent_run` | 默认 dry_run 演练 vs 显式 live；`resume` 仅限人工确认恢复 |
+| `boss_resume_delete` | 不可恢复的本地简历删除 vs 只读查看/列出 |
+| `boss_hr_accept_resume` | 需批准的附件简历同意写 vs 只读消息核对与已收到附件下载 |
+| `boss_hr_request_resume` | 平台写请求 vs 只读查看聊天，或查看已有在线简历（可能消耗查看额度）；结果未知不自动重试 |
 
 新增登记时，`alternatives` 里引用的工具名必须真实存在（`tests/test_tool_usage_metadata.py` 会核对），且指引内容要与 `docs/capability-matrix.md` 和命令行为一致，不臆测。
 

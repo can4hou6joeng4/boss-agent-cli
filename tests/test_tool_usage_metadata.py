@@ -58,11 +58,18 @@ def test_usage_metadata_covers_high_value_pairs():
 		"boss_hr_greet",
 		"boss_wizard",
 		"boss_ai_suggest",
+		"boss_hr_location",
+		"boss_clean",
+		"boss_agent_run",
+		"boss_resume_delete",
+		"boss_hr_accept_resume",
+		"boss_hr_request_resume",
 	}
 	assert expected <= set(USAGE_METADATA), f"缺少高价值工具的 usage: {sorted(expected - set(USAGE_METADATA))}"
 	for tool_name, usage in USAGE_METADATA.items():
 		assert usage, tool_name
 		assert set(usage) <= {"target", "use_when", "avoid_when", "alternatives"}, tool_name
+		assert str(usage.get("target", "")).strip(), f"{tool_name} 缺少 target"
 		assert str(usage.get("use_when", "")).strip(), f"{tool_name} 缺少 use_when"
 		assert str(usage.get("avoid_when", "")).strip(), f"{tool_name} 缺少 avoid_when"
 
