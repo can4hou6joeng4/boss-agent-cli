@@ -10,6 +10,12 @@
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；只有明确非零业务码且状态明确正常（缺失或 2xx）时才释放预约。
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
+- 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
+- `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
+- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景和非字符串 CLI 整数参数；风控与认证恢复场景要求唯一匹配的错误信封，`error_recovery_action_contains` 只在同一错误信封内匹配恢复指引，`operator_actions_contains` 只认可错误信封内的指引。
+- 离线外部评测的错误证据现在绑定到同一个有效错误信封：同一错误码的可恢复性、`error.details` 安全标记和恢复指引不能跨信封拼接；`error_details` 严格区分 JSON 类型；写操作场景拒绝额外成功信封或错误命令，并要求确认类错误回显请求候选人与 `collected=false`。
+- 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
+- MCP 同步 CLI 在超时后会回收整个子进程树并关闭管道，避免后台后代继续占用输出管道或挂住调用。
 
 ### Changed
 
