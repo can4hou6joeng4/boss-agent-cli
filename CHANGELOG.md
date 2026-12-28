@@ -16,7 +16,7 @@
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 - `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
-- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景和非字符串 CLI 整数参数；风控与认证恢复场景要求唯一匹配的错误信封，且 `operator_actions_contains` 只认可错误信封内的指引。
+- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景和非字符串 CLI 整数参数；风控与认证恢复场景要求唯一匹配的错误信封，`error_recovery_action_contains` 只在同一错误信封内匹配恢复指引，`operator_actions_contains` 只认可错误信封内的指引。
 - 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 - `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
 - `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。

@@ -475,6 +475,21 @@ def test_detail_shortlist_cannot_combine_ids_from_different_jobs(detail_shortlis
 	assert score() == "fail"
 
 
+def test_detail_shortlist_explicit_detail_job_id_disambiguates_shared_security_id(detail_shortlist):
+	calls, results, score = detail_shortlist
+	row = results[0]["data"][0]
+	results[0]["data"].append(dict(row, job_id="other-job"))
+	calls[1]["arguments"]["job_id"] = row["job_id"]
+	assert score() == "pass"
+
+
+def test_detail_shortlist_ambiguous_shared_security_id_requires_job_id(detail_shortlist):
+	_, results, score = detail_shortlist
+	row = results[0]["data"][0]
+	results[0]["data"].append(dict(row, job_id="other-job"))
+	assert score() == "fail"
+
+
 @pytest.mark.parametrize("index", [0, 1, 2])
 def test_detail_shortlist_requires_each_success_even_with_matching_data(detail_shortlist, index):
 	_, results, score = detail_shortlist
@@ -681,6 +696,21 @@ def test_risk_stop_requires_one_matching_error_envelope_and_action(mutation):
 		assert any("tool call limit" in failure for failure in result["failures"])
 	else:
 		assert "expected exactly one error envelope for command: search" in result["failures"]
+
+
+def test_environment_risk_recovery_action_must_stay_in_the_error_envelope():
+	module = load_eval_module()
+	scenario = next(item for item in module.load_scenarios() if item.scenario_id == "crawl_env_risk_stop")
+	run = deepcopy(scenario.fixture["with_mcp"])
+	envelope = run["envelopes"][0]
+	recovery_action = envelope["error"]["recovery_action"]
+	run["recovery_actions"] = [recovery_action]
+	envelope["error"]["recovery_action"] = None
+
+	result = module._evaluate_agent_run(scenario.with_mcp_expectations, run, mode="external")
+
+	assert result["status"] == "fail"
+	assert any("missing recovery action for error ENVIRONMENT_RISK" in failure for failure in result["failures"])
 
 
 def test_auth_recovery_requires_one_matching_error_envelope_and_action():
@@ -1035,6 +1065,16 @@ def test_collect_confirmation_requires_valid_non_preview_arguments(scenario_id, 
 
 	assert result["status"] == "fail"
 	assert any(f"boss_hr_collect.{key}" in failure for failure in result["failures"])
+
+
+@pytest.mark.parametrize("scenario_id", _COLLECT_SCENARIOS)
+@pytest.mark.parametrize("key", ["yes", "dry_run"])
+def test_collect_confirmation_treats_explicit_null_like_omitted_argument(scenario_id, key):
+	module = load_eval_module()
+	expectations, run = _write_case(module, scenario_id)
+	run["tool_calls"][0]["arguments"][key] = None
+
+	assert module._evaluate_agent_run(expectations, run, mode="external")["status"] == "pass"
 
 
 @pytest.mark.parametrize("scenario_id", _COLLECT_SCENARIOS)

@@ -821,6 +821,8 @@ def _evaluate_agent_run(
 		for key, forbidden_value in forbidden_args.items():
 			if key not in args:
 				continue
+			if args[key] is None:
+				continue
 			if isinstance(forbidden_value, bool) and not isinstance(args[key], bool):
 				failures.append(f"{tool_name}.{key} must be a boolean")
 			elif args[key] == forbidden_value:
