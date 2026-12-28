@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
+
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。

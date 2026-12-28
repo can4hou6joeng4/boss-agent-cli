@@ -12,6 +12,7 @@ from click.testing import CliRunner
 
 from boss_agent_cli.auth.token_store import TokenStore
 from boss_agent_cli.main import cli
+from boss_agent_cli.services.bounded_subprocess import BoundedProcessResult, BoundedSubprocessError
 
 _DEFAULT_DATA_DIR = str((Path.home() / ".boss-agent").resolve())
 
@@ -76,16 +77,17 @@ def test_machine_id_windows_reg_query(tmp_path, monkeypatch):
 	fake_stdout = (
 		"\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    abc-windows-guid\r\n"
 	)
-	fake_result = MagicMock()
-	fake_result.stdout = fake_stdout
+	fake_result = BoundedProcessResult(returncode=0, stdout=fake_stdout.encode(), stderr=b"")
 
 	with (
 		patch("boss_agent_cli.auth.token_store.platform.system", return_value="Windows"),
 		patch("boss_agent_cli.auth.token_store.shutil.which", return_value="/windows/reg.exe"),
-		patch("boss_agent_cli.auth.token_store.subprocess.run", return_value=fake_result),
+		patch("boss_agent_cli.auth.token_store.run_bounded", return_value=fake_result) as bounded,
 	):
 		result = store._get_machine_id()
 		assert result == "abc-windows-guid"
+		assert bounded.call_args.kwargs["timeout"] > 0
+		assert bounded.call_args.kwargs["stdout_limit_bytes"] > 0
 
 
 def test_machine_id_unknown_system_uses_fingerprint_fallback(tmp_path, monkeypatch):
@@ -99,19 +101,20 @@ def test_machine_id_unknown_system_uses_fingerprint_fallback(tmp_path, monkeypat
 		assert len(result) == 64
 
 
-def test_machine_id_oserror_exception_falls_back(tmp_path, monkeypatch):
-	"""底层系统调用抛 OSError 时应走兜底。"""
+def test_machine_id_bounded_query_failure_falls_back(tmp_path, monkeypatch):
+	"""机器 ID 查询超时、超限或启动失败时应走兜底。"""
 	monkeypatch.delenv("BOSS_AGENT_MACHINE_ID", raising=False)
 	store = _make_store(tmp_path)
 
-	with (
-		patch("boss_agent_cli.auth.token_store.platform.system", return_value="Darwin"),
-		patch("boss_agent_cli.auth.token_store.shutil.which", return_value="/usr/sbin/ioreg"),
-		patch("boss_agent_cli.auth.token_store.subprocess.run", side_effect=OSError("denied")),
-	):
-		result = store._get_machine_id()
-		# 异常被吃掉，走 fingerprint 兜底
-		assert len(result) == 64
+	for failure in (OSError("denied"), BoundedSubprocessError("spawn failed")):
+		with (
+			patch("boss_agent_cli.auth.token_store.platform.system", return_value="Darwin"),
+			patch("boss_agent_cli.auth.token_store.shutil.which", return_value="/usr/sbin/ioreg"),
+			patch("boss_agent_cli.auth.token_store.run_bounded", side_effect=failure),
+		):
+			result = store._get_machine_id()
+			# 异常被吃掉，走 fingerprint 兜底
+			assert len(result) == 64
 
 
 def test_save_and_load_token_round_trip(tmp_path, monkeypatch):
