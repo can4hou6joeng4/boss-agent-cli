@@ -27,7 +27,7 @@ boss detail <security_id> --job-id <job_id>
 boss shortlist add <security_id> <job_id>
 ```
 
-所有输出都是结构化 JSON，AI Agent 可以直接解析执行。也可以当普通 CLI 用，终端会渲染成漂亮的表格。当前运行时提供 39 个顶层命令、16 个一级招聘者子命令和 92 个 MCP 工具，均可通过 `boss schema` 自检。
+机器模式输出结构化 JSON，AI Agent 可以直接解析执行。也可以当普通 CLI 用，终端会渲染成漂亮的表格。当前运行时提供 39 个顶层命令、16 个一级招聘者子命令和 92 个 MCP 工具，均可通过 `boss schema` 自检。
 
 ## 核心特色：福利精准筛选
 
@@ -48,7 +48,7 @@ boss shortlist add <security_id> <job_id>
 
 **双通道架构**：
 - 低风险读写 → httpx 输出结构化 JSON
-- 需要页面上下文的操作 → 浏览器通道；写操作要求显式确认，并保留“结果未知、禁止盲目重放”语义
+- 需要页面上下文的操作 → 浏览器通道；写操作按命令要求显式触发或确认，并保留“结果未知、禁止盲目重放”语义
 
 **CDP / 浏览器能力**：用于登录与需要页面上下文的操作，仅接受本机回环调试地址；命中平台风控立即停止并保存 checkpoint，不换通道重试。
 
@@ -85,7 +85,7 @@ claude mcp add boss-agent -- uvx --from "boss-agent-cli[mcp]" boss-mcp
 
 > "帮我搜广州的 Golang 职位，要双休五险一金，找到合适的加入候选池"
 
-Agent 会自动执行 `status → search → detail → shortlist` 的整理链路；涉及写操作时会先请求你的明确确认。
+Agent 会自动执行 `status → search → detail → shortlist` 的整理链路；涉及写操作时按命令要求显式触发或请求确认。
 
 ## 安装
 

@@ -436,6 +436,7 @@ def test_marketing_submission_doc_marks_itself_as_historical_snapshot():
 	assert "PyPI" in content
 	assert "`boss schema`" in content
 	assert "2026-08-27 快照" in content
+	assert "CodeQL / GitGuardian 外部状态" in content
 
 
 def test_xiaohongshu_current_copy_matches_released_version_and_marks_stale_images():
@@ -460,6 +461,52 @@ def test_xiaohongshu_current_copy_matches_released_version_and_marks_stale_image
 	assert f"`{__version__}`" in material
 	assert "不可直接上传" in readme
 	assert "重建并逐页复核前不得作为当前素材发布" in readme
+
+
+def test_marketing_copy_uses_command_specific_write_confirmations():
+	"""写操作确认必须按命令描述，不能把所有写命令都说成强制 `--yes`。"""
+	pack = read("docs/marketing/promotion-pack.md")
+	assert "按命令要求显式触发 / 确认" in pack
+	assert "按命令要求显式触发或确认" in pack
+	assert "需显式确认后才执行写操作" not in pack
+	assert "Write actions need explicit confirmation" not in pack
+	assert "所有写操作需显式确认" not in pack
+	assert "`boss schema` 与任意命令的实际输出" not in pack
+
+	for path in (
+		"docs/marketing/zh-launch-story.md",
+		"docs/marketing/en-launch-story.md",
+		"docs/marketing/promotion-article.md",
+	):
+		content = read(path)
+		assert "需显式确认" not in content, path
+		assert "require explicit operator confirmation" not in content, path
+
+	publish = read("docs/marketing/xiaohongshu/publish-copy.md")
+	assert "旧版本图文产物" in publish
+	assert "逐页复核前不得上传" in publish
+
+	material = read("docs/marketing/xiaohongshu/promotion-material.md")
+	assert "不要这样写" in material
+	assert "结果未知时禁止盲目重放" in material
+
+	article = read("docs/marketing/promotion-article.md")
+	for key in ("schema_version", "pagination", "error", "hints"):
+		assert f'"{key}"' in article, f"推广长文 JSON 示例缺少 {key}"
+
+
+def test_marketing_docs_describe_actual_ci_and_output_exceptions():
+	"""推广文案应描述真实门禁，并披露人工直出例外。"""
+	workflows = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+	assert workflows, "应存在 GitHub Actions 工作流"
+	for path in ("docs/marketing/zh-launch-story.md", "docs/marketing/en-launch-story.md"):
+		content = read(path)
+		assert "CodeQL" in content, path
+	assert "CodeQL / GitGuardian 外部状态" in read("docs/marketing/awesome-submissions.md")
+
+	pack = read("docs/marketing/promotion-pack.md")
+	assert "机器模式输出七键 JSON 信封" in pack
+	assert "`stats` / `export` 的 HTML 与 `digest` 的 Markdown 直出" in pack
 
 
 def test_codeowners_paths_exist():

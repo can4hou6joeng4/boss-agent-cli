@@ -67,7 +67,7 @@
         "heading": "Agent 需要的是可执行契约",
         "items": [
           "boss schema 是能力真源：当前 39 个顶层命令、16 个一级招聘者子命令。",
-          "stdout 只输出七键 JSON 信封；错误带 code、recoverable、recovery_action，便于程序化恢复。",
+          "机器模式输出七键 JSON 信封；错误带 code、recoverable、recovery_action，便于程序化恢复。",
           "92 个 MCP 工具可直接被发现和调用；也支持 OpenAI / Anthropic 工具定义与 Python API。",
           "hints.next_actions 交给 Agent，operator_actions 交给真人；扫码、确认等动作边界清楚。",
           "4.2.22 使用信封 2.0，按 schema_version 选择解析器；写操作不因超时就盲目重放。"

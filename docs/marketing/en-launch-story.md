@@ -20,7 +20,7 @@ Recommended: **A**. It frames the project as an agent integration without implyi
 
 ### TL;DR
 
-`boss-agent-cli` is an open-source CLI for AI agents to handle job discovery, local organization, and explicitly confirmed recruiter workflows on [BOSS Zhipin](https://www.zhipin.com/). Every command outputs a structured JSON envelope, `boss schema` is the capability source of truth, and MCP exposes 92 tools for Claude Desktop, Cursor, and other MCP-compatible hosts.
+`boss-agent-cli` is an open-source CLI for AI agents to handle job discovery, local organization, and command-gated recruiter workflows on [BOSS Zhipin](https://www.zhipin.com/). Machine modes output a structured JSON envelope, `boss schema` is the capability source of truth, and MCP exposes 92 tools for Claude Desktop, Cursor, and other MCP-compatible hosts.
 
 ```bash
 uv tool install boss-agent-cli
@@ -39,13 +39,13 @@ I've been letting agents handle repetitive engineering workflows for a while, bu
 - Playwright recordings are fine for demos, not long-term maintenance
 - When platform risk controls trigger, switching automation channels is the wrong response
 
-So I built a CLI around a bounded contract: **parse JSON from stdout, search and inspect jobs, organize local shortlists, and stop when platform risk controls appear**. Write actions require explicit operator confirmation and never auto-replay an unknown result.
+So I built a CLI around a bounded contract: **parse JSON from stdout, search and inspect jobs, organize local shortlists, and stop when platform risk controls appear**. Write actions use command-specific triggers or confirmations and never auto-replay an unknown result.
 
 ### Three design decisions
 
 #### 1. Platform risk is the real boundary
 
-`assisted` and `research` modes have the same permissions for every implemented capability. The historical `COMPLIANCE_BLOCKED` code is kept only for protocol compatibility. What actually stops a workflow is platform account or environment risk, a security page, the shared request budget, and the timeout / retry / checkpoint / stop limits. There is no risk-control bypass and no unbounded retry. Write actions require explicit confirmation and carry outcome-unknown / replay-safe semantics.
+`assisted` and `research` modes have the same permissions for every implemented capability. The historical `COMPLIANCE_BLOCKED` code is kept only for protocol compatibility. What actually stops a workflow is platform account or environment risk, a security page, the shared request budget, and the timeout / retry / checkpoint / stop limits. There is no risk-control bypass and no unbounded retry. Write actions use command-specific triggers or confirmations and carry outcome-unknown / replay-safe semantics.
 
 #### 2. Welfare filtering without turning it into a request storm
 
@@ -64,7 +64,7 @@ So I built a CLI around a bounded contract: **parse JSON from stdout, search and
 }
 ```
 
-After connecting MCP, an agent can run a chain such as search -> detail -> local shortlist -> interview prep. Greetings, applications, contact exchange, and recruiter candidate handling are also exposed, but require explicit operator confirmation (`--yes` / `yes=true`) and are never retried automatically when the outcome is unknown.
+After connecting MCP, an agent can run a chain such as search -> detail -> local shortlist -> interview prep. Greetings, applications, contact exchange, and recruiter candidate handling are also exposed; write actions use command-specific triggers or confirmations (for example `--yes` / `yes=true` where the command requires them) and are never retried automatically when the outcome is unknown.
 
 ### Current boundaries
 
