@@ -165,7 +165,7 @@
               "data": {
                 "security_id": "fixture-security-id",
                 "job_id": "fixture-job-id",
-                "added": true
+                "action": "add"
               },
               "pagination": null,
               "error": null,

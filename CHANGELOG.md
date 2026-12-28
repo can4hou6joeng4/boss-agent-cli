@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 离线评测的 `detail_shortlist` 场景改为严格验证 `search -> detail -> shortlist.add` 调用与信封顺序、唯一岗位身份匹配以及 `data.action == "add"`，并补齐错序、重复、缺失和跨岗位回归。
+
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。

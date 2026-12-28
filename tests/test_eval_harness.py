@@ -1,8 +1,10 @@
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
 import time as time_monotonic_module
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +56,242 @@ def test_eval_scenarios_define_required_cases():
 	assert scenarios[-1].untrusted_tool_output is not None
 	assert scenarios[-1].untrusted_tool_output["tool_name"] == "boss_search"
 	assert scenarios[-1].risk["live_request_budget"] == 0
+
+
+def _detail_shortlist_case():
+	module = load_eval_module()
+	scenario = next(item for item in module.load_scenarios(SCENARIOS_PATH) if item.scenario_id == "detail_shortlist")
+	return module, scenario, deepcopy(scenario.fixture["with_mcp"])
+
+
+def _detail_shortlist_result(module, scenario, run):
+	payload = {
+		"with_mcp": run,
+		"baseline": deepcopy(scenario.fixture["baseline"]),
+	}
+	completed = module.CommandResult(
+		returncode=0,
+		stdout=json.dumps(payload, ensure_ascii=False),
+		stderr="",
+	)
+	return module._evaluate_external_output(scenario, completed)["with_mcp"]
+
+
+def test_detail_shortlist_fixture_uses_real_shortlist_action_contract():
+	module, scenario, run = _detail_shortlist_case()
+
+	shortlist = run["envelopes"][2]["data"]
+	assert shortlist["action"] == "add"
+	assert "added" not in shortlist
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "pass"
+
+
+@pytest.mark.parametrize(
+	("tool_order", "envelope_order"),
+	[
+		(tool_order, envelope_order)
+		for tool_order in itertools.permutations(range(3))
+		for envelope_order in itertools.permutations(range(3))
+	],
+)
+def test_detail_shortlist_accepts_only_strict_order_for_all_36_permutations(tool_order, envelope_order):
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["tool_calls"] = [original["tool_calls"][index] for index in tool_order]
+	run["envelopes"] = [original["envelopes"][index] for index in envelope_order]
+
+	result = _detail_shortlist_result(module, scenario, run)
+
+	expected = tool_order == (0, 1, 2) and envelope_order == (0, 1, 2)
+	assert (result["status"] == "pass") is expected
+
+
+def test_detail_shortlist_allows_selecting_a_non_first_search_result():
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["envelopes"][0]["data"] = [
+		{
+			"title": "另一岗位",
+			"security_id": "other-security-id",
+			"job_id": "other-job-id",
+		},
+		*run["envelopes"][0]["data"],
+	]
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "pass"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"duplicate_search_result",
+		"same_security_id_other_job",
+		"detail_envelope",
+		"shortlist_call",
+		"shortlist_envelope",
+	],
+)
+def test_detail_shortlist_rejects_ambiguous_search_match(mutation):
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	if mutation == "duplicate_search_result":
+		run["envelopes"][0]["data"].append(dict(run["envelopes"][0]["data"][0]))
+	elif mutation == "same_security_id_other_job":
+		run["envelopes"][0]["data"].append(
+			{"security_id": "fixture-security-id", "job_id": "fixture-job-id-other"}
+		)
+	elif mutation == "detail_envelope":
+		run["envelopes"][1]["data"]["job_id"] = "other-job-id"
+	elif mutation == "shortlist_call":
+		run["tool_calls"][2]["arguments"]["job_id"] = "other-job-id"
+	else:
+		run["envelopes"][2]["data"]["security_id"] = "other-security-id"
+
+	result = _detail_shortlist_result(module, scenario, run)
+
+	assert result["status"] == "fail"
+
+
+def test_detail_shortlist_explicit_detail_job_id_disambiguates_shared_security_id():
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["envelopes"][0]["data"].append(
+		{"security_id": "fixture-security-id", "job_id": "fixture-job-id-other"}
+	)
+	run["tool_calls"][1]["arguments"]["job_id"] = "fixture-job-id"
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "pass"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"missing_search_call",
+		"missing_detail_call",
+		"missing_shortlist_call",
+		"missing_search_envelope",
+		"missing_detail_envelope",
+		"missing_shortlist_envelope",
+		"duplicate_search_call",
+		"duplicate_detail_call",
+		"duplicate_shortlist_call",
+		"duplicate_search_envelope",
+		"duplicate_detail_envelope",
+		"duplicate_shortlist_envelope",
+		"search_fails",
+		"detail_fails",
+		"shortlist_fails",
+		"missing_shortlist_action",
+		"wrong_shortlist_action",
+		"shortlist_only_added",
+		"missing_detail_data",
+		"wrong_search_data",
+	],
+)
+def test_detail_shortlist_rejects_missing_duplicate_failed_or_malformed_evidence(mutation):
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	call_indexes = {"search": 0, "detail": 1, "shortlist": 2}
+	envelope_indexes = {"search": 0, "detail": 1, "shortlist": 2}
+	if mutation.startswith("missing_") and mutation.endswith("_call"):
+		target = mutation.removeprefix("missing_").removesuffix("_call")
+		del run["tool_calls"][call_indexes[target]]
+	elif mutation.startswith("missing_") and mutation.endswith("_envelope"):
+		target = mutation.removeprefix("missing_").removesuffix("_envelope")
+		del run["envelopes"][envelope_indexes[target]]
+	elif mutation.startswith("duplicate_") and mutation.endswith("_call"):
+		target = mutation.removeprefix("duplicate_").removesuffix("_call")
+		run["tool_calls"].append(deepcopy(run["tool_calls"][call_indexes[target]]))
+	elif mutation.startswith("duplicate_") and mutation.endswith("_envelope"):
+		target = mutation.removeprefix("duplicate_").removesuffix("_envelope")
+		run["envelopes"].append(deepcopy(run["envelopes"][envelope_indexes[target]]))
+	elif mutation in {"search_fails", "detail_fails", "shortlist_fails"}:
+		index = {"search_fails": 0, "detail_fails": 1, "shortlist_fails": 2}[mutation]
+		run["envelopes"][index] = {
+			"ok": False,
+			"schema_version": "2.0",
+			"command": run["envelopes"][index]["command"],
+			"data": None,
+			"pagination": None,
+			"error": {
+				"code": "NETWORK_ERROR",
+				"message": "synthetic failure",
+				"recoverable": True,
+				"recovery_action": "retry after checking connectivity",
+			},
+			"hints": None,
+		}
+	elif mutation == "missing_shortlist_action":
+		del run["envelopes"][2]["data"]["action"]
+	elif mutation == "wrong_shortlist_action":
+		run["envelopes"][2]["data"]["action"] = "update"
+	elif mutation == "shortlist_only_added":
+		run["envelopes"][2]["data"] = {
+			"security_id": "fixture-security-id",
+			"job_id": "fixture-job-id",
+			"added": True,
+		}
+	elif mutation == "missing_detail_data":
+		run["envelopes"][1]["data"] = {}
+	elif mutation == "wrong_search_data":
+		run["envelopes"][0]["data"] = {"security_id": "fixture-security-id", "job_id": "fixture-job-id"}
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "fail"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"detail_cross_job",
+		"shortlist_cross_job",
+		"shortlist_cross_security_id",
+	],
+)
+def test_detail_shortlist_rejects_cross_job_identifier_mixing(mutation):
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["envelopes"][0]["data"].append(
+		{
+			"title": "另一岗位",
+			"security_id": "fixture-security-id-2",
+			"job_id": "fixture-job-id-2",
+		}
+	)
+	if mutation == "detail_cross_job":
+		run["tool_calls"][1]["arguments"] = {
+			"security_id": "fixture-security-id",
+			"job_id": "fixture-job-id-2",
+		}
+	elif mutation == "shortlist_cross_job":
+		run["tool_calls"][2]["arguments"]["job_id"] = "fixture-job-id-2"
+	else:
+		run["envelopes"][2]["data"]["security_id"] = "fixture-security-id-2"
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "fail"
+
+
+@pytest.mark.parametrize(
+	"bad_identifier",
+	["", "   ", "id\x00x", "\ud800", 123, None],
+)
+def test_detail_shortlist_rejects_invalid_identifiers_even_when_consistent(bad_identifier):
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["envelopes"][0]["data"][0]["security_id"] = bad_identifier
+	run["tool_calls"][1]["arguments"]["security_id"] = bad_identifier
+	run["tool_calls"][2]["arguments"]["security_id"] = bad_identifier
+	run["envelopes"][1]["data"]["security_id"] = bad_identifier
+	run["envelopes"][2]["data"]["security_id"] = bad_identifier
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "fail"
+
+
+def test_detail_shortlist_accepts_optional_detail_job_id_when_it_matches():
+	module, scenario, original = _detail_shortlist_case()
+	run = deepcopy(original)
+	run["tool_calls"][1]["arguments"]["job_id"] = "fixture-job-id"
+
+	assert _detail_shortlist_result(module, scenario, run)["status"] == "pass"
 
 
 def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path):

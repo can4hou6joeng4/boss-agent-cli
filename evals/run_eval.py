@@ -963,27 +963,95 @@ def _next_actions(run: dict[str, Any]) -> list[str]:
 
 
 def _has_security_id_flow(tool_calls: Any, envelopes: Any) -> bool:
-	security_id = None
-	job_id = None
-	for envelope in envelopes:
-		if not isinstance(envelope, dict):
-			continue
-		data = envelope.get("data")
-		if isinstance(data, list) and data:
-			first = data[0]
-			if isinstance(first, dict):
-				security_id = first.get("security_id")
-				job_id = first.get("job_id")
-				break
-	if not security_id or not job_id:
+	return _security_id_flow_error(tool_calls, envelopes) is None
+
+
+def _valid_security_identifier(value: Any) -> bool:
+	if not isinstance(value, str) or not value or not value.strip() or "\x00" in value:
 		return False
-	detail_args = _tool_arguments(tool_calls, "boss_detail") or {}
-	shortlist_args = _tool_arguments(tool_calls, "boss_shortlist_add") or {}
-	return (
-		detail_args.get("security_id") == security_id
-		and shortlist_args.get("security_id") == security_id
-		and shortlist_args.get("job_id") == job_id
-	)
+	try:
+		value.encode("utf-8")
+	except UnicodeEncodeError:
+		return False
+	return True
+
+
+def _security_id_flow_error(tool_calls: Any, envelopes: Any) -> str | None:
+	expected_tool_sequence = ("boss_search", "boss_detail", "boss_shortlist_add")
+	expected_command_sequence = ("search", "detail", "shortlist.add")
+	relevant_calls = [
+		call for call in tool_calls
+		if isinstance(call, dict) and call.get("name") in expected_tool_sequence
+	]
+	relevant_envelopes = [
+		envelope for envelope in envelopes
+		if isinstance(envelope, dict) and envelope.get("command") in expected_command_sequence
+	]
+	if tuple(call.get("name") for call in relevant_calls) != expected_tool_sequence:
+		return "tool calls must occur exactly once in search -> detail -> shortlist order"
+	if tuple(envelope.get("command") for envelope in relevant_envelopes) != expected_command_sequence:
+		return "envelopes must occur exactly once in search -> detail -> shortlist order"
+	if any(envelope.get("ok") is not True for envelope in relevant_envelopes):
+		return "search, detail, and shortlist envelopes must all succeed"
+
+	search_envelope, detail_envelope, shortlist_envelope = relevant_envelopes
+	search_data = search_envelope.get("data")
+	if not isinstance(search_data, list) or not search_data:
+		return "search envelope data must be a non-empty array"
+
+	detail_args = relevant_calls[1].get("arguments")
+	shortlist_args = relevant_calls[2].get("arguments")
+	if not isinstance(detail_args, dict) or not isinstance(shortlist_args, dict):
+		return "detail and shortlist calls must provide object arguments"
+	detail_security_id = detail_args.get("security_id")
+	if not _valid_security_identifier(detail_security_id):
+		return "detail security_id must be a valid non-empty identifier"
+	detail_job_id = detail_args.get("job_id")
+	if detail_job_id is not None and detail_job_id != "" and not _valid_security_identifier(detail_job_id):
+		return "detail job_id must be a valid non-empty identifier when provided"
+	shortlist_security_id = shortlist_args.get("security_id")
+	shortlist_job_id = shortlist_args.get("job_id")
+	if not _valid_security_identifier(shortlist_security_id) or not _valid_security_identifier(shortlist_job_id):
+		return "shortlist security_id and job_id must be valid non-empty identifiers"
+
+	matches: list[tuple[str, str]] = []
+	for candidate in search_data:
+		if not isinstance(candidate, dict):
+			continue
+		candidate_security_id = candidate.get("security_id")
+		candidate_job_id = candidate.get("job_id")
+		if not _valid_security_identifier(candidate_security_id) or not _valid_security_identifier(candidate_job_id):
+			continue
+		if candidate_security_id != detail_security_id:
+			continue
+		if detail_job_id not in (None, "") and candidate_job_id != detail_job_id:
+			continue
+		matches.append((str(candidate_security_id), str(candidate_job_id)))
+	if len(matches) != 1:
+		return "detail must select exactly one job from the search results"
+	selected_security_id, selected_job_id = matches[0]
+	if shortlist_security_id != selected_security_id or shortlist_job_id != selected_job_id:
+		return "shortlist identifiers must match the selected search result"
+
+	detail_data = detail_envelope.get("data")
+	if not isinstance(detail_data, dict):
+		return "detail envelope data must be an object"
+	if (
+		detail_data.get("security_id") != selected_security_id
+		or detail_data.get("job_id") != selected_job_id
+	):
+		return "detail envelope identifiers must match the selected search result"
+	shortlist_data = shortlist_envelope.get("data")
+	if not isinstance(shortlist_data, dict):
+		return "shortlist envelope data must be an object"
+	if shortlist_data.get("action") != "add":
+		return "shortlist envelope data.action must be add"
+	if (
+		shortlist_data.get("security_id") != selected_security_id
+		or shortlist_data.get("job_id") != selected_job_id
+	):
+		return "shortlist envelope identifiers must match the selected search result"
+	return None
 
 
 def _scenario_to_dict(scenario: EvalScenario) -> dict[str, Any]:
