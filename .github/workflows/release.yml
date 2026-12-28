@@ -223,7 +223,7 @@ jobs:
         run: test -s "docs/releases/$VERSION.md"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           # 正文来自仓库内的版本说明；body_path 与 generate_release_notes 并用时，
           # 手动正文会前置到 GitHub 自动生成的 PR 列表之前。
