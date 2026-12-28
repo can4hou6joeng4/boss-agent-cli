@@ -13,11 +13,13 @@ import os
 import re
 import urllib.request
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape, quoteattr
 
 REPO = "can4hou6joeng4/boss-agent-cli"
 EXCLUDE = {"github-actions", "web-flow", "dependabot", "claude"}
 SVG_WIDTH, AVATAR, MARGIN, NAME_H = 1000, 72, 45, 20
 OUT = os.path.join(os.path.dirname(__file__), "..", "CONTRIBUTORS.svg")
+ALLOWED_AVATAR_MIME_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})
 # 头像 CDN 对同一张图会返回不同编码的 PNG(不同节点给的字节不一样)。直接比文件会让每次
 # 合并都刷出一个只改头像字节的 PR,合并它又触发下一次。比较时去掉内嵌图片数据,
 # 只有贡献者、顺序、名字或布局变了才改写文件。
@@ -39,25 +41,37 @@ def layout(svg):
 	return EMBEDDED_IMAGE.sub("data:", svg)
 
 
+def avatar_mime_type(content_type):
+	mime_type = str(content_type).split(";", 1)[0].strip().lower()
+	if mime_type not in ALLOWED_AVATAR_MIME_TYPES:
+		raise ValueError(f"unsupported avatar Content-Type: {mime_type!r}")
+	return mime_type
+
+
 def render(users):
 	items = []
 	cols = (SVG_WIDTH - MARGIN) // (AVATAR + MARGIN)
 	for i, u in enumerate(users):
 		profile = fetch(u["url"])
-		name = profile.get("name") or u["login"]
+		login = str(u["login"])
+		html_url = str(u["html_url"])
+		name = str(profile.get("name") or login)
 		img, ctype = fetch(u["avatar_url"] + ("&" if "?" in u["avatar_url"] else "?") + "s=144", raw=True)
-		avatar = f"data:{ctype.split(';')[0]};base64," + base64.b64encode(img).decode()
+		mime_type = avatar_mime_type(ctype)
+		avatar = f"data:{mime_type};base64," + base64.b64encode(img).decode()
+		clip_id = f"cp-{login}"
+		clip_url = f"url(#{clip_id})"
 		x = MARGIN + (i % cols) * (AVATAR + MARGIN)
 		y = MARGIN // 2 + (i // cols) * (AVATAR + NAME_H + MARGIN // 2)
 		items.append(f'''<g transform="translate({x}, {y})">
   <defs>
-    <clipPath id="cp-{u["login"]}">
+    <clipPath id={quoteattr(clip_id)}>
       <circle cx="36" cy="36" r="36" />
     </clipPath>
   </defs>
-  <a xlink:href="{u["html_url"]}" href="{u["html_url"]}" class="contributor-link" target="_blank" rel="nofollow sponsored" title="{name}">
-    <image width="72" height="72" xlink:href="{avatar}" href="{avatar}" clip-path="url(#cp-{u["login"]})" />
-    <text x="36" y="86" text-anchor="middle" alignment-baseline="middle" font-size="10" fill="#666" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">{name}</text>
+  <a xlink:href={quoteattr(html_url)} href={quoteattr(html_url)} class="contributor-link" target="_blank" rel="nofollow sponsored" title={quoteattr(name)}>
+    <image width="72" height="72" xlink:href={quoteattr(avatar)} href={quoteattr(avatar)} clip-path={quoteattr(clip_url)} />
+    <text x="36" y="86" text-anchor="middle" alignment-baseline="middle" font-size="10" fill="#666" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">{escape(name)}</text>
   </a>
 </g>''')
 
