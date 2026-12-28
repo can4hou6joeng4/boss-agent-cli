@@ -575,7 +575,7 @@ class BrowserSession:
 		import os
 
 		if os.environ.get("BOSS_BROWSER_VERBOSE", "").strip() in {"1", "true", "yes", "on"}:
-			print(message, file=sys.stderr)
+			print(redact_sensitive_text(message), file=sys.stderr)
 
 	def _ensure_started(self) -> None:
 		"""按 policy 声明的通道白名单依次尝试；耗尽即按 policy fail-closed。
