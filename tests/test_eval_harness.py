@@ -1518,6 +1518,55 @@ def test_default_runner_cleans_up_when_thread_start_fails(monkeypatch):
 	assert started[0] in join_calls
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组清理语义")
+def test_default_runner_reclaims_escaped_descendant_when_thread_start_fails(tmp_path, monkeypatch):
+	"""I/O 线程启动失败时，仍强制清理已逃逸到新进程组的 runner 后代。"""
+	module = load_eval_module()
+	pid_path = tmp_path / "escaped.pid"
+	script_path = tmp_path / "escaped_runner.py"
+	script_path.write_text(
+		"import subprocess, sys, time\n"
+		f"pid_path = {str(pid_path)!r}\n"
+		"child = subprocess.Popen(\n"
+		"    [sys.executable, '-c', 'import time; time.sleep(30)'],\n"
+		"    start_new_session=True,\n"
+		")\n"
+		"open(pid_path, 'w', encoding='utf-8').write(str(child.pid))\n"
+		"time.sleep(30)\n",
+		encoding="utf-8",
+	)
+	original_start = module.threading.Thread.start
+
+	def fail_after_runner_spawns(thread):
+		deadline = time_monotonic() + 2.0
+		while time_monotonic() < deadline and not pid_path.exists():
+			time_monotonic_module.sleep(0.02)
+		raise RuntimeError("synthetic thread start failure")
+
+	monkeypatch.setattr(module.threading.Thread, "start", fail_after_runner_spawns)
+	escaped_pid = None
+	try:
+		with pytest.raises(OSError, match="could not start runner I/O threads"):
+			module._bounded_run(
+				["python3", str(script_path)],
+				cwd=tmp_path,
+				input_bytes=b"",
+				timeout=10,
+				limit=1024,
+			)
+		if pid_path.exists():
+			escaped_pid = int(pid_path.read_text(encoding="utf-8"))
+		assert escaped_pid is not None
+		assert _wait_process_gone(escaped_pid), f"escaped descendant still alive: {escaped_pid}"
+	finally:
+		monkeypatch.setattr(module.threading.Thread, "start", original_start)
+		if escaped_pid is not None:
+			try:
+				os.kill(escaped_pid, 9)
+			except OSError:
+				pass
+
+
 def test_default_runner_passes_input_to_stdin(tmp_path):
 	"""stdin 输入被传给 runner，runner 可回显解析后的输入。"""
 	module = load_eval_module()
@@ -1568,6 +1617,136 @@ def test_default_runner_reclaims_descendant_holding_pipe_after_parent_exit(tmp_p
 
 	assert result.returncode == 0
 	assert elapsed < 2.5
+
+
+def _wait_process_gone(pid: int, *, timeout: float = 3.0) -> bool:
+	deadline = time_monotonic() + timeout
+	while time_monotonic() < deadline:
+		try:
+			os.kill(pid, 0)
+		except ProcessLookupError:
+			return True
+		time_monotonic_module.sleep(0.02)
+	return False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组清理语义")
+def test_default_runner_reclaims_descendant_that_escaped_process_group(tmp_path):
+	"""逃逸到新会话的后代持有输出管道时，runner 仍能在清理阶段回收它并关闭管道。
+
+	runner 父进程用 start_new_session=True 派生孙进程，孙进程已不属于 runner 的
+	进程组；随后父进程立即退出。修复前 killpg(root_pid) 找不到孙进程，读线程会
+	一直等待管道关闭直到孙进程自然退出（~5s）。修复后应在远小于 5s 内返回，且
+	孙进程必须已被终止。
+	"""
+	module = load_eval_module()
+	pid_path = tmp_path / "escaped.pid"
+	script_path = tmp_path / "escaped.py"
+	script_path.write_text(
+		"import subprocess, sys, time\n"
+		f"pid_path = {str(pid_path)!r}\n"
+		"child = subprocess.Popen(\n"
+		"    [sys.executable, '-c', 'import time; time.sleep(5)'],\n"
+		"    start_new_session=True,\n"
+		")\n"
+		"open(pid_path, 'w', encoding='utf-8').write(str(child.pid))\n"
+		"time.sleep(0.15)\n"
+		"sys.exit(0)\n",
+		encoding="utf-8",
+	)
+	escaped_pid = None
+	try:
+		start = time_monotonic()
+		result = module._default_run_command(
+			["python3", str(script_path)],
+			cwd=tmp_path,
+			input="",
+			capture_output=True,
+			text=True,
+			timeout=10,
+			check=False,
+		)
+		elapsed = time_monotonic() - start
+
+		assert result.returncode == 0
+		assert elapsed < 4.5
+		if pid_path.exists():
+			escaped_pid = int(pid_path.read_text(encoding="utf-8"))
+		assert escaped_pid is not None
+		assert _wait_process_gone(escaped_pid), f"escaped descendant still alive: {escaped_pid}"
+	finally:
+		if escaped_pid is not None:
+			try:
+				os.kill(escaped_pid, 9)
+			except OSError:
+				pass
+
+
+def test_descendants_from_snapshot_includes_root_group_and_escaped_tree():
+	"""单份快照展开同时覆盖根进程组成员与逃逸父进程的后代。"""
+	module = load_eval_module()
+	processes = [
+		(100, 1, 100, "runner"),
+		(101, 1, 100, "orphan in root group"),
+		(200, 1, 200, "escaped descendant"),
+		(201, 200, 200, "grandchild"),
+		(300, 1, 300, "unrelated"),
+	]
+
+	discovered = module._descendants_from_snapshot(processes, {200}, root_pid=100)
+
+	assert discovered == {100, 101, 200, 201}
+
+
+def test_kill_tracked_descendants_rescans_marker_and_kills_late_descendant(monkeypatch):
+	"""逃逸后代在被杀前又派生的新进程，下一轮标记重扫仍会发现并回收。"""
+	module = load_eval_module()
+	snapshots = iter(
+		[
+			[
+				(100, 1, 100, "runner"),
+				(200, 1, 200, "escaped BOSS_AGENT_EVAL_RUN_MARKER=token"),
+			],
+			[(201, 1, 201, "late child BOSS_AGENT_EVAL_RUN_MARKER=token")],
+			[],
+		]
+	)
+	killed: list[int] = []
+	monkeypatch.setattr(module, "_snapshot_processes", lambda **_kwargs: next(snapshots))
+	monkeypatch.setattr(module.os, "getpid", lambda: 999)
+	monkeypatch.setattr(module.os, "kill", lambda pid, _signal: killed.append(pid))
+	monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+
+	module._kill_tracked_descendants(100, "token")
+
+	assert killed == [200, 201]
+
+
+@pytest.mark.parametrize(
+	("overrides", "expected"),
+	[
+		({}, False),
+		({"timed_out": True}, True),
+		({"limit_exceeded": True}, True),
+		({"wait_completed": False}, True),
+	],
+)
+def test_should_force_marker_scan_covers_cleanup_failures(overrides, expected):
+	"""超时、超限、线程启动失败等异常路径必须启用标记扫描。"""
+	module = load_eval_module()
+	alive_thread = Mock()
+	alive_thread.is_alive.return_value = False
+
+	kwargs = {
+		"timed_out": False,
+		"limit_exceeded": False,
+		"started_threads": [alive_thread],
+		"reader_threads": [alive_thread],
+		"wait_completed": True,
+	}
+	kwargs.update(overrides)
+
+	assert module._should_force_marker_scan(**kwargs) is expected
 
 
 def test_windows_terminate_calls_taskkill_with_correct_args(monkeypatch):
