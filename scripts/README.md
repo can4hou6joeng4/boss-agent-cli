@@ -117,7 +117,12 @@ uv run python scripts/capture_request_identity.py --cdp-url http://localhost:922
 ```bash
 uv run scripts/package_portable.py --platform macos-arm64 --output dist/portable
 uv run scripts/package_portable.py --wheel dist/boss_agent_cli-*.whl   # 复用已构建的 wheel
+uv run scripts/package_portable.py --timeout 900   # uv build 超时秒数（默认 600）
 ```
+
+`uv build --wheel` 默认最多运行 600 秒，可用 `--timeout` 或
+`BOSS_PORTABLE_BUILD_TIMEOUT` 调整；超时会终止整棵进程树。stdout / stderr
+各保留末尾最多 1 MiB 用于诊断，敏感凭据在截断前先脱敏。
 
 ## update_contributors.py
 
