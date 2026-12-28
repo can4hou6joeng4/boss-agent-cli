@@ -32,6 +32,43 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: entrypoint
+    attributes:
+      label: 入口方式 / Entrypoint
+      description: 你通过哪个入口触发问题
+      options:
+        - CLI
+        - MCP
+        - Python API
+        - 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: run_mode
+    attributes:
+      label: 运行模式 / Run mode
+      description: 优先选择 fixture / dry-run；live 仅凭脱敏结果说明，不要附凭据
+      options:
+        - fixture
+        - dry-run
+        - 脱敏 live
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 期望与实际结果 / Expected vs actual
+      description: 分别写出期望结果和实际观察到的结果
+      placeholder: |
+        期望：...
+        实际：...
+    validations:
+      required: true
+
   - type: textarea
     id: reproduce
     attributes:
@@ -59,6 +96,18 @@ body:
       label: boss doctor 输出
       description: 运行 `boss doctor` 并粘贴完整 JSON，便于快速定位环境问题
       render: json
+    validations:
+      required: true
+
+  - type: dropdown
+    id: evidence_attachment
+    attributes:
+      label: 证据附件 / Evidence attachment
+      description: 是否附上脱敏 trace、eval report 或其他可复现证据
+      options:
+        - 是（已附脱敏 trace / eval report）
+        - 否（暂无可附证据）
+        - 不确定
     validations:
       required: true
 

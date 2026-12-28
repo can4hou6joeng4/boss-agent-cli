@@ -28,7 +28,11 @@
 ### Changed
 
 - 扩展高危工具 usage 元数据至 14 个工具：为 `boss_hr_location`、`boss_clean`、`boss_agent_run`、`boss_resume_delete`、`boss_hr_accept_resume` 与 `boss_hr_request_resume` 补充选择边界、操作者批准/演练要求及结果未知时的核对路径。
+<<<<<<< HEAD
 - 中英文排障文档修正风控锁说明：stoken 摘要仅供诊断且变化不会自动解锁，`--ignore-risk-lock` 仅为历史兼容参数且不能绕过本地锁；恢复需先确认官方目标业务页已恢复，再由用户执行 `boss clean --risk-lock` 并显式恢复任务。
+=======
+- Issue 模板新增入口方式、运行模式、期望与实际结果及脱敏证据附件字段，便于按统一证据线复现和分类问题。
+>>>>>>> 80f53766 (docs(issue): 补充运行证据与入口信息模板)
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
 - CI 与发布/预热工作流统一固定 uv `0.13.12`；pre-commit 的 ruff 钩子使用 `uv run --locked`，避免本地与 CI 工具链漂移。
 - `publish-pypi` 在仍使用 `PYPI_API_TOKEN` 时不再申请闲置的 `id-token: write` 权限，待迁移 trusted publishing 时再恢复。

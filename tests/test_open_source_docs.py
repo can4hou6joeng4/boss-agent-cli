@@ -672,11 +672,15 @@ def test_issue_templates_collect_contract_and_platform_context():
 	assert "平台漂移" in bug
 	assert "JSON 信封" in bug
 	assert "redacted" in bug or "脱敏" in bug
+	for field in ("entrypoint", "run_mode", "expected_actual", "evidence_attachment"):
+		assert field in bug, f"bug_report.yml 缺少证据字段: {field}"
 
 	assert "platform" in feature
 	assert "role" in feature
 	assert "JSON 信封" in feature
 	assert "Agent" in feature
+	for field in ("entrypoint", "run_mode", "expected_actual", "evidence_attachment"):
+		assert field in feature, f"feature_request.yml 缺少证据字段: {field}"
 
 	assert "docs-parity" in docs
 	assert "README.en.md" in docs

@@ -45,6 +45,55 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: entrypoint
+    attributes:
+      label: 入口方式 / Entrypoint
+      description: 该需求主要影响哪个入口
+      options:
+        - CLI
+        - MCP
+        - Python API
+        - 多个入口 / 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: run_mode
+    attributes:
+      label: 运行模式 / Run mode
+      description: 你主要在哪种模式下需要该能力
+      options:
+        - fixture
+        - dry-run
+        - 脱敏 live
+        - 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 期望与当前实际行为 / Expected vs actual
+      description: 当前实际行为和期望改进后的结果
+      placeholder: |
+        当前：...
+        期望：...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: evidence_attachment
+    attributes:
+      label: 证据附件 / Evidence attachment
+      description: 是否附上脱敏 trace、eval report 或相关输出
+      options:
+        - 是（已附脱敏 trace / eval report）
+        - 否（暂无可附证据）
+        - 不确定
+    validations:
+      required: true
+
   - type: textarea
     id: expected_interface
     attributes:
