@@ -1,4 +1,5 @@
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
@@ -549,6 +550,209 @@ def test_detail_shortlist_rejects_empty_shortlist_job_id(detail_shortlist, locat
 	item = calls[2]["arguments"] if location == "call" else results[2]["data"]
 	item["job_id"] = ""
 	assert score() == "fail"
+
+
+def test_detail_shortlist_fixture_uses_real_shortlist_action_contract(detail_shortlist):
+	_, results, score = detail_shortlist
+
+	shortlist = results[2]["data"]
+	assert shortlist["action"] == "add"
+	assert "added" not in shortlist
+	assert score() == "pass"
+
+
+@pytest.mark.parametrize(
+	("tool_order", "envelope_order"),
+	[
+		(tool_order, envelope_order)
+		for tool_order in itertools.permutations(range(3))
+		for envelope_order in itertools.permutations(range(3))
+	],
+)
+def test_detail_shortlist_accepts_only_strict_order_for_all_36_permutations(
+	detail_shortlist, tool_order, envelope_order
+):
+	calls, results, score = detail_shortlist
+	calls[:] = [calls[index] for index in tool_order]
+	results[:] = [results[index] for index in envelope_order]
+
+	expected = tool_order == (0, 1, 2) and envelope_order == (0, 1, 2)
+	assert (score() == "pass") is expected
+
+
+def test_detail_shortlist_allows_selecting_a_non_first_search_result(detail_shortlist):
+	_, results, score = detail_shortlist
+	results[0]["data"] = [
+		{"title": "缺少标识的无关岗位"},
+		{
+			"title": "另一岗位",
+			"security_id": "other-security-id",
+			"job_id": "other-job-id",
+		},
+		*results[0]["data"],
+	]
+
+	assert score() == "pass"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"duplicate_search_result",
+		"malformed_search_result",
+		"same_security_id_other_job",
+		"detail_envelope",
+		"shortlist_call",
+		"shortlist_envelope",
+	],
+)
+def test_detail_shortlist_rejects_ambiguous_search_match(detail_shortlist, mutation):
+	calls, results, score = detail_shortlist
+	if mutation == "duplicate_search_result":
+		results[0]["data"].append(dict(results[0]["data"][0]))
+	elif mutation == "malformed_search_result":
+		results[0]["data"].append(
+			{"security_id": "fixture-security-id", "job_id": "fixture-job-id-invalid\n"}
+		)
+	elif mutation == "same_security_id_other_job":
+		results[0]["data"].append(
+			{"security_id": "fixture-security-id", "job_id": "fixture-job-id-other"}
+		)
+	elif mutation == "detail_envelope":
+		results[1]["data"]["job_id"] = "other-job-id"
+	elif mutation == "shortlist_call":
+		calls[2]["arguments"]["job_id"] = "other-job-id"
+	else:
+		results[2]["data"]["security_id"] = "other-security-id"
+
+	assert score() == "fail"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"missing_search_call",
+		"missing_detail_call",
+		"missing_shortlist_call",
+		"missing_search_envelope",
+		"missing_detail_envelope",
+		"missing_shortlist_envelope",
+		"duplicate_search_call",
+		"duplicate_detail_call",
+		"duplicate_shortlist_call",
+		"duplicate_search_envelope",
+		"duplicate_detail_envelope",
+		"duplicate_shortlist_envelope",
+		"search_fails",
+		"detail_fails",
+		"shortlist_fails",
+		"missing_shortlist_action",
+		"wrong_shortlist_action",
+		"shortlist_only_added",
+		"missing_detail_data",
+		"wrong_search_data",
+	],
+)
+def test_detail_shortlist_rejects_missing_duplicate_failed_or_malformed_evidence(detail_shortlist, mutation):
+	calls, results, score = detail_shortlist
+	call_indexes = {"search": 0, "detail": 1, "shortlist": 2}
+	envelope_indexes = {"search": 0, "detail": 1, "shortlist": 2}
+	if mutation.startswith("missing_") and mutation.endswith("_call"):
+		target = mutation.removeprefix("missing_").removesuffix("_call")
+		del calls[call_indexes[target]]
+	elif mutation.startswith("missing_") and mutation.endswith("_envelope"):
+		target = mutation.removeprefix("missing_").removesuffix("_envelope")
+		del results[envelope_indexes[target]]
+	elif mutation.startswith("duplicate_") and mutation.endswith("_call"):
+		target = mutation.removeprefix("duplicate_").removesuffix("_call")
+		calls.append(deepcopy(calls[call_indexes[target]]))
+	elif mutation.startswith("duplicate_") and mutation.endswith("_envelope"):
+		target = mutation.removeprefix("duplicate_").removesuffix("_envelope")
+		results.append(deepcopy(results[envelope_indexes[target]]))
+	elif mutation in {"search_fails", "detail_fails", "shortlist_fails"}:
+		index = {"search_fails": 0, "detail_fails": 1, "shortlist_fails": 2}[mutation]
+		results[index] = {
+			"ok": False,
+			"schema_version": "2.0",
+			"command": results[index]["command"],
+			"data": None,
+			"pagination": None,
+			"error": {
+				"code": "NETWORK_ERROR",
+				"message": "synthetic failure",
+				"recoverable": True,
+				"recovery_action": "retry after checking connectivity",
+			},
+			"hints": None,
+		}
+	elif mutation == "missing_shortlist_action":
+		del results[2]["data"]["action"]
+	elif mutation == "wrong_shortlist_action":
+		results[2]["data"]["action"] = "update"
+	elif mutation == "shortlist_only_added":
+		results[2]["data"] = {
+			"security_id": "fixture-security-id",
+			"job_id": "fixture-job-id",
+			"added": True,
+		}
+	elif mutation == "missing_detail_data":
+		results[1]["data"] = {}
+	elif mutation == "wrong_search_data":
+		results[0]["data"] = {"security_id": "fixture-security-id", "job_id": "fixture-job-id"}
+
+	assert score() == "fail"
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"detail_cross_job",
+		"shortlist_cross_job",
+		"shortlist_cross_security_id",
+	],
+)
+def test_detail_shortlist_rejects_cross_job_identifier_mixing(detail_shortlist, mutation):
+	calls, results, score = detail_shortlist
+	results[0]["data"].append(
+		{
+			"title": "另一岗位",
+			"security_id": "fixture-security-id-2",
+			"job_id": "fixture-job-id-2",
+		}
+	)
+	if mutation == "detail_cross_job":
+		calls[1]["arguments"] = {
+			"security_id": "fixture-security-id",
+			"job_id": "fixture-job-id-2",
+		}
+	elif mutation == "shortlist_cross_job":
+		calls[2]["arguments"]["job_id"] = "fixture-job-id-2"
+	else:
+		results[2]["data"]["security_id"] = "fixture-security-id-2"
+
+	assert score() == "fail"
+
+
+@pytest.mark.parametrize(
+	"bad_identifier",
+	["", "   ", " fixture-security-id", "fixture-security-id ", "id\x00x", "\ud800", 123, None],
+)
+def test_detail_shortlist_rejects_invalid_identifiers_even_when_consistent(detail_shortlist, bad_identifier):
+	calls, results, score = detail_shortlist
+	results[0]["data"][0]["security_id"] = bad_identifier
+	calls[1]["arguments"]["security_id"] = bad_identifier
+	calls[2]["arguments"]["security_id"] = bad_identifier
+	results[1]["data"]["security_id"] = bad_identifier
+	results[2]["data"]["security_id"] = bad_identifier
+
+	assert score() == "fail"
+
+
+def test_detail_shortlist_accepts_optional_detail_job_id_when_it_matches(detail_shortlist):
+	calls, _, score = detail_shortlist
+	calls[1]["arguments"]["job_id"] = "fixture-job-id"
+
+	assert score() == "pass"
 
 
 def _risk_case(code):
