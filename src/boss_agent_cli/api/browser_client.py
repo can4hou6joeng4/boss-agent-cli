@@ -50,6 +50,7 @@ from boss_agent_cli.api.request_budget import (
 from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
 from boss_agent_cli.output import redact_sensitive_text
 from boss_agent_cli.services.json_files import path_mode
+from boss_agent_cli.services.text_files import strip_control
 
 HOME_URL = "https://www.zhipin.com/"
 
@@ -560,7 +561,7 @@ class BrowserSession:
 
 	def _log(self, message: str) -> None:
 		"""Diagnostic channel logs: debug by default so TTY wizard stays clean."""
-		message = redact_sensitive_text(message)
+		message = redact_sensitive_text(strip_control(message))
 		if self._logger is not None:
 			debug = getattr(self._logger, "debug", None)
 			if callable(debug):

@@ -58,6 +58,22 @@ def test_browser_session_log_redacts_verbose_stderr(monkeypatch, capsys):
 	assert "Cookie: [REDACTED]" in err
 
 
+@pytest.mark.parametrize("use_logger", [True, False])
+def test_browser_session_log_strips_control_chars_before_redaction(monkeypatch, capsys, use_logger):
+	secret = "secret-" + "candidate"
+	logger = MagicMock() if use_logger else None
+	if not use_logger:
+		monkeypatch.setenv("BOSS_BROWSER_VERBOSE", "1")
+	session = BrowserSession(cookies={}, user_agent="UA", logger=logger)
+
+	session._log(f"request token={secret}]0;title CSI=[31m")
+
+	text = logger.debug.call_args.args[0] if logger is not None else capsys.readouterr().err
+	assert secret not in text
+	assert "token=[REDACTED]" in text
+	assert "\x1b" not in text
+
+
 def test_fetch_ws_url_success():
 	with patch("httpx.get") as mock_get:
 		mock_resp = MagicMock()
