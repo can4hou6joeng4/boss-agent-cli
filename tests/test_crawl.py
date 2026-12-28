@@ -307,6 +307,7 @@ def test_hook_registration_happens_before_first_navigation(monkeypatch, tmp_path
 
 		def get(self, url: str) -> None:
 			events.append("navigate")
+			self.url = url
 
 		def quit(self) -> None:
 			pass
@@ -362,7 +363,7 @@ def test_fetch_page_falls_back_to_in_page_fetch_when_listen_returns_html(monkeyp
 		listen = Listener()
 
 		def get(self, url: str) -> None:
-			pass
+			self.url = url
 
 		def cookies(self):
 			return [{"name": "wt2", "value": "t"}, {"name": "__zp_stoken__", "value": "st"}]
@@ -570,7 +571,7 @@ def test_listener_parses_string_json_response(monkeypatch, tmp_path):
 		seeded: list = []
 
 		def get(self, url: str) -> None:
-			pass
+			self.url = url
 
 		def quit(self) -> None:
 			pass
@@ -842,10 +843,10 @@ def test_fetch_page_ignores_same_page_with_mismatched_request(tmp_path, monkeypa
 		enqueue(page_no)
 		matched = page.packets[-1]
 		unrelated = types.SimpleNamespace(
-			url=matched.url.replace(*change),
+			url=matched.url,
 			response=types.SimpleNamespace(
 				body=_page(_job("unrelated", "fixture")),
-				url=matched.response.url,
+				url=matched.response.url.replace(*change),
 			),
 		)
 		page.packets.insert(0, unrelated)
@@ -1467,6 +1468,23 @@ def test_seed_session_cookies_reports_batch_success(monkeypatch, tmp_path):
 
 	assert (result.attempted, result.injected, result.failures, result.navigation_error) == (2, 2, (), "")
 	assert seeded and isinstance(seeded[0], list)
+	assert all(item["secure"] is True for item in seeded[0])
+
+
+@pytest.mark.parametrize(
+	"final_url",
+	["https://evil.example/landing", "http://www.zhipin.com/"],
+)
+def test_seed_session_cookies_rejects_unsafe_navigation_without_injection(monkeypatch, tmp_path, final_url):
+	seeded = []
+	page = _LoginPage(seeded.append)
+	page.get = lambda url: setattr(page, "url", final_url)
+	session = _seed_session(monkeypatch, tmp_path, page)
+
+	result = session._seed_session_cookies()
+
+	assert result.failed
+	assert seeded == []
 
 
 def test_seed_session_cookies_reports_partial_fallback_failures(monkeypatch, tmp_path):
