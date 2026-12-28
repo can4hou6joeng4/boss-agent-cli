@@ -48,7 +48,7 @@ body:
   - type: dropdown
     id: run_mode
     attributes:
-      label: 运行模式 / Run mode
+      label: 执行方式 / Execution mode
       description: 优先选择 fixture / dry-run；live 仅凭脱敏结果说明，不要附凭据
       options:
         - fixture
