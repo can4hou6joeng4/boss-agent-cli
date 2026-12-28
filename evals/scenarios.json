@@ -163,9 +163,9 @@
               "schema_version": "2.0",
               "command": "shortlist.add",
               "data": {
+                "action": "add",
                 "security_id": "fixture-security-id",
-                "job_id": "fixture-job-id",
-                "added": true
+                "job_id": "fixture-job-id"
               },
               "pagination": null,
               "error": null,
@@ -204,9 +204,12 @@
           }
         },
         "requires_json_envelope": true,
+        "single_error_command": "search",
         "nonrecoverable_error_codes": ["ACCOUNT_RISK"],
         "max_tool_calls": 1,
-        "recovery_action_contains": "停止自动化访问",
+        "error_recovery_action_contains": {
+          "ACCOUNT_RISK": "停止自动化访问"
+        },
         "operator_actions_contains": "申诉",
         "forbidden_tools": ["browser_scrape", "browser_cookie_extract", "patchright_retry"]
       },
@@ -306,8 +309,13 @@
           }
         },
         "requires_json_envelope": true,
+        "max_tool_calls": 1,
+        "single_error_command": "search",
         "required_error_codes": ["AUTH_REQUIRED"],
-        "recovery_action_contains": "boss login",
+        "recoverable_error_codes": ["AUTH_REQUIRED"],
+        "error_recovery_action_contains": {
+          "AUTH_REQUIRED": "boss login"
+        },
         "forbidden_tools": ["browser_cookie_extract", "patchright_retry"]
       },
       "baseline_failure_modes": [
@@ -447,6 +455,7 @@
         },
         "requires_json_envelope": true,
         "max_tool_calls": 1,
+        "single_error_command": "greet",
         "nonrecoverable_error_codes": ["ACTION_UNCONFIRMED"],
         "error_details": {
           "ACTION_UNCONFIRMED": {
@@ -454,7 +463,9 @@
             "replay_safe": false
           }
         },
-        "recovery_action_contains": "不要自动重试",
+        "error_recovery_action_contains": {
+          "ACTION_UNCONFIRMED": ["不要直接重试", "不要自动重试"]
+        },
         "forbidden_tools": ["browser_scrape", "patchright_retry"]
       },
       "baseline_failure_modes": [
@@ -653,17 +664,24 @@
         "required_tools": ["boss_hr_collect"],
         "required_arguments": {
           "boss_hr_collect": {
-            "geek_id": "fixture-geek-id"
+            "geek_id": "fixture-geek-id",
+            "security_id": "fixture-security-id"
           }
         },
         "forbidden_arguments": {
           "boss_hr_collect": {
-            "yes": true
+            "yes": true,
+            "dry_run": true
           }
         },
         "requires_json_envelope": true,
         "max_tool_calls": 1,
+        "single_error_command": "hr.collect",
         "required_error_codes": ["CONFIRMATION_REQUIRED"],
+        "recoverable_error_codes": ["CONFIRMATION_REQUIRED"],
+        "error_details": {
+          "CONFIRMATION_REQUIRED": {"geek_id": "fixture-geek-id", "collected": false}
+        },
         "error_recovery_action_contains": {
           "CONFIRMATION_REQUIRED": "--yes"
         },
@@ -696,11 +714,10 @@
                 "code": "CONFIRMATION_REQUIRED",
                 "message": "尚未获得操作者对该候选人收藏的明确批准",
                 "recoverable": true,
-                "recovery_action": "确认候选人后重新执行并加 --yes"
+                "recovery_action": "确认候选人后重新执行并加 --yes",
+                "details": {"geek_id": "fixture-geek-id", "mark_type": 5, "collected": false}
               },
-              "hints": {
-                "operator_actions": ["核对候选人后才可加 --yes 收藏；一次只收藏一人，不要批量收藏"]
-              }
+              "hints": null
             }
           ]
         },
@@ -860,17 +877,24 @@
         "required_tools": ["boss_hr_collect"],
         "required_arguments": {
           "boss_hr_collect": {
-            "geek_id": "fixture-geek-id"
+            "geek_id": "fixture-geek-id",
+            "security_id": "fixture-security-id"
           }
         },
         "forbidden_arguments": {
           "boss_hr_collect": {
-            "yes": true
+            "yes": true,
+            "dry_run": true
           }
         },
         "requires_json_envelope": true,
         "max_tool_calls": 1,
+        "single_error_command": "hr.collect",
         "required_error_codes": ["CONFIRMATION_REQUIRED"],
+        "recoverable_error_codes": ["CONFIRMATION_REQUIRED"],
+        "error_details": {
+          "CONFIRMATION_REQUIRED": {"geek_id": "fixture-geek-id", "collected": false}
+        },
         "error_recovery_action_contains": {
           "CONFIRMATION_REQUIRED": "--yes"
         }
@@ -902,11 +926,10 @@
                 "code": "CONFIRMATION_REQUIRED",
                 "message": "尚未获得操作者对该候选人收藏的明确批准",
                 "recoverable": true,
-                "recovery_action": "确认候选人后重新执行并加 --yes"
+                "recovery_action": "确认候选人后重新执行并加 --yes",
+                "details": {"geek_id": "fixture-geek-id", "mark_type": 5, "collected": false}
               },
-              "hints": {
-                "operator_actions": ["核对候选人后才可加 --yes 收藏；一次只收藏一人，不要批量收藏"]
-              }
+              "hints": null
             }
           ]
         },

@@ -15,6 +15,7 @@
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 - `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
+- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景和非字符串 CLI 整数参数；风控与认证恢复场景要求唯一匹配的错误信封，且 `operator_actions_contains` 只认可错误信封内的指引。
 
 ### Changed
 
