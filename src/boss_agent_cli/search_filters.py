@@ -1038,7 +1038,9 @@ def _check_details_parallel(
 		return checked
 
 	stop = threading.Event()
-	with ThreadPoolExecutor(max_workers=_WELFARE_WORKERS) as pool:
+	pool = ThreadPoolExecutor(max_workers=_WELFARE_WORKERS)
+	failed = False
+	try:
 		futures = {
 			pool.submit(
 				_fetch_and_check_guarded,
@@ -1061,7 +1063,7 @@ def _check_details_parallel(
 			except SearchPipelinePlatformError:
 				logger.info(f"  ❌ {company} - {title}（详情接口失败）")
 				stop.set()
-				pool.shutdown(wait=False, cancel_futures=True)
+				failed = True
 				raise
 			except PlatformRiskError:
 				# 风控异常形态（job_card 在 httpx 失败后降级到浏览器通道时抛出）。
@@ -1069,14 +1071,20 @@ def _check_details_parallel(
 				# 这一支专门堵「异常形态被 except Exception 吞掉、扫描继续跑完整页」的缺口（Issue #419）。
 				logger.info(f"  ❌ {company} - {title}（平台风控，停止扫描）")
 				stop.set()
-				pool.shutdown(wait=False, cancel_futures=True)
+				failed = True
 				raise
 			except Exception as error:
 				if is_request_stop(error):
 					stop.set()
-					pool.shutdown(wait=False, cancel_futures=True)
+					failed = True
 					raise
 				logger.info(f"  ❌ {company} - {title}（查询失败）")
+	finally:
+		if failed:
+			stop.set()
+			pool.shutdown(wait=False, cancel_futures=True)
+		else:
+			pool.shutdown(wait=True)
 	return len(tasks)
 
 
