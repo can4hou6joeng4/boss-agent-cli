@@ -193,7 +193,13 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 					message="已向该招聘者打招呼，但本地状态保存失败；不要自动重发",
 					recoverable=recoverable,
 					recovery_action=recovery_action,
-					details={"security_id": security_id, "job_id": job_id, "greeted": True, "recorded": False},
+					details={
+						"security_id": security_id,
+						"job_id": job_id,
+						"greeted": True,
+						"recorded": False,
+						"outcome_unknown": False,
+					},
 					hints={"operator_actions": ["先在 BOSS 直聘官方页面核对是否已打过招呼；不要自动重发本次招呼"]},
 				)
 				return
@@ -215,6 +221,7 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 						"job_id": job_id,
 						"request_sent": False,
 						"recorded": False,
+						"outcome_unknown": False,
 						"replay_safe": False,
 						"release_error": type(release_failed.cause).__name__,
 						"claim_reference": release_failed.claim_reference,
@@ -801,7 +808,7 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 					message="部分招呼已发送，但本地状态保存失败；已停止剩余候选人，不要自动重发",
 					recoverable=recoverable,
 					recovery_action=recovery_action,
-					details=data,
+					details={**data, "outcome_unknown": False},
 					hints={
 						"operator_actions": [
 							"先在 BOSS 直聘官方页面核对已发送的招呼；不要自动重发本次批次",
@@ -830,6 +837,7 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 						**data,
 						"request_sent": False,
 						"recorded": False,
+						"outcome_unknown": False,
 						"replay_safe": False,
 						"unreleased": (
 							release_failed_item.to_dict() if release_failed_item is not None else None

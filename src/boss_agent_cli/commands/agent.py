@@ -975,6 +975,7 @@ def _emit_control_busy_after_dispatch(
 		command,
 		code="LOCAL_STATE_WRITE_FAILED",
 		message=f"招聘自动化执行中断：平台动作可能已发出，但自动化状态保存失败（{exc}）",
+		details={"outcome_unknown": True, "replay_safe": False},
 		hints={"next_actions": [_hint_command(ctx, "agent stats")]},
 	)
 	ctx.exit(1)
@@ -1005,6 +1006,7 @@ def _emit_state_write_failed_after_dispatch(
 		command,
 		code="LOCAL_STATE_WRITE_FAILED",
 		message=f"招聘自动化执行中断：平台动作可能已发出，但自动化状态保存失败（{exc.detail}）",
+		details={"outcome_unknown": True, "replay_safe": False},
 		hints={"next_actions": [_hint_command(ctx, "agent stats")]},
 	)
 	ctx.exit(1)

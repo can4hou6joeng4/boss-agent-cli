@@ -667,8 +667,8 @@ def envelope_error(
 		recovery_action = spec.get("recovery_action")
 	# 登记表声明 ``replay_safe: false`` 的码表示「禁止自动重发」，Agent 必须能从
 	# ``error.details`` 读到与文案一致的判定，而不是只看到 ``sent: null``（Issue #988）。
-	# ``outcome_unknown`` 只在本码确实「结果未知」时补齐：``LOCAL_STATE_WRITE_FAILED``
-	# 的平台结果已确认，只是本地记账失败。调用方给出的更精确值优先。
+	# ``outcome_unknown`` 只在登记表明确声明结果未知时补齐；``LOCAL_STATE_WRITE_FAILED``
+	# 覆盖已确认成功、已证明未发出与结果未知三类路径，精确值由具体调用方给出并优先。
 	implied: dict[str, Any] = {}
 	if spec.get("replay_safe") is False:
 		implied = {"replay_safe": False}

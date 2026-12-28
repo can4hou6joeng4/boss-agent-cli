@@ -577,7 +577,8 @@ def test_unregistered_unknown_result_codes_still_declare_replay_safety():
 	``RESUME_ACCEPT_RESULT_UNKNOWN`` 的 details 原先只有 ``sent: null`` /
 	``accepted: null``，与文档承诺的「未知结果都带 replay_safe」不一致（Issue #988）。
 	``LOCAL_STATE_WRITE_FAILED`` 的平台结果已确认，只缺 ``replay_safe``，不能
-	被顺手标成 ``outcome_unknown``。
+	被顺手标成 ``outcome_unknown``；该码也覆盖已证明未发出与结果未知路径，
+	由具体调用方在 details 中提供精确的 ``outcome_unknown`` / ``request_sent``。
 	"""
 	unknown_codes = [
 		"ACTION_UNCONFIRMED",
@@ -609,6 +610,34 @@ def test_unregistered_unknown_result_codes_still_declare_replay_safety():
 	assert details["replay_safe"] is False
 	assert details["sent"] is True
 	assert "outcome_unknown" not in details
+
+	unknown = json.loads(
+		envelope_error(
+			"recruiter-location",
+			code="LOCAL_STATE_WRITE_FAILED",
+			message="状态保存失败",
+			details={"outcome_unknown": True, "replay_safe": False, "request_sent": False},
+		)
+	)
+	assert unknown["error"]["details"] == {
+		"outcome_unknown": True,
+		"replay_safe": False,
+		"request_sent": False,
+	}
+
+	confirmed = json.loads(
+		envelope_error(
+			"recruiter-location",
+			code="LOCAL_STATE_WRITE_FAILED",
+			message="状态保存失败",
+			details={"outcome_unknown": False, "sent": True},
+		)
+	)
+	assert confirmed["error"]["details"] == {
+		"replay_safe": False,
+		"outcome_unknown": False,
+		"sent": True,
+	}
 
 
 def test_caller_supplied_replay_safe_wins_over_registry():
