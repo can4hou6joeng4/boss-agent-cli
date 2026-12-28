@@ -1412,11 +1412,10 @@ async def _stop_cli_process(
 	try:
 		return await asyncio.wait_for(asyncio.shield(output), _TERMINATE_GRACE_SECONDS)
 	except asyncio.TimeoutError:
-		if process.returncode is None:
-			try:
-				process.kill()
-			except ProcessLookupError:
-				pass
+		# The direct child may already have exited while a descendant still owns
+		# stdout/stderr.  The dedicated session/process group is required to close
+		# those inherited pipes; waiting on the child alone cannot do so.
+		await asyncio.to_thread(_terminate_async_process_tree, process)
 		try:
 			return await asyncio.wait_for(asyncio.shield(output), _TERMINATE_GRACE_SECONDS)
 		except asyncio.TimeoutError:
@@ -1425,6 +1424,31 @@ async def _stop_cli_process(
 			output.cancel()
 			await asyncio.gather(output, return_exceptions=True)
 			return b"", b""
+
+
+def _terminate_async_process_tree(process: asyncio.subprocess.Process) -> None:
+	"""Kill an async CLI process and descendants without touching the browser."""
+	if _is_windows_cli():
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=_TERMINATE_GRACE_SECONDS,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+	else:
+		try:
+			os.killpg(process.pid, signal.SIGKILL)
+		except (OSError, ProcessLookupError):
+			pass
+	try:
+		process.kill()
+	except (ProcessLookupError, OSError):
+		pass
 
 
 def _cli_interrupt_signal() -> int:
@@ -1583,6 +1607,7 @@ async def _run_boss_async(*args: str, may_write: bool = True) -> dict[str, Any]:
 			stderr=asyncio.subprocess.PIPE,
 			stdin=asyncio.subprocess.DEVNULL,
 			env=_boss_child_env(),
+			start_new_session=True,
 		)
 	else:
 		spawn_coroutine = asyncio.create_subprocess_exec(

@@ -98,6 +98,25 @@ def test_windows_cli_spawn_passes_process_group_flag(monkeypatch):
 	assert calls[0]["creationflags"] == 0x200
 
 
+def test_posix_cli_spawn_starts_new_session(monkeypatch):
+	if os.name == "nt":
+		pytest.skip("POSIX process sessions are platform-specific")
+	calls = []
+
+	async def communicate():
+		return b"{}", b""
+
+	async def fake_spawn(*args, **kwargs):
+		calls.append(kwargs)
+		return SimpleNamespace(returncode=0, communicate=communicate)
+
+	monkeypatch.setattr(mcp_server.asyncio, "create_subprocess_exec", fake_spawn)
+	asyncio.run(mcp_server._run_boss_async("status"))
+
+	assert len(calls) == 1
+	assert calls[0]["start_new_session"] is True
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows console control events are platform-specific")
 def test_windows_control_break_reaches_cli_child():
 	async def exercise():
@@ -364,6 +383,54 @@ def test_sync_terminate_fallback_still_cleans_descendant_group(monkeypatch):
 	mcp_server._stop_sync_cli_process(process, subprocess.TimeoutExpired(["boss"], 1.0))
 	assert tree_kill.call_count == 1
 	process.terminate.assert_called_once()
+
+
+def test_async_timeout_kills_descendant_holding_pipes(tmp_path, monkeypatch):
+	"""异步超时清理必须回收新会话中的后代进程。"""
+	if os.name == "nt":
+		pytest.skip("POSIX process-group semantics are platform-specific")
+	script = tmp_path / "boss"
+	script.write_text(
+		"#!/usr/bin/env python3\n"
+			"import os, pathlib, sys, time\n"
+			"marker = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else pathlib.Path('descendant.pid')\n"
+			"pid = os.fork()\n"
+			"if pid == 0:\n"
+			"    marker.write_text(str(os.getpid()), encoding='utf-8')\n"
+			"    time.sleep(30)\n"
+			"    os._exit(0)\n"
+			"while True:\n"
+			"    time.sleep(1)\n",
+		encoding="utf-8",
+	)
+	script.chmod(0o755)
+	marker = tmp_path / "descendant.pid"
+	monkeypatch.setattr(mcp_server, "_BOSS_BIN", str(script))
+	monkeypatch.setattr(mcp_server, "_BOSS_GLOBAL_ARGS", [str(marker)])
+	monkeypatch.setattr(mcp_server, "_cli_timeout", lambda _args: 5.0)
+	monkeypatch.setattr(mcp_server, "_CHECKPOINT_GRACE_SECONDS", 0.1)
+	monkeypatch.setattr(mcp_server, "_TERMINATE_GRACE_SECONDS", 0.1)
+
+	async def exercise():
+		task = asyncio.create_task(mcp_server._run_boss_async("status", may_write=False))
+		for _ in range(500):
+			if marker.exists():
+				break
+			await asyncio.sleep(0.01)
+		assert marker.exists()
+		task.cancel()
+		return await task
+
+	asyncio.run(exercise())
+	pid = _wait_for_pid(marker)
+	for _ in range(500):
+		try:
+			os.kill(pid, 0)
+		except ProcessLookupError:
+			break
+		time.sleep(0.01)
+	else:
+		pytest.fail(f"async descendant still alive after timeout cleanup: {pid}")
 
 
 @pytest.mark.parametrize("may_write", [True, False])
