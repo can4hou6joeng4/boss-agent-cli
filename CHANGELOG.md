@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- `boss_clean`、`boss_watch_run` 等本地 MCP 工具在同步 CLI 超时后会先发送中断信号并排空管道，保留 CLI 在宽限期写出的 checkpoint（即使之前有大量诊断输出也能提取尾部信封）；随后回收整个子进程树，避免后代进程占用管道导致挂起或遗留进程。
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。

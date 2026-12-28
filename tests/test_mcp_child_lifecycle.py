@@ -1,10 +1,15 @@
 """MCP 请求取消时，宿主仍须停止并回收自己启动的 CLI。"""
 
 import asyncio
+import json
+import os
 import signal
 import subprocess
 import sys
+import time
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import anyio
 import pytest
@@ -137,3 +142,232 @@ def test_estimation_failure_never_starts_cli(monkeypatch):
 	assert result["error"]["code"] == "INVALID_PARAM"
 	assert result["error"]["details"]["outcome_unknown"] is False
 	assert "未启动" in result["error"]["recovery_action"]
+
+
+def _sync_child_env(directory: Path, code: str) -> list[str]:
+	"""Return a Python argv that runs ``code`` with an isolated test directory."""
+	return [sys.executable, "-c", code, str(directory)]
+
+
+def _wait_for_file(path: Path, *, timeout: float = 5.0) -> None:
+	deadline = time.monotonic() + timeout
+	while time.monotonic() < deadline:
+		if path.exists():
+			return
+		time.sleep(0.01)
+	raise AssertionError(f"fixture marker not created: {path}")
+
+
+def _checkpoint_envelope(command: str = "wizard.resume") -> str:
+	return json.dumps(
+		{
+			"ok": False,
+			"schema_version": "2.0",
+			"command": command,
+			"data": None,
+			"pagination": None,
+			"error": {
+				"code": "WORKFLOW_STOPPED",
+				"message": "synthetic interrupt",
+				"recoverable": True,
+				"recovery_action": "boss wizard --resume synthetic",
+				"details": {"run_id": "sync-checkpoint"},
+			},
+			"hints": None,
+		}
+	)
+
+
+@pytest.mark.parametrize("may_write", [True, False])
+def test_sync_timeout_preserves_checkpoint_after_large_output(tmp_path, monkeypatch, may_write):
+	"""同步超时必须在宽限期排空管道，收集 SIGINT 后写出的 checkpoint。"""
+	if os.name == "nt":
+		return
+	code = (
+		"import json, os, pathlib, signal, sys, time\n"
+		"directory = pathlib.Path(sys.argv[1])\n"
+		"payload = " + repr(_checkpoint_envelope()) + "\n"
+		"def interrupted(_sig, _frame):\n"
+		"    print(payload, flush=True)\n"
+		"    raise SystemExit(1)\n"
+		"signal.signal(signal.SIGINT, interrupted)\n"
+		"(directory / 'ready').write_text('1', encoding='utf-8')\n"
+		"sys.stdout.write('x' * 100000)\n"
+		"sys.stdout.flush()\n"
+		"while True:\n"
+		"    time.sleep(1)\n"
+	)
+	monkeypatch.setattr(mcp_server, "_BOSS_BIN", _sync_child_env(tmp_path, code)[0])
+	monkeypatch.setattr(mcp_server, "_BOSS_GLOBAL_ARGS", [])
+	monkeypatch.setattr(mcp_server, "_CHECKPOINT_GRACE_SECONDS", 0.5)
+	monkeypatch.setattr(mcp_server, "_TERMINATE_GRACE_SECONDS", 0.2)
+	real_popen = subprocess.Popen
+	argv = _sync_child_env(tmp_path, code)
+	def ready_popen(*args, **kwargs):
+		process = real_popen(argv, **kwargs)
+		_wait_for_file(tmp_path / "ready")
+		return process
+	monkeypatch.setattr(mcp_server, "_cli_timeout", lambda _args: 0.2)
+	monkeypatch.setattr(mcp_server.subprocess, "Popen", ready_popen)
+	started = time.monotonic()
+	result = mcp_server._run_boss("wizard", "--resume", "synthetic", may_write=may_write)
+	assert time.monotonic() - started < 4.0
+	assert result["ok"] is False
+	assert result["error"]["code"] == "WORKFLOW_TIMEOUT"
+	assert result["error"]["details"]["checkpoint_result"]["error"]["details"]["run_id"] == "sync-checkpoint"
+
+
+def test_sync_timeout_kills_descendant_holding_pipes(tmp_path, monkeypatch):
+	"""后代继承 stdout/stderr 时，超时清理必须回收整个进程组并有界返回。"""
+	if os.name == "nt":
+		return
+	code = (
+		"import os, pathlib, sys, time\n"
+		"directory = pathlib.Path(sys.argv[1])\n"
+		"child = os.fork()\n"
+		"if child == 0:\n"
+		"    (directory / 'descendant.pid').write_text(str(os.getpid()), encoding='utf-8')\n"
+		"    time.sleep(30)\n"
+		"    os._exit(0)\n"
+		"(directory / 'parent.pid').write_text(str(os.getpid()), encoding='utf-8')\n"
+		"(directory / 'ready').write_text('1', encoding='utf-8')\n"
+		"time.sleep(30)\n"
+	)
+	monkeypatch.setattr(mcp_server, "_BOSS_GLOBAL_ARGS", [])
+	monkeypatch.setattr(mcp_server, "_CHECKPOINT_GRACE_SECONDS", 0.1)
+	monkeypatch.setattr(mcp_server, "_TERMINATE_GRACE_SECONDS", 0.1)
+	monkeypatch.setattr(mcp_server, "_cli_timeout", lambda _args: 0.2)
+	real_popen = subprocess.Popen
+	argv = _sync_child_env(tmp_path, code)
+	def ready_popen(*args, **kwargs):
+		process = real_popen(argv, **kwargs)
+		_wait_for_file(tmp_path / "ready")
+		return process
+	monkeypatch.setattr(mcp_server.subprocess, "Popen", ready_popen)
+	started = time.monotonic()
+	result = mcp_server._run_boss("wizard", "--resume", "synthetic")
+	elapsed = time.monotonic() - started
+	assert result["error"]["code"] == "WORKFLOW_TIMEOUT"
+	assert elapsed < 3.0
+	_wait_for_file(tmp_path / "parent.pid")
+	_wait_for_file(tmp_path / "descendant.pid")
+	for name in ("parent.pid", "descendant.pid"):
+		pid = int((tmp_path / name).read_text(encoding="utf-8"))
+		for _ in range(100):
+			try:
+				os.kill(pid, 0)
+			except ProcessLookupError:
+				break
+			time.sleep(0.01)
+		else:
+			pytest.fail(f"process still alive after timeout cleanup: {pid}")
+
+
+@pytest.mark.parametrize("may_write", [True, False])
+def test_sync_communicate_oserror_cleans_started_process(monkeypatch, may_write):
+	"""Popen 成功后读取管道失败，不能误报为启动失败或遗留子进程。"""
+	process = MagicMock()
+	process.pid = 4321
+	process.returncode = None
+	process.poll.return_value = None
+	process.communicate.side_effect = OSError("synthetic read failure")
+	monkeypatch.setattr(mcp_server.subprocess, "Popen", lambda *args, **kwargs: process)
+	cleanups = []
+	monkeypatch.setattr(mcp_server, "_cleanup_sync_cli_process", lambda proc: cleanups.append(proc))
+	result = mcp_server._run_boss("apply", "s", "j", may_write=may_write)
+	assert cleanups == [process]
+	assert result["ok"] is False
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["outcome_unknown"] is may_write
+	assert "无法启动" not in result["error"]["message"]
+
+
+def test_sync_spawn_failure_points_at_install(monkeypatch):
+	"""Popen 本身失败才是未启动；不得调用清理或把写操作标为结果未知。"""
+	def fail(*args, **kwargs):
+		raise FileNotFoundError(2, "No such file or directory", "boss")
+
+	monkeypatch.setattr(mcp_server.subprocess, "Popen", fail)
+	cleaned = []
+	monkeypatch.setattr(mcp_server, "_cleanup_sync_cli_process", lambda proc: cleaned.append(proc))
+	result = mcp_server._run_boss("apply", "s", "j")
+	assert cleaned == []
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["outcome_unknown"] is False
+	assert "--boss-bin" in result["error"]["recovery_action"]
+
+
+def test_windows_sync_timeout_uses_taskkill_and_skips_live_pipe_close(monkeypatch):
+	"""Windows 超时清理使用 taskkill/kill，并跳过仍存活 reader thread 的管道 close。"""
+	monkeypatch.setattr(mcp_server.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+	monkeypatch.setattr(mcp_server.os, "name", "nt")
+	monkeypatch.setattr(mcp_server.sys, "platform", "win32")
+	monkeypatch.setattr(mcp_server.signal, "CTRL_BREAK_EVENT", 0x1234, raising=False)
+	class LiveThread:
+		def is_alive(self):
+			return True
+
+	stdout = MagicMock()
+	stdout.closed = False
+	stdout_thread = LiveThread()
+	stderr = MagicMock()
+	stderr.closed = True
+	process = MagicMock()
+	process.pid = 4321
+	process.returncode = None
+	process.poll.return_value = None
+	process.stdout = stdout
+	process.stderr = stderr
+	process.stdin = None
+	process.stdout_thread = stdout_thread
+	process.communicate.side_effect = [
+		subprocess.TimeoutExpired(["boss"], 1.0),
+		subprocess.TimeoutExpired(["boss"], 1.0),
+		subprocess.TimeoutExpired(["boss"], 1.0),
+		subprocess.TimeoutExpired(["boss"], 1.0),
+	]
+	calls = []
+	def fake_popen(cmd, **kwargs):
+		calls.append((cmd, kwargs))
+		return process
+	def fake_run(cmd, **kwargs):
+		calls.append((cmd, kwargs))
+		return MagicMock(returncode=0)
+	monkeypatch.setattr(mcp_server.subprocess, "Popen", fake_popen)
+	# Keep the Popen route selected: _run_boss treats a patched subprocess.run as
+	# an embedding/mock compatibility fallback. Patch taskkill only while the
+	# Windows cleanup helper runs.
+	real_run = subprocess.run
+	real_terminate = mcp_server._terminate_sync_process_tree
+
+	def fake_terminate(proc):
+		mcp_server.subprocess.run = fake_run
+		try:
+			real_terminate(proc)
+		finally:
+			mcp_server.subprocess.run = real_run
+
+	monkeypatch.setattr(mcp_server, "_terminate_sync_process_tree", fake_terminate)
+	monkeypatch.setattr(mcp_server, "_cli_timeout", lambda _args: 1.0)
+	monkeypatch.setattr(mcp_server, "_CHECKPOINT_GRACE_SECONDS", 0.01)
+	monkeypatch.setattr(mcp_server, "_TERMINATE_GRACE_SECONDS", 0.01)
+	result = mcp_server._run_boss("wizard", "--resume", "synthetic")
+	assert result["error"]["code"] == "WORKFLOW_TIMEOUT"
+	popen_kwargs = calls[0][1]
+	assert popen_kwargs["creationflags"] == 0x200
+	taskkill = [call for call in calls if call[0] and call[0][0] == "taskkill"]
+	assert taskkill and taskkill[0][0] == ["taskkill", "/PID", "4321", "/T", "/F"]
+	assert taskkill[0][1]["timeout"] == 10
+	process.kill.assert_called()
+	stdout.close.assert_not_called()
+
+
+def test_merge_partial_output_handles_cumulative_and_incremental():
+	def merge(before, after):
+		return mcp_server._merge_partial_output(before, after)
+
+	assert merge((b"partial", b""), (b"partial+checkpoint", b""))[0] == b"partial+checkpoint"
+	assert merge((b"partial", b""), (b"+checkpoint", b""))[0] == b"partial+checkpoint"
+	assert merge((b"", b""), (b"", b"")) == (b"", b"")
+	assert merge((b"", b"err"), (b"", b"err2")) == (b"", b"err2")
+	assert merge((b"", b"err"), (b"", b"+context")) == (b"", b"err+context")
