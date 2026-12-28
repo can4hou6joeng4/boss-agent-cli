@@ -5,6 +5,7 @@ import os
 import shlex
 import sqlite3
 import time
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -639,6 +640,7 @@ def test_clean_all_risk_is_disclosed_in_help_schema_and_docs(tmp_path):
 	assert "防重记录" in help_result.output
 	assert "重复招呼或发送" in help_result.output
 	assert "不能用于清理单个预约" in help_result.output
+	assert "显式 --days" in help_result.output
 
 	native = SCHEMA_DATA["commands"]["clean"]["options"]["--all"]["description"]
 	assert "防重记录" in native and "重复招呼或发送" in native
@@ -646,11 +648,11 @@ def test_clean_all_risk_is_disclosed_in_help_schema_and_docs(tmp_path):
 	all_description = tool.input_schema["properties"]["all"]["description"]
 	assert "防重记录" in all_description and "重复招呼或发送" in all_description
 	for target in ("--pending-claims", "--pending-recruiter-greet", "--pending-recruiter-location"):
-		assert "不能与 --all / --privacy / --risk-lock / --days 同时使用" in SCHEMA_DATA["commands"]["clean"]["options"][target]["description"]
+		assert "不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用" in SCHEMA_DATA["commands"]["clean"]["options"][target]["description"]
 
 	repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-	zh_doc = open(os.path.join(repo_root, "docs", "commands.md"), encoding="utf-8").read()
-	en_doc = open(os.path.join(repo_root, "docs", "commands.en.md"), encoding="utf-8").read()
+	zh_doc = Path(repo_root, "docs", "commands.md").read_text(encoding="utf-8")
+	en_doc = Path(repo_root, "docs", "commands.en.md").read_text(encoding="utf-8")
 	assert "防重记录" in zh_doc and "不能用于只清理单个预约" in zh_doc
 	assert "deduplication records" in en_doc and "repeat" in en_doc
 	assert "default caches, and history files intact" in en_doc
