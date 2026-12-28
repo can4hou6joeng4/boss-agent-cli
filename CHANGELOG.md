@@ -36,6 +36,17 @@
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
 - 发布工作流的五个 job 都设置了 `timeout-minutes`（`preflight` 30 分钟，其余发布与分发任务各 15 分钟），避免异常挂起长期占用 runner 或卡住发版。
 
+<<<<<<< HEAD
+=======
+### Fixed
+
+- `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
+- 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
+- 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
+- `scripts/quality_baseline.py` 的 ruff/pytest/mypy 子步骤现在有单步超时与总预算，超时会清理整棵子进程树并返回结构化 `timeout` / `deadline_exceeded` 结果；每个输出流仅保留末尾 1 MiB，避免异常输出耗尽内存。
+
+>>>>>>> 34f90661 (fix(scripts): 为质量基线增加有界超时与进程树清理)
 ## [4.2.21] - 2026-12-27
 
 [4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)
