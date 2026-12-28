@@ -53,8 +53,33 @@ _OLLAMA_PULL_STDERR_LIMIT_BYTES = 4096
 _OLLAMA_DRAIN_GRACE_SECONDS = 5.0
 
 
+def _terminate_ollama_pull_process(process: subprocess.Popen[bytes]) -> None:
+	"""终止 `ollama pull` 进程树，并忽略已退出进程的清理竞态。"""
+	if os.name == "nt":
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=10,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		try:
+			process.kill()
+		except OSError:
+			pass
+		return
+	try:
+		os.killpg(process.pid, signal.SIGKILL)
+	except OSError:
+		pass
+
+
 def _run_ollama_pull(model: str) -> tuple[int, str, bool]:
-	"""有界运行 `ollama pull`：超时终止进程树，stderr 仅保留尾部。
+	"""有界运行 `ollama pull`：超时或线程启动失败时清理进程树，stderr 仅保留尾部。
 
 	返回 ``(returncode, stderr_tail, timed_out)``。POSIX 用独立 session 加
 	进程组 SIGKILL 回收后代；Windows 无法可靠枚举已退出父进程的后代，退回
@@ -80,44 +105,35 @@ def _run_ollama_pull(model: str) -> tuple[int, str, bool]:
 				del stderr_tail[:-_OLLAMA_PULL_STDERR_LIMIT_BYTES]
 
 	reader = threading.Thread(target=drain_stderr, daemon=True)
-	reader.start()
+	reader_started = False
 	timed_out = False
 	returncode: int = -1
+	cleanup_process = True
 	try:
+		try:
+			reader.start()
+		except RuntimeError as error:
+			raise OSError("could not start ollama stderr reader thread") from error
+		reader_started = True
 		returncode = process.wait(timeout=_OLLAMA_PULL_TIMEOUT_SECONDS)
+		cleanup_process = False
 	except subprocess.TimeoutExpired:
 		timed_out = True
-		# 超时或进程已退出但后代仍持有 stderr 管道时，终止整棵进程树，
-		# 否则排空线程可能因管道不关闭而阻塞超过宽限期。
-		if os.name == "nt":
-			try:
-				subprocess.run(
-					["taskkill", "/PID", str(process.pid), "/T", "/F"],
-					stdin=subprocess.DEVNULL,
-					stdout=subprocess.DEVNULL,
-					stderr=subprocess.DEVNULL,
-					timeout=10,
-					check=False,
-				)
-			except (OSError, subprocess.SubprocessError):
-				pass
-			try:
-				process.kill()
-			except OSError:
-				pass
-		else:
-			try:
-				os.killpg(process.pid, signal.SIGKILL)
-			except OSError:
-				pass
-		try:
-			process.wait()
-		except OSError:
-			pass
 	finally:
-		reader.join(timeout=_OLLAMA_DRAIN_GRACE_SECONDS)
-		if process.stderr is not None and not reader.is_alive():
-			process.stderr.close()
+		# 超时、等待异常或排空线程启动失败时都要回收进程树，避免残留 ollama 进程。
+		if cleanup_process:
+			_terminate_ollama_pull_process(process)
+			try:
+				process.wait()
+			except OSError:
+				pass
+		if reader_started:
+			reader.join(timeout=_OLLAMA_DRAIN_GRACE_SECONDS)
+		if process.stderr is not None and (not reader_started or not reader.is_alive()):
+			try:
+				process.stderr.close()
+			except OSError:
+				pass
 
 	return returncode, stderr_tail.decode("utf-8", errors="replace"), timed_out
 
