@@ -391,11 +391,13 @@ def _descendants_from_snapshot(
 	seed_pids: set[int],
 	*,
 	root_pid: int,
+	include_root_group: bool = True,
 ) -> set[int]:
 	"""在单份进程快照内展开 seed 的后代，并纳入仍在根进程组的进程。"""
 	parents = {pid: ppid for pid, ppid, _pgid, _command in processes}
 	discovered = set(seed_pids)
-	discovered.update(pid for pid, _ppid, pgid, _command in processes if pgid == root_pid)
+	if include_root_group:
+		discovered.update(pid for pid, _ppid, pgid, _command in processes if pgid == root_pid)
 	changed = True
 	while changed:
 		changed = False
@@ -409,6 +411,8 @@ def _descendants_from_snapshot(
 def _kill_tracked_descendants(
 	root_pid: int,
 	run_marker: str | None = None,
+	*,
+	include_root_group: bool = True,
 ) -> None:
 	"""多轮重扫并 SIGKILL 逃逸后代，避免父进程已退出或清理期间继续派生而漏杀。
 
@@ -424,7 +428,7 @@ def _kill_tracked_descendants(
 		processes = _snapshot_processes(include_environment=bool(run_marker))
 		if not processes:
 			break
-		seed_pids = {root_pid}
+		seed_pids = {root_pid} if include_root_group else set()
 		if run_marker:
 			marker_token = f"{_RUN_MARKER_ENV}={run_marker}"
 			seed_pids.update(
@@ -432,7 +436,12 @@ def _kill_tracked_descendants(
 				for pid, _ppid, _pgid, command in processes
 				if marker_token in command and pid != my_pid and pid > 1
 			)
-		discovered = _descendants_from_snapshot(processes, seed_pids, root_pid=root_pid)
+		discovered = _descendants_from_snapshot(
+			processes,
+			seed_pids,
+			root_pid=root_pid,
+			include_root_group=include_root_group,
+		)
 		discovered.discard(root_pid)
 		discovered.discard(my_pid)
 		discovered.discard(1)
@@ -516,11 +525,21 @@ def _terminate_process_tree(process) -> None:
 	run_marker = getattr(process, "_eval_run_marker", None)
 	force_marker_scan = bool(getattr(process, "_eval_force_marker_scan", False))
 	try:
-		os.killpg(root_pid, signal.SIGKILL)
-	except OSError:
+		process.poll()
+	except (AttributeError, OSError):
 		pass
+	root_alive = getattr(process, "returncode", None) is None
+	if root_alive:
+		try:
+			os.killpg(root_pid, signal.SIGKILL)
+		except OSError:
+			pass
 	if force_marker_scan:
-		_kill_tracked_descendants(root_pid, run_marker)
+		_kill_tracked_descendants(
+			root_pid,
+			run_marker,
+			include_root_group=root_alive,
+		)
 
 
 def _read_stream(stream, chunks, limit, on_limit) -> None:

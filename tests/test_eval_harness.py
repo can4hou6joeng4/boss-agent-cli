@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 import pytest
 
@@ -2323,6 +2324,51 @@ def test_kill_tracked_descendants_rescans_marker_and_kills_late_descendant(monke
 	module._kill_tracked_descendants(100, "token")
 
 	assert killed == [200, 201]
+
+
+def test_kill_tracked_descendants_does_not_seed_reused_root_pid(monkeypatch):
+	"""已退出 runner 的 PID/PGID 被复用时，不得把无关进程纳入清理。"""
+	module = load_eval_module()
+	snapshots = iter(
+		[
+			[
+				(100, 1, 100, "unrelated reused root pid"),
+				(200, 1, 200, "escaped BOSS_AGENT_EVAL_RUN_MARKER=token"),
+				(201, 200, 200, "escaped child"),
+			],
+			[],
+		]
+	)
+	killed: list[int] = []
+	monkeypatch.setattr(module, "_snapshot_processes", lambda **_kwargs: next(snapshots))
+	monkeypatch.setattr(module.os, "getpid", lambda: 999)
+	monkeypatch.setattr(module.os, "kill", lambda pid, _signal: killed.append(pid))
+	monkeypatch.setattr(module.time, "sleep", lambda _seconds: None)
+
+	module._kill_tracked_descendants(100, "token", include_root_group=False)
+
+	assert killed == [200, 201]
+
+
+def test_terminate_process_tree_skips_reused_root_group_after_exit(monkeypatch):
+	"""runner 已退出后不再 killpg 复用的 PID，只做标记后代扫描。"""
+	module = load_eval_module()
+	killpg = Mock()
+	marker_scan = Mock()
+	monkeypatch.setattr(module.os, "killpg", killpg)
+	monkeypatch.setattr(module, "_kill_tracked_descendants", marker_scan)
+
+	process = SimpleNamespace(
+		pid=100,
+		returncode=0,
+		_eval_run_marker="token",
+		_eval_force_marker_scan=True,
+		poll=lambda: None,
+	)
+	module._terminate_process_tree(process)
+
+	killpg.assert_not_called()
+	marker_scan.assert_called_once_with(100, "token", include_root_group=False)
 
 
 @pytest.mark.parametrize(
