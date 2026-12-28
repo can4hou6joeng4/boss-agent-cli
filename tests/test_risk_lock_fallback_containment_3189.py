@@ -78,3 +78,44 @@ def test_write_lock_skips_external_fallback_when_main_fails(
 	assert not (shared / cdp_risk_lock.LOCK_FILENAME).exists(), (
 		"后备位置指向数据目录之外时不得写入，否则会覆盖另一个数据目录的锁"
 	)
+
+
+def test_clear_lock_does_not_unlink_fallback_lock_outside_data_dir(tmp_path: Path) -> None:
+	data_dir = tmp_path / "data"
+	shared = tmp_path / "shared"
+	data_dir.mkdir()
+	shared.mkdir()
+	external = _write_external_lock(shared)
+	os.symlink(str(shared), data_dir / "cache")
+	main_path = cdp_risk_lock.lock_path(data_dir)
+	main_path.write_text("{}", encoding="utf-8")
+
+	assert cdp_risk_lock.clear_lock(data_dir) is True
+
+	assert not main_path.exists()
+	assert external.is_file(), "清理本目录风控锁时不得删除外部目录的锁"
+	assert json.loads(external.read_text(encoding="utf-8"))["reason"] == "ACCOUNT_RISK"
+
+
+def test_clear_lock_returns_false_when_only_external_fallback_exists(tmp_path: Path) -> None:
+	data_dir = tmp_path / "data"
+	shared = tmp_path / "shared"
+	data_dir.mkdir()
+	shared.mkdir()
+	external = _write_external_lock(shared)
+	os.symlink(str(shared), data_dir / "cache")
+
+	assert cdp_risk_lock.clear_lock(data_dir) is False
+	assert external.is_file(), "仅存在外部后备锁时也不得误删"
+
+
+def test_clear_lock_skips_unresolvable_fallback_path(tmp_path: Path) -> None:
+	data_dir = tmp_path / "data"
+	data_dir.mkdir()
+	cache = data_dir / "cache"
+	os.symlink(str(cache), cache)
+	main_path = cdp_risk_lock.lock_path(data_dir)
+	main_path.write_text("{}", encoding="utf-8")
+
+	assert cdp_risk_lock.clear_lock(data_dir) is True
+	assert not main_path.exists()
