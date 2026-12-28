@@ -615,6 +615,7 @@ def test_call_tool_is_error_mirrors_envelope_ok(monkeypatch, ok, expected):
 	result = asyncio.run(mcp_server.call_tool(None, CallToolRequestParams(name="boss_status", arguments={})))
 
 	assert result.is_error is expected
+	assert result.structured_content == json.loads(result.content[0].text)
 	assert json.loads(result.content[0].text)["ok"] is ok
 
 
@@ -649,6 +650,7 @@ def test_call_tool_rejects_unknown_arguments(monkeypatch):
 	payload = json.loads(result.content[0].text)
 	assert result.is_error is True
 	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert result.structured_content == payload
 	assert "dry_run" in payload["error"]["message"]
 
 

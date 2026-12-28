@@ -59,6 +59,7 @@
 
 ### Added
 
+- MCP `tools/list` 与 `boss schema --format mcp-tools` 为全部工具声明统一的七键 JSON 信封 `outputSchema`；`tools/call` 在保留原有 `content[0].text` 的同时返回 `structuredContent`，并延续严格 JSON、孤立代理转义与失败信封语义。
 - Skip governance 识别 pytest 别名、`skip`/`importorskip` 导入、marker 别名及可选依赖跳过，共治理 139 条跳过。
 - Endpoint matching 新增 query/fragment 规范化、method 大小写以及 host/path/method 不匹配的 fail-closed 回归测试。
 

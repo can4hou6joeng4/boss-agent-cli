@@ -106,6 +106,8 @@ def test_call_tool_surrogate_result_keeps_ok_envelope(monkeypatch: pytest.Monkey
 	payload = json.loads(text)
 	assert payload["ok"] is True
 	assert payload["command"] == "status"
+	assert result.structured_content["ok"] is True
+	assert chr(92) + "udcff" in result.structured_content["data"]["name"]
 
 
 # ── 严格 JSON 工具结果（Issue #1391）──────────────────────────────
@@ -186,6 +188,7 @@ def test_call_tool_normalizes_nan_from_cli_wire(monkeypatch: pytest.MonkeyPatch)
 	assert result.is_error is False
 	text = result.content[0].text
 	assert "NaN" not in text
+	assert result.structured_content == _strict_json_loads(text)
 	assert _strict_json_loads(text)["data"]["score"] is None
 
 
@@ -638,8 +641,10 @@ def test_serialization_failure_preserves_boolean_evidence(code, details, expecte
 	with operation_scope(identity_for_name("status")):
 		wire = envelope_error("status", code=code, message="合成错误", details=details, hints={"bad": b"x"})
 		payload = {"ok": False, "command": "status", "error": {"code": code, "details": details}, "hints": b"x"}
-		mcp_wire, final_ok = mcp_server._serialize_tool_result(payload)
+		mcp_wire, final_ok, structured = mcp_server._serialize_tool_result(payload)
 	assert final_ok is False
+	parsed_structured = _strict_json_loads(json.dumps(structured, ensure_ascii=False, allow_nan=False))
+	assert parsed_structured == _strict_json_loads(mcp_wire)
 	for text in (wire, mcp_wire):
 		parsed = _strict_json_loads(text)
 		assert (parsed["ok"], parsed["command"], parsed["schema_version"]) == (False, "status", "2.0")
