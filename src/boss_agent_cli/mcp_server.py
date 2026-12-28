@@ -1067,33 +1067,30 @@ def _run_boss(*args: str, may_write: bool = True) -> dict[str, Any]:
 			return _spawn_failure(args, exc)
 		return _parse_cli_output(args, result.stdout, result.stderr, returncode=result.returncode, may_write=may_write)
 
-	process: subprocess.Popen[bytes] | None = None
+	process: subprocess.Popen[bytes]
 	output: tuple[bytes, bytes] = (b"", b"")
 	timed_out = False
+	popen_kwargs: dict[str, Any] = {
+		"stdin": subprocess.DEVNULL,
+		"stdout": subprocess.PIPE,
+		"stderr": subprocess.PIPE,
+		"env": _boss_child_env(),
+	}
+	if os.name == "nt":
+		popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+	else:
+		popen_kwargs["start_new_session"] = True
 	try:
-		process = subprocess.Popen(
-			cmd,
-			stdin=subprocess.DEVNULL,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			env=_boss_child_env(),
-			start_new_session=os.name != "nt",
-			**(
-				{"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
-				if os.name == "nt"
-				else {}
-			),
-		)
-		try:
-			output = process.communicate(timeout=timeout)
-		except subprocess.TimeoutExpired as exc:
-			timed_out = True
-			output = _stop_sync_cli_process(process, exc, timeout=timeout)
+		process = cast("subprocess.Popen[bytes]", subprocess.Popen(cmd, **popen_kwargs))
 	except OSError as exc:
 		return _spawn_failure(args, exc)
+	try:
+		output = process.communicate(timeout=timeout)
+	except subprocess.TimeoutExpired as exc:
+		timed_out = True
+		output = _stop_sync_cli_process(process, exc, timeout=timeout)
 	if timed_out:
 		return _interrupted_failure(args, "WORKFLOW_TIMEOUT", output[0], may_write=may_write)
-	assert process is not None
 	stdout, stderr = output
 	return _parse_cli_output(
 		args,
