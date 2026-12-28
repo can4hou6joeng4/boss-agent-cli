@@ -363,6 +363,29 @@ def test_wheel_completeness_rejects_missing_runtime_module(verifier):
 		)
 
 
+def test_wheel_completeness_rejects_missing_package_resources(verifier):
+	tracked = {
+		"src/boss_agent_cli/__init__.py",
+		"src/boss_agent_cli/api/boss.yaml",
+		"src/boss_agent_cli/api/recruiter.yaml",
+		"src/boss_agent_cli/py.typed",
+	}
+	with pytest.raises(verifier.VerificationError, match="api/boss.yaml"):
+		verifier.check_wheel_completeness(["boss_agent_cli/__init__.py"], tracked, version=VERSION)
+
+
+def test_wheel_member_paths_ignore_wrong_src_layout(verifier):
+	assert verifier._wheel_member_paths(["src/boss_agent_cli/__init__.py"]) == set()
+	with pytest.raises(verifier.VerificationError, match="wheel 顶层成员布局"):
+		verifier.check_wheel_layout("src/boss_agent_cli/__init__.py", VERSION)
+
+
+def test_artifact_check_rejects_wrong_src_wheel_layout(verifier, tmp_path):
+	make_artifacts(tmp_path, member="src/boss_agent_cli/__init__.py")
+	with pytest.raises(verifier.VerificationError, match="wheel 顶层成员布局"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
 def test_duplicate_wheel_member_is_rejected(verifier, tmp_path):
 	wheel = make_artifacts(tmp_path, member="boss_agent_cli/__init__.py")
 	with zipfile.ZipFile(wheel, "a") as archive:

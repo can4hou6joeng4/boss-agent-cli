@@ -347,17 +347,22 @@ def _wheel_member_paths(names: list[str]) -> set[str]:
 		parts = path.parts
 		if parts[0] == "boss_agent_cli":
 			paths.add("/".join(("src", *parts)))
-		elif not parts[0].startswith("boss_agent_cli-") and not parts[0].endswith(".dist-info"):
-			paths.add("/".join(parts))
 	return paths
 
 
+def check_wheel_layout(name: str, version: str) -> None:
+	"""拒绝 wheel 中包和 dist-info 以外的顶层成员。"""
+	parts = PurePosixPath(name).parts
+	if not parts or parts[0] not in {"boss_agent_cli", f"boss_agent_cli-{version}.dist-info"}:
+		raise VerificationError(f"wheel 顶层成员布局不正确：{name}")
+
+
 def check_wheel_completeness(wheel_names: list[str], tracked: set[str], *, version: str) -> dict[str, Any]:
-	"""要求每个 tracked 运行时模块都进入 wheel（反向完整性校验）。"""
+	"""要求每个 tracked 运行时文件都进入 wheel（反向完整性校验）。"""
 	required = {
 		path
 		for path in tracked
-		if path.startswith("src/boss_agent_cli/") and path.endswith(".py")
+		if path.startswith("src/boss_agent_cli/")
 	}
 	archived = _wheel_member_paths(wheel_names)
 	missing = sorted(required - archived)
@@ -365,7 +370,7 @@ def check_wheel_completeness(wheel_names: list[str], tracked: set[str], *, versi
 		shown = ", ".join(missing[:_SDIST_MISSING_LIMIT])
 		if len(missing) > _SDIST_MISSING_LIMIT:
 			shown += f"；其余 {len(missing) - _SDIST_MISSING_LIMIT} 个已截断"
-		raise VerificationError(f"wheel 缺少 {len(missing)} 个运行时模块：{shown}")
+		raise VerificationError(f"wheel 缺少 {len(missing)} 个运行时文件：{shown}")
 	return {
 		"ok": True,
 		"required_count": len(required),
@@ -425,6 +430,7 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			raise VerificationError(f"wheel 含重复成员：{', '.join(wheel_duplicates[:5])}")
 		for member in wheel_members:
 			check_member(member.filename, version, sdist=False, link=stat.S_ISLNK(member.external_attr >> 16))
+			check_wheel_layout(member.filename, version)
 		member_names.extend(item.filename for item in wheel_members)
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:

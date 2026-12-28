@@ -97,6 +97,10 @@ jobs:
       - name: Build from tracked release inputs
         run: bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"
 
+      - name: Fresh install accepted wheel
+        timeout-minutes: 10
+        run: uv run python scripts/verify_release.py --artifacts dist --fresh-install --python "$RELEASE_PYTHON" --timeout 180 --json
+
       - name: Verify release artifacts
         run: |
           uv run python scripts/verify_release.py --artifacts dist --tag "$GITHUB_REF_NAME" --require-clean --require-master --json
