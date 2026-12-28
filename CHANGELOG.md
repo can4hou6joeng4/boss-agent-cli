@@ -13,10 +13,7 @@
 
 - 爬虫只在可信 HTTPS BOSS 页面执行页面内请求；Cookie 播种要求安全终址并强制 Secure，监听分页参数按已验证响应 URL 匹配。
 - MCP 子进程错误信封现在校验 `message`、`recovery_action`、`details` 与 `hints` 的类型边界，同时保留协议允许的空恢复指引。
-- MCP 子进程错误信封现在校验 `message`、`recovery_action`、`details` 与 `hints` 的类型边界，同时保留协议允许的空恢复指引。
 - MCP 异步 CLI 子进程现在独立启动进程组；超时或取消后代仍持有输出管道时，有界回收整个进程树。
-- Star History 发布作业的 checkout 改用仅有 actions / contents 只读权限的内置令牌，写 PAT 仅注入最终提交与推送步骤。
-- Star History 发布作业的 checkout 改用仅有 actions / contents 只读权限的内置令牌，写 PAT 仅注入最终提交与推送步骤。
 - Star History 发布作业的 checkout 改用仅有 actions / contents 只读权限的内置令牌，写 PAT 仅注入最终提交与推送步骤。
 - 发布校验现在要求 wheel 包含全部已跟踪的运行时文件、拒绝错误顶层布局和归档路径别名，并校验 ZIP CRC 与 sdist 成员类型；tag preflight 在交付前对已构建 wheel 执行有界 fresh-install 与 MCP 探针。
 - `scripts/package_portable.py` 现在在生成便携包前验证 wheel 的 ZIP 完整性、成员路径与布局、重复项及项目元数据；无效输入会被拒绝并保留已有便携包。
