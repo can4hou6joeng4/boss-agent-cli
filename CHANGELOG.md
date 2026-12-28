@@ -4,11 +4,16 @@
 
 ## [Unreleased]
 
+## [4.2.22] - 2026-12-28
+
+[4.2.22 发行说明 / Release notes](docs/releases/4.2.22.md)
+
 ### Fixed
 
 - 贡献者 SVG 生成器在头像响应缺少 `Content-Type` 时按空类型处理并拒绝渲染，不再回退为 `image/png` 绕过头像 MIME 白名单。
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
+- 发布工作流为五个 job 设置 `timeout-minutes`，并加固 `verify_release.py` 超时清理，避免异常挂起占用 runner 或清理时丢失 `VerificationError`。
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - `WorkflowRunner` 在断点写失败叠加时保留原始错误中的 `sent` / `applied` / `greeted` / `request_sent` / `recorded` / `collected` 严格类型证据，避免 `LOCAL_STATE_WRITE_FAILED` 丢失已确认成功、未发出或结果未知的区分依据。
@@ -16,6 +21,11 @@
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 - `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
+- 本地状态写入失败统一返回 `LOCAL_STATE_WRITE_FAILED`（`replay_safe: false`），并在 `error.details` 中用 `sent` / `applied` / `greeted=true`、`request_sent=false` 与 `outcome_unknown=true` 区分平台已确认成功、已证明未发出或明确拒绝、以及结果未知三类路径；wizard 断点写入失败会传播原始 `outcome_unknown` 证据。
+- `boss_clean` 的 `pending_claims` 与显式 `days` 在所有情况下互斥，即使 `all=false` 也会在 MCP 入口前被拒绝；同时保留单独使用 `pending_claims`、`all` 或 `days` 的合法组合。
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
+- 发布清单在推 tag 前重新同步 `master`、确认合并提交一致、检查远端 tag，并用新目录重建和双次验收独立产物。
+- 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
 
 ### Changed
 
@@ -24,12 +34,11 @@
 - `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
 - 发布工作流的五个 job 都设置了 `timeout-minutes`（`preflight` 30 分钟，其余发布与分发任务各 15 分钟），避免异常挂起长期占用 runner 或卡住发版。
+- 开发文档与增量检查脚本统一 Ruff 范围为 `src/ tests/ scripts/ mcp-server/`，并补齐 MCP 服务端文件的增量检查路径。
+- README 将离线测试规模统一为 `14,000+` / `1.4 万` 项，推广素材与文档索引的口径保持一致。
 
 ### Fixed
 
-- `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。
-- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
-- 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
 - 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 
 ## [4.2.21] - 2026-12-27

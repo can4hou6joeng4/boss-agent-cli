@@ -1,6 +1,6 @@
 # boss-agent-cli 推广素材整理
 
-> 本文对应源码版本 `4.2.21`。对外发布前请核对 GitHub Releases 与 PyPI 的公开版本，重建图像并逐页复核。
+> 本文对应源码版本 `4.2.22`。对外发布前请核对 GitHub Releases 与 PyPI 的公开版本，重建图像并逐页复核。
 >
 > 唯一注册平台：BOSS 直聘（`zhipin`）。
 
@@ -108,4 +108,4 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 .venv/bin/boss schema --format mcp-tools | jq '.data.tools | length'
 ```
 
-2026-12-27 的本地核验结果为 `schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令。
+2026-12-28 的本地核验结果为 `schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令。
