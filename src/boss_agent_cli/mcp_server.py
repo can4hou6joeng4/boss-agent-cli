@@ -49,6 +49,7 @@ from boss_agent_cli.output import (
 	serialization_failure_envelope,
 	serialization_safety_markers,
 )
+from boss_agent_cli.schema.tool_policy import MCP_TOOL_OUTPUT_SCHEMA
 from boss_agent_cli.schema.tool_policy import (
 	READ_ONLY_TOOL_NAMES as _READ_ONLY_TOOL_NAMES,
 )
@@ -282,7 +283,12 @@ def _static_read_only(tool: Tool) -> bool:
 #: ``mcp.types.Tool`` 替身没有 ``model_copy``，模块导入不能依赖它。
 def _annotated_tools() -> list[Tool]:
 	return [
-		tool.model_copy(update={"annotations": ToolAnnotations(read_only_hint=_static_read_only(tool))})
+		tool.model_copy(
+			update={
+				"annotations": ToolAnnotations(read_only_hint=_static_read_only(tool)),
+				"output_schema": MCP_TOOL_OUTPUT_SCHEMA,
+			}
+		)
 		for tool in TOOLS
 	]
 
@@ -954,7 +960,7 @@ def _parse_cli_output(
 	)
 
 
-def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
+def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool, Any]:
 	"""把工具结果序列化成可直接放进 ``TextContent`` 的文本。
 
 	平台字段或本地坏文件里可能出现 JSON 合法的孤立代理转义（``\\udcff`` /
@@ -982,10 +988,12 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 			markers = serialization_safety_markers(dict.get(error, "details"), code=dict.get(error, "code"))
 		# 快路径：正常结果与修复前逐字节一致。
 		text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+		structured = json.loads(text)
 		final_ok = payload.get("ok") is True
 	except (TypeError, ValueError, RecursionError):
 		try:
 			text = json.dumps(json_safe_value(payload), ensure_ascii=False, indent=2, allow_nan=False)
+			structured = json.loads(text)
 			final_ok = payload.get("ok") is True
 		except (TypeError, ValueError, RecursionError):
 			command = payload.get("command") if isinstance(payload, dict) else None
@@ -993,13 +1001,40 @@ def _serialize_tool_result(payload: dict[str, Any]) -> tuple[str, bool]:
 			text = json.dumps(
 				fallback_payload, ensure_ascii=False, indent=2, allow_nan=False
 			)
+			structured = json.loads(text)
 			final_ok = False
-	return text.encode("utf-8", "backslashreplace").decode("utf-8"), final_ok
+	text = text.encode("utf-8", "backslashreplace").decode("utf-8")
+	return text, final_ok, _structured_safe_value(structured)
 
 
 def _dumps_tool_result(payload: dict[str, Any]) -> str:
 	"""保留工具结果序列化的字符串兼容接口。"""
 	return _serialize_tool_result(payload)[0]
+
+
+def _structured_safe_value(value: Any) -> Any:
+	"""Return a JSON-serializable copy safe for both Pydantic and strict JSON.
+
+	``_serialize_tool_result`` escapes lone surrogates to literal ``\\udcff``
+	sequences in the text channel.  Structured content must do the same before
+	it enters the SDK model; otherwise ``CallToolResult.model_dump_json`` can
+	fail while encoding UTF-8.
+	"""
+	if isinstance(value, str):
+		return "".join(
+			char.encode("utf-8", "backslashreplace").decode("utf-8")
+			if 0xD800 <= ord(char) <= 0xDFFF
+			else char
+			for char in value
+		)
+	if isinstance(value, dict):
+		return {
+			_structured_safe_value(key): _structured_safe_value(item)
+			for key, item in value.items()
+		}
+	if isinstance(value, (list, tuple)):
+		return [_structured_safe_value(item) for item in value]
+	return value
 
 
 def _invalid_launch_args(args: tuple[str, ...], reason: str) -> dict[str, Any]:
@@ -1246,13 +1281,11 @@ async def list_tools(ctx: Any, params: "PaginatedRequestParams | None" = None) -
 
 
 def _tool_argument_error(tool_name: str, message: str) -> CallToolResult:
+	text = envelope_error(tool_name, code="INVALID_PARAM", message=message, details={"tool": tool_name})
+	structured = _structured_safe_value(json.loads(text))
 	return CallToolResult(
-		content=[
-			TextContent(
-				type="text",
-				text=envelope_error(tool_name, code="INVALID_PARAM", message=message, details={"tool": tool_name}),
-			)
-		],
+		content=[TextContent(type="text", text=text)],
+		structured_content=structured,
 		is_error=True,
 	)
 
@@ -1648,9 +1681,10 @@ async def _call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
 	with operation_scope(identity):
 		result = await _run_boss_async(*args, may_write=_tool_may_write(params.name, arguments))
 		# 最终序列化的 ok 同时决定 MCP 的 is_error，包含降级失败。
-		text, final_ok = _serialize_tool_result(result)
+		text, final_ok, structured = _serialize_tool_result(result)
 		return CallToolResult(
 			content=[TextContent(type="text", text=text)],
+			structured_content=structured,
 			is_error=not final_ok,
 		)
 

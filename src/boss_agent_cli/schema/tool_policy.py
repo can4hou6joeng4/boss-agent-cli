@@ -9,6 +9,34 @@ from __future__ import annotations
 
 from typing import Any
 
+from boss_agent_cli.services.operation_identity import SCHEMA_VERSION
+
+#: Every MCP tool returns the same seven-key JSON envelope.  The schema is
+#: intentionally object-only at the top level for broad MCP client support,
+#: while its child fields preserve the runtime envelope's nullable contract.
+MCP_TOOL_OUTPUT_SCHEMA: dict[str, Any] = {
+	"type": "object",
+	"properties": {
+		"ok": {"type": "boolean"},
+		"schema_version": {"type": "string", "const": SCHEMA_VERSION},
+		"command": {"type": "string"},
+		"data": {},
+		"pagination": {"type": ["object", "null"]},
+		"error": {"type": ["object", "null"]},
+		"hints": {"type": ["object", "null"]},
+	},
+	"required": [
+		"ok",
+		"schema_version",
+		"command",
+		"data",
+		"pagination",
+		"error",
+		"hints",
+	],
+	"additionalProperties": False,
+}
+
 #: 平台请求之外不写任何用户可见本地状态、在超时 / 取消后可以安全重放的工具。
 #: 未列出的工具（包括未来新增的）一律按「可能已产生平台副作用」处理：漏判只读
 #: 只是保守，漏判写操作会让 Agent 直接重试一个可能已经生效的动作（Issue #968）。

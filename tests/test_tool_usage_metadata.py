@@ -138,7 +138,7 @@ def test_schema_cli_output_carries_usage_in_descriptions(tmp_path):
 	assert result.exit_code == 0, result.output
 	assert "工具选择指引" in result.output
 	payload = json.loads(result.output)["data"]["tools"]
-	assert set(payload[0]) == {"name", "description", "inputSchema", "annotations"}
+	assert set(payload[0]) == {"name", "description", "inputSchema", "outputSchema", "annotations"}
 	native = runner.invoke(cli, ["--data-dir", str(tmp_path), "schema"])
 	assert native.exit_code == 0, native.output
 	assert '"usage"' not in native.output

@@ -10,6 +10,7 @@ from mcp.types import Tool
 
 from boss_agent_cli.compliance import restricted_commands
 from boss_agent_cli.schema.availability import availability_note
+from boss_agent_cli.schema.tool_policy import MCP_TOOL_OUTPUT_SCHEMA
 from boss_agent_cli.schema.tool_catalog import (
 	availability_of as _availability_of,  # noqa: F401 - 历史再导出
 	build_schema_with_availability as _build_schema_with_availability,
@@ -101,7 +102,12 @@ def _is_low_risk_blocked_tool(tool_name: str, arguments: dict[str, Any] | None =
 
 
 TOOLS = [
-	Tool(name=tool.name, description=tool.description, input_schema=tool.input_schema)
+	Tool(
+		name=tool.name,
+		description=tool.description,
+		input_schema=tool.input_schema,
+		output_schema=MCP_TOOL_OUTPUT_SCHEMA,
+	)
 	for tool in build_tool_catalog(_SCHEMA_WITH_AVAILABILITY)
 ]
 
