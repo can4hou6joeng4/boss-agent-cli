@@ -14,18 +14,37 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import math
 import os
 import re
+import signal
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Callable, IO, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# 本地单项检查的默认时长上限。完整 quality_baseline（含全量离线测试）可能
+# 在慢机器上持续数分钟，因此默认值偏宽；调用方可用环境变量按需调大。
+DEFAULT_CHECK_TIMEOUT_SECONDS = 900.0
+_CHECK_TIMEOUT_ENV = "BOSS_CHECK_CHANGED_TIMEOUT"
+# 子进程输出上限：防止异常刷屏把内存吃光；失败时保留尾部诊断。
+_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024
+_TASK_KILL_TIMEOUT_SECONDS = 10.0
+# 父进程正常退出后等待读取线程排空的短暂宽限；仍存活说明后代持有管道。
+_NORMAL_DRAIN_SECONDS = 1.0
+_DRAIN_GRACE_SECONDS = 5.0
+
+
+class CheckChangedError(RuntimeError):
+	"""check_changed 的可诊断执行错误。"""
 
 
 @dataclass(frozen=True)
@@ -258,35 +277,46 @@ def _check_key(check: Check) -> str:
 	return "|".join((check.kind, *check.argv))
 
 
-def changed_files(repo: Path, base: str | None, include_untracked: bool = True) -> list[str]:
+def changed_files(
+	repo: Path,
+	base: str | None,
+	include_untracked: bool = True,
+	*,
+	timeout: float | None = None,
+) -> list[str]:
 	"""用 git 取相对基线的改动面；``base`` 为空时用暂存区 / 工作区改动。
 
 	先按 merge-base 求改动，退化时回退到三点 diff；未跟踪的纯新增文件也纳入。
 	"""
+	effective_timeout = _resolve_timeout(timeout)
 	paths: set[str] = set()
 	if base:
-		base_commit = _git_output(repo, ("rev-parse", "--verify", f"{base}^{{commit}}"))
+		base_commit = _git_output(
+			repo,
+			("rev-parse", "--verify", f"{base}^{{commit}}"),
+			timeout=effective_timeout,
+		)
 		if base_commit is None:
 			raise ValueError(f"无效的 base ref：{base}")
 		# merge-base 结果带尾部换行，必须 strip：否则 ``git diff --name-only "<sha>\n"``
 		# 会 rc=128（fatal: ambiguous argument），循环随即退化到三点 diff，而三点 diff
 		# 只比较提交、忽略工作区未提交改动，导致「已保存未提交」的改动被漏检（Issue #3589 根因 B）。
-		merge_base = _git_output(repo, ("merge-base", base, "HEAD"))
+		merge_base = _git_output(repo, ("merge-base", base, "HEAD"), timeout=effective_timeout)
 		merge_base = merge_base.strip() if merge_base else None
 		spec = merge_base or f"{base}...HEAD"
 		for ref in (f"{spec}", f"{base}...HEAD"):
-			out = _git_output(repo, ("diff", "--name-only", ref))
+			out = _git_output(repo, ("diff", "--name-only", ref), timeout=effective_timeout)
 			if out is not None:
 				paths.update(line for line in out.splitlines() if line.strip())
 				break
 	else:
-		out = _git_output(repo, ("diff", "--name-only", "HEAD"))
+		out = _git_output(repo, ("diff", "--name-only", "HEAD"), timeout=effective_timeout)
 		if out is not None:
 			paths.update(line for line in out.splitlines() if line.strip())
 	if include_untracked:
 		# ``-z`` 让路径原样输出、以 NUL 分隔，天然免去空格 / 非 ASCII 的引号与 C 转义；
 		# ``-uall`` 展开未跟踪目录，逐个文件列出而非只报顶层目录。
-		status = _git_output(repo, ("status", "--porcelain", "-z", "-uall"))
+		status = _git_output(repo, ("status", "--porcelain", "-z", "-uall"), timeout=effective_timeout)
 		if status is not None:
 			paths.update(_parse_status_z(status))
 	return sorted(paths)
@@ -318,18 +348,264 @@ def _parse_status_z(status: str) -> set[str]:
 	return paths
 
 
-def _git_output(repo: Path, args: Sequence[str]) -> str | None:
-	proc = subprocess.run(
+def _git_output(repo: Path, args: Sequence[str], *, timeout: float | None = None) -> str | None:
+	effective_timeout = _resolve_timeout(timeout)
+	result = _run_subprocess(
 		("git", *args),
 		cwd=repo,
-		text=True,
-		stdout=subprocess.PIPE,
-		stderr=subprocess.PIPE,
-		check=False,
+		timeout=effective_timeout,
 	)
-	if proc.returncode != 0:
+	if result.timed_out or result.output_truncated:
+		detail = result.stderr.strip().removeprefix("check_changed: ")
+		raise CheckChangedError(detail or f"git {' '.join(args)} 执行失败")
+	if result.returncode != 0:
 		return None
-	return proc.stdout
+	return result.stdout
+
+
+@dataclass(frozen=True)
+class _SubprocessResult:
+	returncode: int
+	stdout: str
+	stderr: str
+	timed_out: bool = False
+	output_truncated: bool = False
+
+
+def _parse_timeout(raw: str) -> float:
+	try:
+		value = float(raw)
+	except (TypeError, ValueError) as exc:
+		raise ValueError("timeout 必须为正数") from exc
+	if not math.isfinite(value) or value <= 0:
+		raise ValueError("timeout 必须为有限正数")
+	return value
+
+
+def _positive_timeout(raw: str) -> float:
+	try:
+		return _parse_timeout(raw)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _resolve_timeout(timeout: float | None = None) -> float:
+	if timeout is not None:
+		if isinstance(timeout, bool):
+			raise CheckChangedError("timeout 必须为有限正数")
+		try:
+			return _parse_timeout(str(timeout))
+		except ValueError as exc:
+			raise CheckChangedError(f"timeout 必须为有限正数：{timeout!r}") from exc
+	raw = os.environ.get(_CHECK_TIMEOUT_ENV, "").strip()
+	if not raw:
+		return DEFAULT_CHECK_TIMEOUT_SECONDS
+	try:
+		return _parse_timeout(raw)
+	except ValueError as exc:
+		raise CheckChangedError(f"{_CHECK_TIMEOUT_ENV} 必须为有限正数，实际是 {raw[:40]!r}") from exc
+
+
+def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
+	"""终止整个子进程组；POSIX 用 SIGKILL，Windows 尽力 taskkill。"""
+	if os.name == "nt":
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=_TASK_KILL_TIMEOUT_SECONDS,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		try:
+			process.kill()
+		except OSError:
+			pass
+		return
+	try:
+		os.killpg(process.pid, signal.SIGKILL)
+	except OSError:
+		pass
+
+
+def _drain_output(
+	stream: IO[bytes],
+	capture: bytearray,
+	limit: int,
+	lock: threading.Lock,
+	on_limit: Callable[[], None],
+) -> None:
+	"""持续排空一条输出流，只保留末尾 limit 字节；首次超限时触发回调。"""
+	seen = 0
+	reported = False
+	while True:
+		try:
+			chunk = stream.read(65536)
+		except (OSError, ValueError):
+			break
+		if not chunk:
+			break
+		seen += len(chunk)
+		with lock:
+			capture.extend(chunk)
+			if len(capture) > limit:
+				del capture[:-limit]
+		if seen > limit and not reported:
+			reported = True
+			on_limit()
+
+
+def _join_threads(threads: Sequence[threading.Thread], timeout: float) -> None:
+	deadline = time.monotonic() + max(0.0, timeout)
+	for thread in threads:
+		remaining = deadline - time.monotonic()
+		if remaining <= 0:
+			break
+		thread.join(timeout=remaining)
+
+
+def _run_subprocess(
+	argv: Sequence[str],
+	*,
+	cwd: Path,
+	env: dict[str, str] | None = None,
+	timeout: float | None = None,
+	output_limit: int | None = None,
+) -> _SubprocessResult:
+	"""有界执行外部命令：超时回收进程树，输出限制在内存上限内。
+
+	POSIX 使用独立会话 / 进程组，超时或输出超限时 ``killpg(SIGKILL)`` 回收
+	仍持有管道的后代；Windows 使用 ``taskkill /T /F`` 尽力清理。已知限制：
+	Windows 父进程先退出时可能残留孤立后代，由清理超时兜底，不会阻塞调用方。
+	"""
+	try:
+		effective_timeout = _resolve_timeout(timeout)
+	except CheckChangedError as exc:
+		return _SubprocessResult(2, "", f"check_changed: {exc}")
+	limit = _OUTPUT_LIMIT_BYTES if output_limit is None else output_limit
+	if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+		return _SubprocessResult(2, "", "check_changed: 输出上限必须是正整数")
+	popen_kwargs: dict[str, Any] = {
+		"stdin": subprocess.DEVNULL,
+		"cwd": cwd,
+		"env": env,
+		"stdout": subprocess.PIPE,
+		"stderr": subprocess.PIPE,
+	}
+	if os.name == "nt":
+		popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+	else:
+		popen_kwargs["start_new_session"] = True
+	try:
+		process = subprocess.Popen(tuple(argv), **popen_kwargs)
+	except OSError as exc:
+		return _SubprocessResult(1, "", f"无法启动外部命令 {argv[0]}: {exc}")
+
+	stdout_capture = bytearray()
+	stderr_capture = bytearray()
+	stdout_lock = threading.Lock()
+	stderr_lock = threading.Lock()
+	limit_exceeded = threading.Event()
+	limit_lock = threading.Lock()
+
+	def trigger_limit() -> None:
+		with limit_lock:
+			if limit_exceeded.is_set():
+				return
+			limit_exceeded.set()
+		_terminate_process_tree(process)
+
+	reader_pairs: list[tuple[threading.Thread, IO[bytes] | None]] = []
+	if process.stdout is not None:
+		reader_pairs.append(
+			(
+				threading.Thread(
+					target=_drain_output,
+					args=(process.stdout, stdout_capture, limit, stdout_lock, trigger_limit),
+					daemon=True,
+				),
+				process.stdout,
+			)
+		)
+	if process.stderr is not None:
+		reader_pairs.append(
+			(
+				threading.Thread(
+					target=_drain_output,
+					args=(process.stderr, stderr_capture, limit, stderr_lock, trigger_limit),
+					daemon=True,
+				),
+				process.stderr,
+			)
+		)
+	started: list[threading.Thread] = []
+	startup_error: str | None = None
+	timed_out = False
+	try:
+		try:
+			for thread, _stream in reader_pairs:
+				thread.start()
+				started.append(thread)
+		except RuntimeError as exc:
+			startup_error = f"check_changed: 无法启动输出读取线程: {exc}"
+		else:
+			try:
+				process.wait(timeout=effective_timeout)
+			except subprocess.TimeoutExpired:
+				timed_out = True
+			except OSError as exc:
+				startup_error = f"check_changed: 等待外部命令失败: {exc}"
+	finally:
+		abnormal = (
+			startup_error is not None
+			or timed_out
+			or limit_exceeded.is_set()
+			or process.poll() is None
+		)
+		if abnormal:
+			_terminate_process_tree(process)
+		else:
+			# 父进程正常退出后先给读取线程一个短暂排空机会；仍存活说明后代
+			# 继承了输出管道，终止整棵进程树让管道关闭，避免无限阻塞。
+			_join_threads(started, _NORMAL_DRAIN_SECONDS)
+			if any(thread.is_alive() for thread in started):
+				_terminate_process_tree(process)
+		try:
+			process.wait(timeout=_DRAIN_GRACE_SECONDS)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		_join_threads(started, _DRAIN_GRACE_SECONDS)
+		for thread, stream in reader_pairs:
+			if stream is not None and (thread not in started or not thread.is_alive()):
+				try:
+					stream.close()
+				except OSError:
+					pass
+
+	with stdout_lock:
+		stdout = bytes(stdout_capture).decode("utf-8", errors="replace")
+	with stderr_lock:
+		stderr = bytes(stderr_capture).decode("utf-8", errors="replace")
+	truncated = limit_exceeded.is_set()
+	if startup_error is not None:
+		stderr = f"{startup_error}\n{stderr}".rstrip() if stderr.strip() else startup_error
+		returncode = 1
+	else:
+		returncode = process.returncode if isinstance(process.returncode, int) else 1
+		if truncated:
+			stderr = f"check_changed: 命令输出超过 {limit} 字节上限，已停止并清理进程树\n{stderr}".rstrip()
+		elif timed_out:
+			stderr = f"check_changed: 命令超时（{effective_timeout:g} 秒），已终止进程树\n{stderr}".rstrip()
+	return _SubprocessResult(
+		returncode,
+		stdout,
+		stderr,
+		timed_out=timed_out,
+		output_truncated=truncated,
+	)
 
 
 def _resolve_command(argv: Sequence[str]) -> tuple[str, ...]:
@@ -340,84 +616,65 @@ def _resolve_command(argv: Sequence[str]) -> tuple[str, ...]:
 	return tuple(argv)
 
 
-def run_check(check: Check, repo: Path, base: str | None) -> tuple[bool, str, str]:
+def run_check(
+	check: Check,
+	repo: Path,
+	base: str | None,
+	timeout: float | None = None,
+) -> tuple[bool, str, str]:
 	"""执行单条检查，返回 ``(ok, stdout, stderr)``。"""
+	try:
+		effective_timeout = _resolve_timeout(timeout)
+	except CheckChangedError as exc:
+		return False, "", f"check_changed: {exc}"
 	env = os.environ.copy()
 	env.setdefault("PYTHONUTF8", "1")
 	env.update(check.env)
 	if check.kind == "smoke":
 		env["BOSS_SMOKE_DRY_RUN"] = "1"
 	if check.kind == "pytest":
-		proc = subprocess.run(
-			_resolve_command(("pytest", "-q", *check.argv)),
-			cwd=repo,
-			env=env,
-			text=True,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			check=False,
-		)
+		argv = _resolve_command(("pytest", "-q", *check.argv))
 	elif check.kind == "smoke":
-		proc = subprocess.run(
-			_resolve_command(("python", "scripts/smoke_p0.py")),
-			cwd=repo,
-			env=env,
-			text=True,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			check=False,
-		)
+		argv = _resolve_command(("python", "scripts/smoke_p0.py"))
 	elif check.kind == "quality":
-		proc = subprocess.run(
-			_resolve_command(("python", "scripts/quality_baseline.py")),
-			cwd=repo,
-			env=env,
-			text=True,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			check=False,
-		)
+		argv = _resolve_command(("python", "scripts/quality_baseline.py"))
 	elif check.kind == "lock":
-		proc = subprocess.run(
-			_resolve_command(("lock", "--check")) if not shutil.which("uv") else ("uv", "lock", "--check"),
-			cwd=repo,
-			env=env,
-			text=True,
-			stdout=subprocess.PIPE,
-			stderr=subprocess.PIPE,
-			check=False,
-		)
+		argv = _resolve_command(("lock", "--check")) if not shutil.which("uv") else ("uv", "lock", "--check")
 	elif check.kind == "gitdiff":
 		commands = [("git", "diff", "--check"), ("git", "diff", "--cached", "--check")]
 		if base:
-			merge_base = _git_output(repo, ("merge-base", base, "HEAD"))
+			try:
+				merge_base = _git_output(
+					repo,
+					("merge-base", base, "HEAD"),
+					timeout=effective_timeout,
+				)
+			except CheckChangedError as exc:
+				return False, "", f"check_changed: {exc}"
 			spec = merge_base.strip() if merge_base and merge_base.strip() else base
 			commands.append(("git", "diff", "--check", spec))
 		outputs: list[str] = []
 		errors: list[str] = []
-		returncodes: list[int] = []
+		ok = True
 		for command in commands:
-			proc = subprocess.run(
+			result = _run_subprocess(
 				command,
 				cwd=repo,
 				env=env,
-				text=True,
-				stdout=subprocess.PIPE,
-				stderr=subprocess.PIPE,
-				check=False,
+				timeout=effective_timeout,
 			)
-			returncodes.append(proc.returncode)
-			outputs.append(proc.stdout)
-			errors.append(proc.stderr)
-		return (
-			all(returncode == 0 for returncode in returncodes),
-			"".join(outputs),
-			"".join(errors),
-		)
+			outputs.append(result.stdout)
+			errors.append(result.stderr)
+			if result.returncode != 0 or result.timed_out or result.output_truncated:
+				ok = False
+		return ok, "".join(outputs), "".join(errors)
 	elif check.kind == "receipt":
 		# 回执 tag 校验：check_receipt_tags.py 的 --changed-files 契约是「一个文件、每行一个路径」，
 		# 因此把过滤出的回执路径写进临时文件再传路径，而非把路径列表当值传入（Issue #3590）。
-		changed = changed_files(repo, base, include_untracked=True)
+		try:
+			changed = changed_files(repo, base, include_untracked=True, timeout=effective_timeout)
+		except CheckChangedError as exc:
+			return False, "", f"check_changed: {exc}"
 		filtered = [
 			p
 			for p in changed
@@ -429,31 +686,34 @@ def run_check(check: Check, repo: Path, base: str | None) -> tuple[bool, str, st
 			listing.write("\n".join(filtered))
 			listing_path = listing.name
 		try:
-			proc = subprocess.run(
-				_resolve_command(
-					(
-						"python",
-						"scripts/check_receipt_tags.py",
-						"--changed-files",
-						listing_path,
-						"--print-only",
-					)
-				),
-				cwd=repo,
-				env=env,
-				text=True,
-				stdout=subprocess.PIPE,
-				stderr=subprocess.PIPE,
-				check=False,
+			argv = _resolve_command(
+				(
+					"python",
+					"scripts/check_receipt_tags.py",
+					"--changed-files",
+					listing_path,
+					"--print-only",
+				)
 			)
+			result = _run_subprocess(argv, cwd=repo, env=env, timeout=effective_timeout)
 		finally:
 			try:
 				os.unlink(listing_path)
 			except OSError:
 				pass
+		return _result_tuple(result)
 	else:  # pragma: no cover - 防御性分支
 		return False, "", f"unknown check kind: {check.kind}"
-	return proc.returncode == 0, proc.stdout, proc.stderr
+	result = _run_subprocess(argv, cwd=repo, env=env, timeout=effective_timeout)
+	return _result_tuple(result)
+
+
+def _result_tuple(result: _SubprocessResult) -> tuple[bool, str, str]:
+	return (
+		result.returncode == 0 and not result.timed_out and not result.output_truncated,
+		result.stdout,
+		result.stderr,
+	)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -475,6 +735,12 @@ def build_parser() -> argparse.ArgumentParser:
 		default=None,
 		help="git 仓库路径（默认脚本所在仓库根）",
 	)
+	parser.add_argument(
+		"--timeout",
+		type=_positive_timeout,
+		default=None,
+		help=f"单项检查超时秒数（默认 {DEFAULT_CHECK_TIMEOUT_SECONDS:g}；也可用 {_CHECK_TIMEOUT_ENV}）",
+	)
 	return parser
 
 
@@ -483,9 +749,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 	repo = Path(args.repo) if args.repo else ROOT
 	base = args.base or None
 	try:
-		changed = changed_files(repo, base)
+		effective_timeout = _resolve_timeout(args.timeout)
+		changed = changed_files(repo, base, timeout=effective_timeout)
 	except ValueError as error:
 		print(str(error), file=sys.stderr)
+		return 2
+	except CheckChangedError as exc:
+		print(f"check_changed: {exc}", file=sys.stderr)
 		return 2
 	if not changed:
 		print(f"无改动面（base={base or 'worktree'}），不执行任何检查。")
@@ -521,7 +791,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 	print()
 	failures = 0
 	for check in selected.checks:
-		ok, stdout, stderr = run_check(check, repo, base)
+		ok, stdout, stderr = run_check(check, repo, base, timeout=effective_timeout)
 		status = "ok" if ok else "failed"
 		print(f"[{status}] {check.label}")
 		if stdout.strip():

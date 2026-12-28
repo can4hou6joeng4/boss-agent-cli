@@ -26,9 +26,15 @@ uv run python scripts/check_changed.py                 # 相对 origin/master �
 uv run python scripts/check_changed.py --list-only     # 只列出将执行的检查与原因，不真跑
 uv run python scripts/check_changed.py --base ""       # 只看工作区 / 暂存区改动
 uv run python scripts/check_changed.py --base <ref>    # 指定基线 ref
+uv run python scripts/check_changed.py --timeout 300   # 单项检查超时秒数（默认 900）
 ```
 
 映射规则与 `CONTRIBUTING.md` 的分层检查矩阵一一对应；命令面改动命中 `mcp_server.py` 或 `mcp-server/server.py` 时也会追加 MCP 协议测试。改动文件未命中任何面时不执行检查（本地无需重复已由 CI 覆盖的全量）。
+每项外部命令都有执行时长、输出字节与进程树回收上限：超时默认 900 秒，可用 `--timeout` 或
+`BOSS_CHECK_CHANGED_TIMEOUT` 调整（非正数或非有限值会以退出码 2 报错）；stdout / stderr
+各只保留末尾最多 16 MiB。超时或超限时停止子进程及其后代并返回非零诊断，不会无限阻塞
+本地门禁。POSIX 用独立会话回收整个进程组；Windows 用 `taskkill /T /F` 尽力清理，父进程
+先退出时可能残留孤立后代。
 
 ## release_receipt.py
 
