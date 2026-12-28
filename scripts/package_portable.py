@@ -18,19 +18,55 @@
 from __future__ import annotations
 
 import argparse
+import math
+import os
+import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Sequence
+from typing import IO, Any, Final, Sequence
 
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 DEFAULT_PLATFORM: Final = "macos-arm64"
+# uv build 可能首次下载构建依赖；默认 10 分钟上限，并允许通过 CLI / 环境变量调整。
+DEFAULT_BUILD_TIMEOUT_SECONDS: Final = 600.0
+_MAX_BUILD_TIMEOUT_SECONDS: Final = 86400.0
+_BUILD_TIMEOUT_ENV: Final = "BOSS_PORTABLE_BUILD_TIMEOUT"
+_BUILD_COMMAND: Final = ("uv", "build", "--wheel")
+# 每条输出流只保留尾部用于诊断，避免异常刷屏把内存吃光。
+_OUTPUT_LIMIT_BYTES: Final = 1 * 1024 * 1024
+_DIAGNOSTIC_TAIL_LINES: Final = 12
+_DIAGNOSTIC_LINE_LIMIT: Final = 300
+_TASK_KILL_TIMEOUT_SECONDS: Final = 10.0
+_KILL_WAIT_SECONDS: Final = 5.0
+# 父进程正常退出后先短暂等待管道 EOF；超过仍未关闭说明后代继承了管道，
+# 立即回收进程组，而不是把完整清理宽限耗在正常路径。
+_EXIT_DRAIN_GRACE_SECONDS: Final = 0.2
+_DRAIN_GRACE_SECONDS: Final = 5.0
+_REDACTED: Final = "[REDACTED]"
+_ASCII_KEY_BOUNDARY: Final = r"(?:(?<![A-Za-z0-9])|(?-i:(?<=[a-z])(?=[A-Z])))"
+_TEXT_VALUE_TERMINATORS: Final = r"\s,;，。、；：（）「」『』【】《》！？…—"
+_URL_USERINFO: Final = re.compile(r"(?P<prefix>[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]*:)(?P<userinfo>[^\s]*)")
+_HOST_AFTER_USERINFO: Final = re.compile(
+	r"(?:(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z0-9\-]+(?::[0-9]+)?"
+	r"|[A-Za-z0-9][A-Za-z0-9\-]*:[0-9]+"
+	r"|localhost(?::[0-9]+)?"
+	r"|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::[0-9]+)?)(?![\w.\-:])"
+)
+_LOOSE_HOST_AFTER_USERINFO: Final = re.compile(
+	r"(?:[A-Za-z0-9][A-Za-z0-9.\-]*(?::[0-9]+)?|\[[0-9A-Fa-f:.]+(?:%25[A-Za-z0-9._~-]+)?\](?::[0-9]+)?)(?![\w.\-:])"
+)
+_IDNA_LABEL: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_URL_TOKEN_USERINFO: Final = re.compile(r"(?P<prefix>[A-Za-z][A-Za-z0-9+.\-]*://)(?P<userinfo>[^\s:/@]+@[^\s]+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +75,7 @@ class PortableConfig:
 	output_root: Path
 	platform: str
 	wheel_path: Path | None = None
+	timeout: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +87,49 @@ class PortableBuildResult:
 
 class PortableBuildError(Exception):
 	"""Raised when the portable package cannot be built."""
+
+
+@dataclass(frozen=True, slots=True)
+class _BuildCommandResult:
+	returncode: int
+	stdout: bytes
+	stderr: bytes
+	stdout_truncated: bool
+	stderr_truncated: bool
+	timed_out: bool
+
+
+class _TailBuffer:
+	"""线程安全的有界尾部缓冲：内存占用不超过 ``limit`` 字节。"""
+
+	def __init__(self, limit: int) -> None:
+		self._limit = limit
+		self._buffer = bytearray()
+		self._lock = threading.Lock()
+		self.truncated = False
+
+	def append(self, chunk: bytes) -> None:
+		if not chunk:
+			return
+		with self._lock:
+			if len(chunk) > self._limit:
+				self._buffer = bytearray(chunk[-self._limit :])
+				self.truncated = True
+				return
+			if len(chunk) == self._limit:
+				if self._buffer:
+					self.truncated = True
+				self._buffer = bytearray(chunk)
+				return
+			self._buffer.extend(chunk)
+			overflow = len(self._buffer) - self._limit
+			if overflow > 0:
+				del self._buffer[:overflow]
+				self.truncated = True
+
+	def snapshot_with_truncation(self) -> tuple[bytes, bool]:
+		with self._lock:
+			return bytes(self._buffer), self.truncated
 
 
 def parse_project_version(pyproject_path: Path) -> str:
@@ -90,7 +170,7 @@ def create_portable_bundle(config: PortableConfig) -> PortableBuildResult:
 	project_root = config.project_root.resolve()
 	version = parse_project_version(project_root / "pyproject.toml")
 	# 先校验再删除：--wheel 路径写错或版本不符时不能把上一份可用包删掉。
-	wheel_path = config.wheel_path or _build_wheel(project_root, version)
+	wheel_path = config.wheel_path or _build_wheel(project_root, version, timeout=config.timeout)
 	wheel_path = _validated_wheel(wheel_path, version)
 	bundle_name = f"boss-agent-cli-{version}"
 	bundle_dir = config.output_root / bundle_name
@@ -124,17 +204,17 @@ def create_portable_bundle(config: PortableConfig) -> PortableBuildResult:
 	return PortableBuildResult(bundle_dir=bundle_dir, archive_path=archive_path, wheel_path=wheel_path)
 
 
-def _build_wheel(project_root: Path, version: str) -> Path:
-	result = subprocess.run(
-		["uv", "build", "--wheel"],
-		cwd=project_root,
-		check=False,
-		text=True,
-		stdout=subprocess.PIPE,
-		stderr=subprocess.PIPE,
-	)
+def _build_wheel(project_root: Path, version: str, *, timeout: float | None = None) -> Path:
+	effective_timeout = _resolve_timeout(timeout)
+	result = _run_build_command(project_root, effective_timeout)
+	if result.timed_out:
+		diagnostic = _bounded_diagnostic(result)
+		message = f"uv build --wheel 超时（{effective_timeout:g} 秒），已终止进程树"
+		raise PortableBuildError(f"{message}：{diagnostic}" if diagnostic else message)
 	if result.returncode != 0:
-		raise PortableBuildError(result.stderr.strip() or result.stdout.strip() or "uv build --wheel failed")
+		diagnostic = _bounded_diagnostic(result)
+		message = f"uv build --wheel 失败，退出码 {result.returncode}"
+		raise PortableBuildError(f"{message}：{diagnostic}" if diagnostic else message)
 	# 只挑当前版本：dist/ 里残留的旧 wheel 可能 mtime 更新（恢复的产物、时钟偏移）。
 	wheels = sorted(
 		(project_root / "dist").glob(f"boss_agent_cli-{version}-*.whl"),
@@ -143,6 +223,324 @@ def _build_wheel(project_root: Path, version: str) -> Path:
 	if not wheels:
 		raise PortableBuildError(f"uv build 没有产出 {version} 的 boss_agent_cli wheel")
 	return wheels[-1]
+
+
+def _validate_timeout(value: object) -> float:
+	if isinstance(value, bool) or not isinstance(value, (int, float)):
+		raise PortableBuildError("timeout 必须为有限正数")
+	timeout = float(value)
+	if not math.isfinite(timeout) or timeout <= 0:
+		raise PortableBuildError("timeout 必须为有限正数")
+	if timeout > _MAX_BUILD_TIMEOUT_SECONDS:
+		raise PortableBuildError(f"timeout 不得超过 {_MAX_BUILD_TIMEOUT_SECONDS:g} 秒")
+	return timeout
+
+
+def _resolve_timeout(timeout: float | None) -> float:
+	if timeout is not None:
+		return _validate_timeout(timeout)
+	raw = os.environ.get(_BUILD_TIMEOUT_ENV, "").strip()
+	if not raw:
+		return DEFAULT_BUILD_TIMEOUT_SECONDS
+	try:
+		value = float(raw)
+	except ValueError as exc:
+		raise PortableBuildError(
+			f"{_BUILD_TIMEOUT_ENV} 必须是 (0, {_MAX_BUILD_TIMEOUT_SECONDS:g}] 内的有限秒数"
+		) from exc
+	try:
+		return _validate_timeout(value)
+	except PortableBuildError as exc:
+		raise PortableBuildError(f"{_BUILD_TIMEOUT_ENV} 无效：{exc}") from exc
+
+
+def _positive_timeout(raw: str) -> float:
+	try:
+		return _validate_timeout(float(raw))
+	except (ValueError, PortableBuildError) as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _terminate_process_tree(process: subprocess.Popen[bytes]) -> None:
+	"""终止 uv build 进程树；POSIX 用进程组 SIGKILL，Windows 尽力 taskkill。
+
+	已知限制：Windows 父进程先退出时 ``taskkill /T`` 可能漏掉已孤立的后代，
+	只能靠 kill 后等待宽限和输出线程上限兜底，不保证回收全部残留进程。
+	"""
+	if os.name == "nt":
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=_TASK_KILL_TIMEOUT_SECONDS,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		try:
+			process.kill()
+		except OSError:
+			pass
+		return
+	try:
+		os.killpg(process.pid, signal.SIGKILL)
+	except OSError:
+		pass
+
+
+def _drain_stream(stream: IO[bytes], sink: _TailBuffer) -> None:
+	try:
+		while True:
+			chunk = stream.read(65536)
+			if not chunk:
+				break
+			sink.append(chunk)
+	except (OSError, ValueError):
+		pass
+
+
+def _wait_for_exit(process: subprocess.Popen[bytes]) -> None:
+	try:
+		process.wait(timeout=_KILL_WAIT_SECONDS)
+	except (OSError, subprocess.SubprocessError):
+		pass
+
+
+def _join_threads(threads: Sequence[threading.Thread], timeout: float) -> None:
+	deadline = time.monotonic() + timeout
+	for thread in threads:
+		remaining = max(0.0, deadline - time.monotonic())
+		thread.join(timeout=remaining)
+
+
+def _run_build_command(project_root: Path, timeout: float) -> _BuildCommandResult:
+	"""有界执行 ``uv build --wheel``：超时/清理异常时回收进程树，输出只留尾部。"""
+	popen_kwargs: dict[str, Any] = {
+		"cwd": project_root,
+		"stdin": subprocess.DEVNULL,
+		"stdout": subprocess.PIPE,
+		"stderr": subprocess.PIPE,
+	}
+	if os.name == "nt":
+		popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+	else:
+		popen_kwargs["start_new_session"] = True
+	try:
+		process = subprocess.Popen(list(_BUILD_COMMAND), **popen_kwargs)
+	except OSError as exc:
+		raise PortableBuildError(f"无法启动 {' '.join(_BUILD_COMMAND)}：{exc}") from exc
+
+	stdout = _TailBuffer(_OUTPUT_LIMIT_BYTES)
+	stderr = _TailBuffer(_OUTPUT_LIMIT_BYTES)
+	stream_readers = [
+		(process.stdout, threading.Thread(target=_drain_stream, args=(process.stdout, stdout), daemon=True)),
+		(process.stderr, threading.Thread(target=_drain_stream, args=(process.stderr, stderr), daemon=True)),
+	]
+	started: list[threading.Thread] = []
+	timed_out = False
+	try:
+		try:
+			for _stream, thread in stream_readers:
+				thread.start()
+				started.append(thread)
+		except RuntimeError as exc:
+			_terminate_process_tree(process)
+			_wait_for_exit(process)
+			_join_threads(started, _DRAIN_GRACE_SECONDS)
+			process.returncode = 1
+			raise PortableBuildError(f"uv build 无法启动输出读取线程：{exc}") from exc
+		try:
+			process.wait(timeout=timeout)
+		except subprocess.TimeoutExpired:
+			timed_out = True
+			_terminate_process_tree(process)
+			_wait_for_exit(process)
+		except OSError as exc:
+			raise PortableBuildError(f"等待 uv build --wheel 失败：{exc}") from exc
+		except subprocess.SubprocessError as exc:
+			raise PortableBuildError(f"等待 uv build --wheel 失败：{exc}") from exc
+
+		# 父进程已退出但后代仍持有输出管道时，读取线程不会自行结束。先给一个
+		# 极短 EOF 窗口，随后立即回收进程组；正常无后代的 uv build 不会为此等待。
+		if not timed_out:
+			_join_threads(started, _EXIT_DRAIN_GRACE_SECONDS)
+		if timed_out or any(thread.is_alive() for thread in started):
+			if not timed_out:
+				_terminate_process_tree(process)
+				_wait_for_exit(process)
+			_join_threads(started, _DRAIN_GRACE_SECONDS)
+	finally:
+		if process.poll() is None:
+			_terminate_process_tree(process)
+			_wait_for_exit(process)
+		for stream, thread in stream_readers:
+			if stream is None or thread.is_alive():
+				continue
+			try:
+				stream.close()
+			except OSError:
+				pass
+
+	returncode = process.returncode if isinstance(process.returncode, int) else 1
+	stdout_bytes, stdout_truncated = stdout.snapshot_with_truncation()
+	stderr_bytes, stderr_truncated = stderr.snapshot_with_truncation()
+	return _BuildCommandResult(
+		returncode=returncode,
+		stdout=stdout_bytes,
+		stderr=stderr_bytes,
+		stdout_truncated=stdout_truncated,
+		stderr_truncated=stderr_truncated,
+		timed_out=timed_out,
+	)
+
+
+def _loose_host_after_userinfo_matches(host: str) -> bool:
+	authority, separator, _ = host.partition("/")
+	if not separator:
+		authority, separator, _ = host.partition("?")
+	if not separator:
+		authority, separator, _ = host.partition("#")
+	if not authority or "@" in authority:
+		return False
+	if _LOOSE_HOST_AFTER_USERINFO.match(authority) is not None:
+		return True
+	if any(char in authority for char in "[]\\") or authority.count(":") > 1:
+		return False
+	name, separator, port = authority.partition(":")
+	if separator and (not port.isascii() or not port.isdigit() or int(port) > 65535):
+		return False
+	if not name:
+		return False
+	try:
+		ascii_name = name.encode("idna").decode("ascii")
+	except UnicodeError:
+		return False
+	return all(_IDNA_LABEL.fullmatch(label) for label in ascii_name.split("."))
+
+
+def _strict_host_after_userinfo_matches(host: str) -> bool:
+	if _HOST_AFTER_USERINFO.match(host) is not None:
+		return True
+	authority, separator, _ = host.partition("/")
+	if not separator:
+		authority, separator, _ = host.partition("?")
+	if not separator:
+		authority, separator, _ = host.partition("#")
+	if not authority or "@" in authority:
+		return False
+	if any(char in authority for char in "[]\\") or authority.count(":") > 1:
+		return False
+	name, separator, port = authority.partition(":")
+	if separator:
+		if not port.isascii() or not port.isdigit() or int(port) > 65535:
+			return False
+	elif name.lower() == "localhost":
+		return True
+	if not name:
+		return False
+	try:
+		ascii_name = name.encode("idna").decode("ascii")
+	except UnicodeError:
+		return False
+	labels = ascii_name.split(".")
+	if len(labels) < 2:
+		return False
+	return all(_IDNA_LABEL.fullmatch(label) for label in labels)
+
+
+def _redact_url_userinfo(match: re.Match[str]) -> str:
+	userinfo = match.group("userinfo")
+	for at in (position for position, char in enumerate(userinfo) if char == "@"):
+		if at <= 0:
+			continue
+		password, host = userinfo[:at], userinfo[at + 1 :]
+		if "/" in password or "@" in password:
+			if not _strict_host_after_userinfo_matches(host) and not (
+				"@" in password and _loose_host_after_userinfo_matches(host)
+			):
+				continue
+		elif not _loose_host_after_userinfo_matches(host):
+			continue
+		return f"{match.group('prefix')}{_REDACTED}@{host}"
+	return match.group(0)
+
+
+def _redact_token_userinfo(match: re.Match[str]) -> str:
+	userinfo = match.group("userinfo")
+	authority_end = len(userinfo)
+	for marker in "/?#":
+		position = userinfo.find(marker)
+		if position >= 0:
+			authority_end = min(authority_end, position)
+	at = userinfo[:authority_end].rfind("@")
+	host = userinfo[at + 1 :]
+	if at <= 0 or not _loose_host_after_userinfo_matches(host):
+		return match.group(0)
+	return f"{match.group('prefix')}{_REDACTED}@{host}"
+
+
+def _redact_diagnostic(line: str) -> str:
+	"""抹掉一行诊断里的常见凭据形态，必须在截断之前调用。"""
+	line = _URL_USERINFO.sub(_redact_url_userinfo, line)
+	line = _URL_TOKEN_USERINFO.sub(_redact_token_userinfo, line)
+	line = re.sub(r"(?<![\w./-])[^\s/:@]+:[^\s/@]+@", f"{_REDACTED}@", line)
+	line = re.sub(
+		r"(?i)\b(authorization\s*:\s*basic)\s+[A-Za-z0-9+/=_-]{4,}",
+		r"\1 [REDACTED]",
+		line,
+	)
+	line = re.sub(
+		rf"(?i){_ASCII_KEY_BOUNDARY}(?P<key>(?:set-)?cookie)\s*:\s*[^{_TEXT_VALUE_TERMINATORS}]+",
+		r"\g<key>: [REDACTED]",
+		line,
+	)
+	line = re.sub(
+		rf"(?i){_ASCII_KEY_BOUNDARY}(?P<key>[A-Za-z0-9_.-]*(?:_TOKEN|_SECRET|_KEY|_COOKIE|_PASSWORD|_PASSWD))\s*=\s*[^{_TEXT_VALUE_TERMINATORS}&;]*",
+		r"\g<key>=[REDACTED]",
+		line,
+	)
+	line = re.sub(
+		rf"(?i){_ASCII_KEY_BOUNDARY}(?P<key>[A-Za-z0-9_.-]*CREDENTIAL[A-Za-z0-9_.-]*)\s*=\s*[^{_TEXT_VALUE_TERMINATORS}&;]*",
+		r"\g<key>=[REDACTED]",
+		line,
+	)
+	line = re.sub(
+		rf"(?i){_ASCII_KEY_BOUNDARY}(?P<key>token|password|passwd|secret|api[_-]?key|access[_-]?token|auth)=[^{_TEXT_VALUE_TERMINATORS}&]+",
+		r"\g<key>=[REDACTED]",
+		line,
+	)
+	return re.sub(
+		rf"(?i){_ASCII_KEY_BOUNDARY}(?P<key>bearer)\s+[A-Za-z0-9._~+/=-]{{8,}}",
+		r"\g<key> [REDACTED]",
+		line,
+	)
+
+
+def _bounded_diagnostic(result: _BuildCommandResult) -> str:
+	def lines_for(raw: bytes, truncated: bool) -> list[str]:
+		raw_lines = raw.decode("utf-8", errors="replace").splitlines()
+		if truncated and raw_lines:
+			# 保留的是字节尾部，首行可能从凭据/URL 中间开始；丢弃残行以免脱敏
+			# 规则因缺少键名或 @ 而失效。
+			raw_lines = raw_lines[1:]
+		return [_redact_diagnostic(line.rstrip())[:_DIAGNOSTIC_LINE_LIMIT] for line in raw_lines if line.strip()]
+
+	stderr_lines = lines_for(result.stderr, result.stderr_truncated)
+	stdout_lines = lines_for(result.stdout, result.stdout_truncated)
+	lines = stderr_lines or stdout_lines
+	truncated = result.stderr_truncated if stderr_lines else result.stdout_truncated
+	if not lines:
+		return "输出已截断" if result.stderr_truncated or result.stdout_truncated else ""
+	total_lines = len(lines)
+	shown = lines[-_DIAGNOSTIC_TAIL_LINES:]
+	diagnostic = "\n".join(shown)
+	if total_lines > len(shown):
+		diagnostic = f"（仅显示末尾 {len(shown)} / {total_lines} 行）\n{diagnostic}"
+	if truncated:
+		diagnostic += f"\n（输出已截断，仅保留末尾 {_OUTPUT_LIMIT_BYTES} 字节）"
+	return diagnostic
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -347,6 +745,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 	parser.add_argument("--platform", default=DEFAULT_PLATFORM, help="bundle platform suffix")
 	parser.add_argument("--output", type=Path, default=Path("dist/portable"), help="portable bundle output directory")
 	parser.add_argument("--wheel", type=Path, default=None, help="reuse an existing wheel instead of running uv build")
+	parser.add_argument(
+		"--timeout",
+		type=_positive_timeout,
+		default=None,
+		help=f"uv build timeout in seconds (default: {DEFAULT_BUILD_TIMEOUT_SECONDS:g}, env: {_BUILD_TIMEOUT_ENV})",
+	)
 	args = parser.parse_args(argv)
 	try:
 		result = create_portable_bundle(
@@ -355,6 +759,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 				output_root=(ROOT / args.output).resolve() if not args.output.is_absolute() else args.output,
 				platform=args.platform,
 				wheel_path=args.wheel.resolve() if args.wheel else None,
+				timeout=args.timeout,
 			)
 		)
 	except PortableBuildError as exc:
