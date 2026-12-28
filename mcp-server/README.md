@@ -254,4 +254,4 @@ uv sync --all-extras
 uv run pytest tests/test_mcp_server.py -v
 ```
 
-代码风格：tab 缩进，`uv run ruff check src/ tests/` 必须通过。
+代码风格：tab 缩进，`uv run ruff check src/ tests/ scripts/ mcp-server/` 必须通过。
