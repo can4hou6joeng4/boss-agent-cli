@@ -4,23 +4,31 @@
 
 ## [Unreleased]
 
+暂无。
+
+## [4.2.22] - 2026-12-28
+
+[4.2.22 发行说明 / Release notes](docs/releases/4.2.22.md)
+
 ### Fixed
 
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；只有明确非零业务码且状态明确正常（缺失或 2xx）时才释放预约。
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
+- 本地状态写入失败统一返回 `LOCAL_STATE_WRITE_FAILED`（`replay_safe: false`），并在 `error.details` 中用 `sent` / `applied` / `greeted=true`、`request_sent=false` 与 `outcome_unknown=true` 区分平台已确认成功、已证明未发出或明确拒绝、以及结果未知三类路径；wizard 断点写入失败会传播原始 `outcome_unknown` 证据。
+- `boss_clean` 的 `pending_claims` 与显式 `days` 在所有情况下互斥，即使 `all=false` 也会在 MCP 入口前被拒绝；同时保留单独使用 `pending_claims`、`all` 或 `days` 的合法组合。
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
+- 发布清单在推 tag 前重新同步 `master`、确认合并提交一致、检查远端 tag，并用新目录重建和双次验收独立产物。
+- 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
 
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
 - `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
-
-### Fixed
-
-- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
-- 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
+- 开发文档与增量检查脚本统一 Ruff 范围为 `src/ tests/ scripts/ mcp-server/`，并补齐 MCP 服务端文件的增量检查路径。
+- README 将离线测试规模统一为 `14,000+` / `1.4 万` 项，推广素材与文档索引的口径保持一致。
 
 ## [4.2.21] - 2026-12-27
 
