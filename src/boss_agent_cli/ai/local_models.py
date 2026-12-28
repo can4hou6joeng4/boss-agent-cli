@@ -170,11 +170,54 @@ def import_local_model(data_dir: Path, source: Path, model: str) -> ImportedLoca
 	# models/ 含模型 manifest 与配置，与数据目录其余部分同口径：新建时收紧到
 	# 0700（Issue #3610）。已存在的目录不重新收紧，只管新建。
 	ensure_private_directory(models_dir)
+	_refuse_unsafe_models_dir(models_dir)
 	lock_path = models_dir / _IMPORT_LOCK_NAME
 	with exclusive_file_lock(lock_path) as acquired:
 		if not acquired:
 			raise OSError(errno.EAGAIN, "另一个模型导入正在进行，请等待其完成后重试", str(lock_path))
 		return _import_local_model_locked(data_dir, source, model, safe_name)
+
+
+def _refuse_unsafe_directory(path: Path, *, label: str) -> None:
+	"""拒绝符号链接或非目录目标，避免沿链接把模型文件写到数据目录外。"""
+	try:
+		mode = path.lstat().st_mode
+	except OSError as exc:
+		if exc.errno == errno.ENOENT:
+			return
+		raise
+	if stat.S_ISLNK(mode):
+		raise LocalModelManifestError(
+			"INVALID_PARAM",
+			f"{label} 不能是符号链接: {path}；请改用普通目录，避免模型文件写到数据目录之外",
+		)
+	if not stat.S_ISDIR(mode):
+		raise LocalModelManifestError(
+			"INVALID_PARAM",
+			f"{label} 必须是普通目录: {path}",
+		)
+
+
+def _refuse_unsafe_models_dir(models_dir: Path) -> None:
+	_refuse_unsafe_directory(models_dir, label="模型目录")
+
+
+def _assert_models_dir_inside(models_dir: Path, target_dir: Path) -> None:
+	"""确认目标目录解析后仍位于模型目录内，且模型目录自身不是符号链接。"""
+	_refuse_unsafe_models_dir(models_dir)
+	try:
+		models_resolved = models_dir.resolve(strict=True)
+		target_resolved = target_dir.resolve(strict=False)
+	except (OSError, RuntimeError) as exc:
+		raise LocalModelManifestError(
+			"INVALID_PARAM",
+			f"模型目录无法安全解析: {models_dir}（{exc}）",
+		) from exc
+	if target_resolved != models_resolved and models_resolved not in target_resolved.parents:
+		raise LocalModelManifestError(
+			"INVALID_PARAM",
+			f"模型目标目录越出数据目录: {target_dir}",
+		)
 
 
 def _import_local_model_locked(
@@ -195,7 +238,9 @@ def _import_local_model_locked(
 			f"模型路径不是普通文件或目录: {source}；FIFO、设备与悬空链接不能导入",
 		)
 	# 先读登记表再复制：登记表损坏时直接报错，不留下一份复制了却没登记进来的模型目录。
+	models_dir = data_dir / "models"
 	target_dir = data_dir / "models" / safe_name
+	_refuse_unsafe_directory(target_dir, label="模型子目录")
 	registered = read_imported_models(data_dir, strict=True)
 	owner = _directory_owner(registered, model, safe_name)
 	if owner is not None:
@@ -228,6 +273,8 @@ def _import_local_model_locked(
 	# 模型子目录是本次新建（重名已被上面的 _directory_owner 检查拒绝）：收紧到
 	# 0700，避免模型配置在宽松 umask 下对本机其他用户可读（Issue #3610）。
 	ensure_private_directory(target_dir)
+	_refuse_unsafe_directory(target_dir, label="模型子目录")
+	_assert_models_dir_inside(models_dir, target_dir)
 	if src_resolved != tgt_resolved:
 		# 已经在目标位置（例如重复导入同一路径）时不复制，只登记。
 		_replace_model_target(source, target, is_dir=source_is_dir)
@@ -262,6 +309,7 @@ def _discard(path: Path) -> None:
 
 def _replace_model_target(source: Path, target: Path, *, is_dir: bool) -> None:
 	"""完整复制到临时路径后再替换目标；复制失败时旧副本保持原样。"""
+	_assert_models_dir_inside(target.parent.parent, target.parent)
 	staging = _staging_path(target.parent)
 	backup: Path | None = None
 	try:
@@ -269,6 +317,7 @@ def _replace_model_target(source: Path, target: Path, *, is_dir: bool) -> None:
 			shutil.copytree(source, staging)
 		else:
 			shutil.copy2(source, staging)
+		_assert_models_dir_inside(target.parent.parent, target.parent)
 		if path_mode(target) is not None:
 			backup = _staging_path(target.parent)
 			os.rename(target, backup)

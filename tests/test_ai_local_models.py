@@ -214,3 +214,38 @@ def test_import_local_model_rejects_registry_filename_as_model_name(tmp_path, mo
 	assert "registry.json" in str(excinfo.value)
 	assert not (data_dir / "models").exists()
 	assert not model_registry_path(data_dir).exists()
+
+
+def test_import_local_model_rejects_symlinked_models_dir(tmp_path):
+	"""models/ 被替换成指向数据目录外的符号链接时不能写入外部目录。"""
+	source = _make_model_source(tmp_path)
+	data_dir = tmp_path / "data"
+	data_dir.mkdir()
+	outside = tmp_path / "outside"
+	outside.mkdir()
+	(data_dir / "models").symlink_to(outside, target_is_directory=True)
+
+	with pytest.raises(LocalModelManifestError) as excinfo:
+		import_local_model(data_dir, source, "qwen-local")
+
+	assert excinfo.value.code == "INVALID_PARAM"
+	assert "符号链接" in excinfo.value.message
+	assert list(outside.iterdir()) == []
+
+
+def test_import_local_model_rejects_symlinked_model_subdir(tmp_path):
+	"""models/<name> 指向外部目录时也不能写入模型文件。"""
+	source = _make_model_source(tmp_path)
+	data_dir = tmp_path / "data"
+	models_dir = data_dir / "models"
+	models_dir.mkdir(parents=True)
+	outside = tmp_path / "outside"
+	outside.mkdir()
+	(models_dir / "qwen-local").symlink_to(outside, target_is_directory=True)
+
+	with pytest.raises(LocalModelManifestError) as excinfo:
+		import_local_model(data_dir, source, "qwen-local")
+
+	assert excinfo.value.code == "INVALID_PARAM"
+	assert "符号链接" in excinfo.value.message
+	assert list(outside.iterdir()) == []
