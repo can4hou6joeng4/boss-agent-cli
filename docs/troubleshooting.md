@@ -332,24 +332,22 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
   带着浏览器登录态访问平台；没有浏览器实现的操作（如招聘者附件下载）直接返回 `NOT_SUPPORTED`。
 - CDP 模式下详情请求不并发（福利 / 活跃度补详情都改为串行），并按 `CrawlBudget` 间隔。
 - 浏览器请求一旦拿到环境类 code 37，会在数据目录写 `cdp_risk_lock.json`，里面只有当前 `__zp_stoken__` 的 SHA-256
-  摘要和时间戳，不存原值。之后每次 CDP 浏览器请求前，CLI 通过本机 CDP 读 Chrome 的 cookie 计算摘要：
-  - 摘要没变：本地拒绝，返回 `ENVIRONMENT_RISK_LOCKED`（`recoverable=false`），请求不会发出；
-  - 摘要变了：说明页面已经换了新 stoken，自动删除锁并继续。
+  摘要和时间戳，不存原值。该摘要仅用于诊断，不参与自动解锁；之后每次 CDP 浏览器请求前，CLI 只读检查本地锁（不连接浏览器、不比较摘要）：
+  - 只要本地锁仍存在（不论摘要是否变化或无法读取）：本地拒绝，返回 `ENVIRONMENT_RISK_LOCKED`（`recoverable=false`），请求不会发出；
+  - 用户显式执行 `boss clean --risk-lock` 清除本地锁后，才允许后续请求。
 - 锁也覆盖招聘者聊天页动作（`hr reply`、`hr request-resume`、`hr resume --exchange` 这类由页面代发请求的操作）：动作前经
-  本机 CDP（`Storage.getCookies`，不附着 patchright）核对摘要；动作期间页面自己发出的 `/wapi/` 请求如果返回 code 37，
+  只读检查本地锁（不建立 CDP 连接、不读取 cookie）；动作期间页面自己发出的 `/wapi/` 请求如果返回 code 37，
   同样记锁并返回 `ENVIRONMENT_RISK`（code 36 返回 `ACCOUNT_RISK`），`error.details.page_risk` 标明是哪个接口。
   `hr chat` 读取聊天页已加载列表只读页面内存、不发请求，不受锁限制（列表接口本身仍受锁限制）。
-- `boss login`（`--cdp` 或自动探测到 CDP 时）有锁且 stoken 没变就直接停止，不打开登录页、不做在线探测，返回
-  `ENVIRONMENT_RISK_LOCKED`；登录过程中的只读探测命中 code 37 也会记锁。确需立即登录可加 `--ignore-risk-lock`（只跳过检查，
-  不解除锁）。
+- `boss login`（`--cdp`、常用 Chrome 导入、cURL 导入或自动探测链路）只要本地锁存在就立即停止，不打开登录页、不做在线探测，返回
+  `ENVIRONMENT_RISK_LOCKED`；登录过程中的账号/环境风控也会记锁。`--ignore-risk-lock` 仅为历史兼容参数，不能绕过本地锁。
 
 解除步骤：
 
 1. 在这个 CDP Chrome 里手动打开一个 BOSS 直聘职位列表页（如 `https://www.zhipin.com/web/geek/jobs`），确认能正常加载；
-2. 等几分钟，让页面完成安全校验并换出新的 `__zp_stoken__`；
-3. 重新执行命令。stoken 变化后锁会自动解除；`boss doctor` / `boss status` 可以离线查看锁状态（`cdp_risk_lock`）。
-4. 确认已经在页面里恢复、但锁文件损坏或记录时没读到 stoken 导致仍被拦时，再执行 `boss clean --risk-lock` 手动解除。
-   这一步应由用户决定，Agent 不要自行执行。
+2. 确认目标业务页已经恢复（仅主页可访问不代表目标页已恢复）；`boss doctor` / `boss status` 可离线查看本地锁状态（`cdp_risk_lock`）；
+3. 确认风险已解除后，由用户明确执行 `boss clean --risk-lock` 解除本地阻断，再显式恢复原任务；令牌或摘要变化不会自动解锁，
+   本地清锁也不解除服务器风险；若再次命中风险立即停止并重新锁存。Agent 不要自行清锁。
 
 ## 错误码与自动修复
 
@@ -368,7 +366,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `RATE_LIMITED` | 频率过高 | 等待后重试 |
 | `TOKEN_REFRESH_FAILED` | Token 刷新失败 | `boss login` |
 | `ENVIRONMENT_RISK` | 访问环境存在异常 | 停止自动化访问；保留当前专用 profile，在官方页面确认并降低访问频率 |
-| `ENVIRONMENT_RISK_LOCKED` | CDP Chrome 的 stoken 此前命中 code 37 且尚未更新，本次请求未发送 | 停止自动化；由用户在该 Chrome 打开职位列表页确认能正常加载，等几分钟后再重试（见上文） |
+| `ENVIRONMENT_RISK_LOCKED` | 本地环境风险锁尚未由用户显式解除，本次请求未发送 | 停止自动化；由用户在原会话的官方目标业务页确认风险已解除后执行 `boss clean --risk-lock`，再显式恢复任务；令牌变化不会自动解锁（见上文） |
 | `EGRESS_CONTRADICTION` | 配置 `BOSS_EGRESS_PROBE_URL` 后探测到出口地区与客户端声明的语言/时区矛盾，采集在发起任何平台请求前停止 | 不要原样重试：保持声明的语言/时区不变，换回与之一致的出口；不需要该检查时撤销 `BOSS_EGRESS_PROBE_URL`。程序不会自动改写语言或时区，`error.details.egress` 给出矛盾项 |
 | `ACCOUNT_RISK` | 风控拦截 | 停止当前 workflow，保留 run ID/checkpoint；处理登录或安全页后再显式恢复 |
 | `COMPLIANCE_BLOCKED` | 历史版本模式策略阻断 | 升级当前版本后重试；当前版本不主动产生此错误 |

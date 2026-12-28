@@ -348,28 +348,31 @@ Current behavior:
 - Detail requests are never concurrent in CDP mode (welfare / activity detail lookups run sequentially) and are spaced
   by `CrawlBudget`.
 - When a browser request hits environment-risk code 37, the CLI writes `cdp_risk_lock.json` in the data directory with
-  only the SHA-256 hash of the current `__zp_stoken__` and a timestamp — never the value. Before each later CDP browser
-  request it reads Chrome's cookies over the local CDP connection and compares hashes:
-  - unchanged: the request is refused locally with `ENVIRONMENT_RISK_LOCKED` (`recoverable=false`) and nothing is sent;
-  - changed: the page has minted a new stoken, so the lock is removed and the request proceeds.
+  only the SHA-256 hash of the current `__zp_stoken__` and a timestamp — never the value. That hash is diagnostic only
+  and never unlocks the lock; before each later CDP browser request the CLI checks only the local lock (without connecting
+  to the browser or comparing hashes):
+  - while the local lock still exists (whether the hash changed or cannot be read): the request is refused locally with
+    `ENVIRONMENT_RISK_LOCKED` (`recoverable=false`) and nothing is sent;
+  - only after the user explicitly clears the local lock with `boss clean --risk-lock` may later requests proceed.
 - The lock also covers recruiter chat-page actions (`hr reply`, `hr request-resume`, `hr resume --exchange`, where the
-  page itself sends the platform requests): the hash is checked before the action over local CDP (`Storage.getCookies`,
-  without attaching patchright), and if any `/wapi/` request the page sends during the action returns code 37, the lock is
-  recorded and the command returns `ENVIRONMENT_RISK` (code 36 returns `ACCOUNT_RISK`); `error.details.page_risk` names the
-  endpoint. Reading the already-loaded list in the chat page for `hr chat` only reads page memory and sends nothing, so it
-  is not gated (the list endpoint itself still is).
-- `boss login` (with `--cdp`, or when CDP is auto-detected) stops immediately while locked with an unchanged stoken: it
-  does not open the login page or run the online probe, and returns `ENVIRONMENT_RISK_LOCKED`. A code 37 from the login
-  probe also records the lock. To log in anyway, pass `--ignore-risk-lock` (skips the check only; the lock stays).
+  page itself sends the platform requests): only the local lock is checked read-only before the action (without opening a
+  CDP connection or reading cookies), and if any `/wapi/` request the page sends during the action returns code 37, the
+  lock is recorded and the command returns `ENVIRONMENT_RISK` (code 36 returns `ACCOUNT_RISK`); `error.details.page_risk`
+  names the endpoint. Reading the already-loaded list in the chat page for `hr chat` only reads page memory and sends
+  nothing, so it is not gated (the list endpoint itself still is).
+- `boss login` (whether `--cdp`, common Chrome import, cURL import, or an auto-detected login path) stops immediately while
+  the local lock exists: it does not open the login page or run the online probe, and returns `ENVIRONMENT_RISK_LOCKED`.
+  Account or environment risk during login also records the lock. `--ignore-risk-lock` is retained only for historical
+  compatibility and cannot bypass the local lock.
 
 To recover:
 
 1. In that CDP Chrome, open a BOSS job list page manually (e.g. `https://www.zhipin.com/web/geek/jobs`) and confirm it loads.
-2. Wait a few minutes so the page completes its security check and rotates `__zp_stoken__`.
-3. Retry the command. The lock clears itself once the stoken changes; `boss doctor` / `boss status` show the lock state
-   (`cdp_risk_lock`) offline.
-4. Only if the page has recovered but the lock is corrupt or recorded no stoken, run `boss clean --risk-lock`. This is the
-   user's call; agents should not run it on their own.
+2. Confirm the intended official business page has recovered (a working homepage does not prove the target page has
+   recovered); `boss doctor` / `boss status` show the local lock state (`cdp_risk_lock`) offline.
+3. After confirming recovery, have the user explicitly run `boss clean --risk-lock` to remove the local block, then
+   explicitly resume the task. Token or hash changes never clear the lock automatically; local cleanup does not remove
+   server-side risk, and another risk immediately relatches the lock. Agents must not clear it on their own.
 
 ## Error codes & agent-friendly recovery
 
@@ -390,7 +393,7 @@ Every error response contains `code`, `recoverable`, and `recovery_action`, so a
 | `RATE_LIMITED` | Too many requests | Wait and retry |
 | `TOKEN_REFRESH_FAILED` | stoken refresh failed | `boss login` |
 | `ENVIRONMENT_RISK` | The access environment was rejected | Stop automation; keep the current dedicated profile, verify it on the official site, and lower the request frequency |
-| `ENVIRONMENT_RISK_LOCKED` | The CDP Chrome's stoken already hit code 37 and has not rotated; the request was not sent | Stop automation; have the user open a job list page in that Chrome, confirm it loads, wait a few minutes, then retry (see above) |
+| `ENVIRONMENT_RISK_LOCKED` | The local environment risk lock has not been explicitly cleared by the user; the request was not sent | Stop automation; have the user confirm the intended official business page has recovered, run `boss clean --risk-lock`, then explicitly resume the task; token changes never unlock it automatically (see above) |
 | `EGRESS_CONTRADICTION` | With `BOSS_EGRESS_PROBE_URL` configured, the probe found the exit region contradicts the client's declared language/timezone; the crawl stops before any platform request | Do not rerun unchanged: keep the declared language/timezone and switch back to a matching egress, or unset `BOSS_EGRESS_PROBE_URL` when the check is not needed. The CLI never rewrites language or timezone; `error.details.egress` lists the contradictions |
 | `ACCOUNT_RISK` | Risk-control block (code 36) | Stop the workflow, retain its run ID/checkpoint, and resume only after resolving the account or security page |
 | `COMPLIANCE_BLOCKED` | Historical mode-policy block | Upgrade to the current version and retry; current execution paths do not emit it |
