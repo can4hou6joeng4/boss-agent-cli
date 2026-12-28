@@ -5,7 +5,6 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import time
 from base64 import urlsafe_b64encode
 from contextlib import contextmanager
@@ -16,6 +15,11 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
+from boss_agent_cli.services.bounded_subprocess import (
+	BoundedSubprocessError,
+	BoundedProcessResult,
+	run_bounded,
+)
 from boss_agent_cli.services.file_lock import exclusive_file_lock
 from boss_agent_cli.services.json_files import read_bytes_if_regular
 from boss_agent_cli.services.private_files import (
@@ -27,6 +31,12 @@ from boss_agent_cli.services.private_files import (
 
 _LOCK_TIMEOUT = 30
 _LOCK_POLL_SECONDS = 0.05
+# ioreg / reg 都是本地系统元数据查询，正常远低于 1 秒；5 秒上限避免异常时
+# 阻塞登录态读取，同时足以容纳慢机或格式漂移的初始化开销。
+_MACHINE_ID_QUERY_TIMEOUT_SECONDS = 5
+# 实测 ioreg 单次输出约 1.8 KB；64 KiB 上限覆盖系统版本差异，又不允许外部
+# 命令通过 stdout 耗尽内存（DP-001）。
+_MACHINE_ID_QUERY_STDOUT_LIMIT_BYTES = 64 * 1024
 # 机器 ID 的外部命令输出按名字取值：格式漂移只应落到指纹兜底，不能
 # 因下标越界抛 IndexError（Issue #1894）。
 _IO_PLATFORM_UUID_RE = re.compile(r'"IOPlatformUUID"\s*=\s*"([^"]+)"')
@@ -58,13 +68,14 @@ class TokenStore:
 		try:
 			if system == "Darwin":
 				if shutil.which("ioreg"):
-					result = subprocess.run(
+					result = run_bounded(
 						["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
-						capture_output=True,
-						text=True,
-						check=False,
+						timeout=_MACHINE_ID_QUERY_TIMEOUT_SECONDS,
+						stdout_limit_bytes=_MACHINE_ID_QUERY_STDOUT_LIMIT_BYTES,
 					)
-					for line in result.stdout.splitlines():
+					if result.timed_out or result.output_truncated or result.returncode != 0:
+						raise ValueError("ioreg 查询未正常完成")
+					for line in self._decode_machine_id_output(result).splitlines():
 						if "IOPlatformUUID" in line:
 							# 输出格式漂移（shim / 封装脚本）时按下标取值会抛
 							# IndexError 并绕过指纹兜底（Issue #1894）。
@@ -77,20 +88,21 @@ class TokenStore:
 					return machine_id.read_text().strip()
 			elif system == "Windows":
 				if shutil.which("reg"):
-					result = subprocess.run(
+					result = run_bounded(
 						["reg", "query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"],
-						capture_output=True,
-						text=True,
-						check=False,
+						timeout=_MACHINE_ID_QUERY_TIMEOUT_SECONDS,
+						stdout_limit_bytes=_MACHINE_ID_QUERY_STDOUT_LIMIT_BYTES,
 					)
-					for line in result.stdout.splitlines():
+					if result.timed_out or result.output_truncated or result.returncode != 0:
+						raise ValueError("reg 查询未正常完成")
+					for line in self._decode_machine_id_output(result).splitlines():
 						if "MachineGuid" in line:
 							# 没有值字段的行（shim / 格式漂移）跳过继续找，不能让
 							# 下标越界抛 IndexError 绕过指纹兜底（Issue #1894）。
 							parts = line.split()
 							if len(parts) >= 2 and parts[-1] not in {"MachineGuid", "REG_SZ"}:
 								return parts[-1]
-		except (OSError, ValueError):
+		except (OSError, ValueError, BoundedSubprocessError):
 			pass
 
 		# 最终兜底：基于主机名+系统信息稳定生成一个本地 fallback id
@@ -100,6 +112,11 @@ class TokenStore:
 			platform.machine() or "unknown-machine",
 		])
 		return hashlib.sha256(fingerprint.encode("utf-8", "surrogatepass")).hexdigest()
+
+	@staticmethod
+	def _decode_machine_id_output(result: BoundedProcessResult) -> str:
+		"""机器 ID 只取 ASCII 元数据，按 UTF-8 解码而不依赖系统区域设置。"""
+		return result.stdout.decode("utf-8", errors="replace")
 
 	def _get_salt(self) -> bytes:
 		# salt 决定 session.enc 的派生密钥；共享实现保证首个写入者获胜，
