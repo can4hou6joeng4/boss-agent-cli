@@ -17,6 +17,7 @@ env:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       artifact_id: ${{ steps.handoff.outputs.artifact-id }}
       version: ${{ steps.release-kind.outputs.version }}
@@ -113,6 +114,7 @@ jobs:
     needs: preflight
     if: ${{ needs.preflight.outputs.prerelease == 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # 仅为 PyPI trusted publishing（OIDC）迁移预留；当前仍用 PYPI_API_TOKEN 发布，
@@ -152,6 +154,7 @@ jobs:
   container:
     needs: preflight
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -200,6 +203,7 @@ jobs:
     # 失败时不创建公开 Release，修好后重跑会安全续跑。
     if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.container.result == 'success' && (needs.publish-pypi.result == 'success' || (needs.preflight.outputs.prerelease == 'true' && needs.publish-pypi.result == 'skipped')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -271,6 +275,7 @@ jobs:
     needs: [preflight, release, container]
     if: ${{ needs.preflight.outputs.prerelease == 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # 官方 Registry 只是发现渠道：Registry 故障，或首次发布时 GHCR 包可见性
     # 还未设为 public，都不应把已完成的 PyPI / GitHub Release 标成失败。
     continue-on-error: true

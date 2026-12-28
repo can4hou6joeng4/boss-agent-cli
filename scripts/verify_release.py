@@ -41,6 +41,8 @@ class VerificationError(Exception):
 _STDERR_TAIL_LINES = 12
 #: 单行上限，防止异常长的输出把报告撑大。
 _STDERR_LINE_LIMIT = 300
+#: 超时终止进程组后等待管道关闭的宽限；后代仍持有管道时不能再次永久阻塞。
+_TIMEOUT_CLEANUP_GRACE_SECONDS = 5.0
 #: 环境变量名里按整段识别的敏感词；用于过滤继承给安装/探针子进程的凭据。
 _SENSITIVE_ENV_PARTS = frozenset(
 	{"TOKEN", "SECRET", "KEY", "COOKIE", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS"}
@@ -117,7 +119,7 @@ def run_command(
 	env: dict[str, str] | None = None,
 	allow_failure: bool = False,
 ) -> str:
-	with subprocess.Popen(
+	process = subprocess.Popen(
 		argv,
 		cwd=cwd,
 		env=env,
@@ -129,7 +131,8 @@ def run_command(
 		stdout=subprocess.PIPE,
 		stderr=subprocess.PIPE,
 		start_new_session=os.name != "nt",
-	) as process:
+	)
+	try:
 		try:
 			stdout, stderr = process.communicate(timeout=timeout)
 		except subprocess.TimeoutExpired as exc:
@@ -142,14 +145,21 @@ def run_command(
 						timeout=10,
 						check=False,
 					)
-				finally:
+				except (OSError, subprocess.SubprocessError):
+					pass
+				try:
 					process.kill()
+				except OSError:
+					pass
 			else:
 				try:
 					os.killpg(process.pid, signal.SIGKILL)
-				except ProcessLookupError:
+				except OSError:
 					pass
-			process.communicate()
+			try:
+				process.communicate(timeout=_TIMEOUT_CLEANUP_GRACE_SECONDS)
+			except (subprocess.TimeoutExpired, OSError):
+				pass
 			raise VerificationError(f"{Path(argv[0]).name} 超时（{timeout:g} 秒）") from exc
 		if process.returncode:
 			if allow_failure:
@@ -161,6 +171,18 @@ def run_command(
 					return stdout
 			raise VerificationError(_failure_message(Path(argv[0]).name, process.returncode, stderr))
 		return stdout
+	finally:
+		if process.returncode is None:
+			try:
+				process.wait(timeout=_TIMEOUT_CLEANUP_GRACE_SECONDS)
+			except (subprocess.TimeoutExpired, OSError):
+				pass
+		for stream in (process.stdout, process.stderr):
+			if stream is not None:
+				try:
+					stream.close()
+				except OSError:
+					pass
 
 
 def source_version(root: Path) -> str:

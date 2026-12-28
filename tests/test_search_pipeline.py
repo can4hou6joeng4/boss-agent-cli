@@ -785,3 +785,131 @@ def test_pipeline_platform_error_cancels_pending_detail_checks(monkeypatch):
 
 	assert exc_info.value.code == "ACCOUNT_RISK"
 	assert client.detail_calls == [("sec-1", "")]
+
+
+def test_pipeline_platform_risk_does_not_wait_for_blocked_detail_worker(monkeypatch):
+	"""风控返回不能被同时运行、仍阻塞在详情请求中的 worker 拖住。"""
+	import threading
+	import time
+
+	from boss_agent_cli import search_filters
+	from boss_agent_cli.api.client import AccountRiskError
+
+	monkeypatch.setattr(search_filters, "_WELFARE_WORKERS", 2)
+	risk_started = threading.Event()
+	blocked_started = threading.Event()
+	release_blocked = threading.Event()
+	observed_stops: list[threading.Event] = []
+	original_guarded = search_filters._fetch_and_check_guarded
+
+	def track_stop(stop, *args, **kwargs):
+		if stop not in observed_stops:
+			observed_stops.append(stop)
+		return original_guarded(stop, *args, **kwargs)
+
+	monkeypatch.setattr(search_filters, "_fetch_and_check_guarded", track_stop)
+
+	class BlockingRiskClient(FakeClient):
+		def job_card(self, security_id: str, lid: str = ""):
+			self.detail_calls.append((security_id, lid))
+			if security_id == "sec-risk":
+				risk_started.set()
+				if not blocked_started.wait(timeout=3):
+					raise AssertionError("blocked worker did not start")
+				raise AccountRiskError("BOSS 直聘风控拦截 (code 36)", is_cdp=True)
+			if security_id == "sec-blocked":
+				blocked_started.set()
+				if not release_blocked.wait(timeout=3):
+					raise AssertionError("blocked worker was not released by test")
+				return {"zpData": {"jobCard": {"postDescription": "岗位描述明确写了双休"}}}
+			return {"zpData": {"jobCard": {"postDescription": "岗位描述明确写了双休"}}}
+
+	client = BlockingRiskClient(
+		pages=[
+			{
+				"zpData": {
+					"hasMore": False,
+					"jobList": [
+						_make_job_raw(security_id="sec-risk", job_id="job-risk"),
+						_make_job_raw(security_id="sec-blocked", job_id="job-blocked"),
+						_make_job_raw(security_id="sec-after", job_id="job-after"),
+					],
+				},
+			},
+		],
+		descriptions={},
+	)
+
+	started = time.monotonic()
+	try:
+		with pytest.raises(AccountRiskError):
+			run_search_pipeline(
+				client,
+				FakeCache(),
+				FakeLogger(),
+				criteria=SearchFilterCriteria(query="python"),
+				welfare_conditions=_welfare_conditions(),
+			)
+		elapsed = time.monotonic() - started
+		assert risk_started.is_set() and blocked_started.is_set()
+		assert elapsed < 1.5, f"风控路径被阻塞 worker 拖住了 {elapsed:.2f}s"
+		assert observed_stops and all(stop.is_set() for stop in observed_stops)
+		assert client.detail_calls == [("sec-risk", ""), ("sec-blocked", "")], "风控后排队任务不得触网"
+	finally:
+		release_blocked.set()
+
+
+def test_pipeline_waits_for_all_details_on_normal_completion(monkeypatch):
+	"""正常路径仍等待所有 worker 完成，且 `shutdown(wait=True)` 不破坏结果汇总。"""
+	import threading
+	import time
+
+	from boss_agent_cli import search_filters
+
+	monkeypatch.setattr(search_filters, "_WELFARE_WORKERS", 2)
+	release = threading.Event()
+	started = threading.Event()
+
+	class SlowClient(FakeClient):
+		def job_card(self, security_id: str, lid: str = ""):
+			self.detail_calls.append((security_id, lid))
+			started.set()
+			if not release.wait(timeout=3):
+				raise AssertionError("test did not release slow worker")
+			return {"zpData": {"jobCard": {"postDescription": "岗位描述明确写了双休"}}}
+
+	client = SlowClient(
+		pages=[
+			{
+				"zpData": {
+					"hasMore": False,
+					"jobList": [
+						_make_job_raw(security_id="sec-slow", job_id="job-slow"),
+					],
+				},
+			},
+		],
+		descriptions={},
+	)
+	result_holder: dict[str, object] = {}
+
+	def run():
+		result_holder["result"] = run_search_pipeline(
+			client,
+			FakeCache(),
+			FakeLogger(),
+			criteria=SearchFilterCriteria(query="python"),
+			welfare_conditions=_welfare_conditions(),
+		)
+
+	runner = threading.Thread(target=run)
+	runner.start()
+	try:
+		assert started.wait(timeout=2)
+		time.sleep(0.05)
+		assert "result" not in result_holder, "正常路径不应在 worker 完成前返回"
+	finally:
+		release.set()
+		runner.join(timeout=3)
+	assert not runner.is_alive()
+	assert [item["job_id"] for item in result_holder["result"].items] == ["job-slow"]
