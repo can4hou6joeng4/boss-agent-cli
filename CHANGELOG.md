@@ -4,9 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
+
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
+- `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 
 ### Fixed
 
