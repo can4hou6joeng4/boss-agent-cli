@@ -83,13 +83,18 @@ def test_command_change_selects_smoke_and_tests() -> None:
 
 
 def test_mcp_files_add_extra_tests() -> None:
-	"""命令面改动含 mcp_tools.py -> 追加 MCP 协议测试。"""
+	"""命令面改动含 MCP 实现或 wrapper -> 追加 MCP 协议测试。"""
 	module = _load_module()
-	labels = _selected_labels(module, ["src/boss_agent_cli/mcp_tools.py"])
-	joined = " ".join(labels)
-	assert "test_mcp_server_protocol.py" in joined
-	assert "test_mcp_handler_registration.py" in joined
-	assert "smoke_p0.py" in joined
+	for path in (
+		"src/boss_agent_cli/mcp_tools.py",
+		"src/boss_agent_cli/mcp_server.py",
+		"mcp-server/server.py",
+	):
+		labels = _selected_labels(module, [path])
+		joined = " ".join(labels)
+		assert "test_mcp_server_protocol.py" in joined, path
+		assert "test_mcp_handler_registration.py" in joined, path
+		assert "smoke_p0.py" in joined, path
 
 
 def test_release_change_selects_release_tests_and_receipt_tags() -> None:

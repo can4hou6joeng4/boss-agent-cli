@@ -23,7 +23,7 @@ uv run python scripts/check_changed.py --base ""       # 只看工作区 / 暂�
 uv run python scripts/check_changed.py --base <ref>    # 指定基线 ref
 ```
 
-映射规则与 `CONTRIBUTING.md` 的分层检查矩阵一一对应；改动文件未命中任何面时不执行检查（本地无需重复已由 CI 覆盖的全量）。
+映射规则与 `CONTRIBUTING.md` 的分层检查矩阵一一对应；命令面改动命中 `mcp_server.py` 或 `mcp-server/server.py` 时也会追加 MCP 协议测试。改动文件未命中任何面时不执行检查（本地无需重复已由 CI 覆盖的全量）。
 
 ## release_receipt.py
 
