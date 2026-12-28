@@ -78,7 +78,7 @@ boss --json platforms
 - **纯终端向导**：直接运行 `boss` 或 `boss wizard`，选择角色、平台和目标；同一 workflow 也可用 `--input-json`、run ID 或 MCP 推进和恢复
 - **本地候选池与统计**：查看详情后本地保存、读取带有效状态的网页职位收藏并仅同步有效项 / 用标签和备注复盘候选岗位、离线对比、查看漏斗统计 —— `shortlist` `stats` `watch` `preset` `favorites`
 - **AI 求职增强 + 本地模型**：JD 分析、简历润色、定向优化、关键词建议、候选池匹配、模拟面试、沟通指导、回复建议；本地模型权重外置，支持 Ollama/vLLM OpenAI 兼容接口 —— `ai config` `ai analyze-jd` `ai polish` `ai optimize` `ai suggest` `ai fit` `ai reply` `ai interview-prep` `ai chat-coach` `ai suggest-keywords` `ai resume-optimize` `ai cover-letter` `ai local`
-- **Schema 驱动 + JSON 信封**：stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封，`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK；MCP server 提供 92 个已实现工具
+- **Schema 驱动 + JSON 信封**：机器模式与请求结构化结果时，stdout 输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键信封（`stats/export --format html`、`digest --format md` 为文档直出例外，显式 `--json` 回到信封），`boss schema` 是能力真源，适合 CLI 编排 / Shell Agent / MCP / Python SDK；MCP server 提供 92 个已实现工具
 - **招聘者完整链路**：先确认招聘者身份，再进入候选人搜索、推荐牛人、收藏推荐候选人、首次招呼、工作地点、附件简历接收与下载、简历、聊天/最近消息、回复和职位管理 —— `hr whoami/candidates/recommendations/collect/greet/location/applications/resume/chat/last-messages/reply/request-resume/accept-resume/download-resume/jobs`
 - **平台抽象**：`Platform` / `RecruiterPlatform` 双注册表 + `--platform` 全局选项；当前注册平台为 `zhipin`（BOSS 直聘）
 

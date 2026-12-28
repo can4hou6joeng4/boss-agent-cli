@@ -27,11 +27,11 @@ boss detail <security_id> --job-id <job_id>
 boss shortlist add <security_id> <job_id>
 ```
 
-所有输出都是结构化 JSON，AI Agent 可以直接解析执行。也可以当普通 CLI 用，终端会渲染成漂亮的表格。当前运行时提供 39 个顶层命令、16 个一级招聘者子命令和 92 个 MCP 工具，均可通过 `boss schema` 自检。
+默认机器模式输出结构化 JSON，AI Agent 可以直接解析执行（`stats/export --format html`、`digest --format md` 是文档直出例外，显式 `--json` 回到 JSON 信封）。也可以当普通 CLI 用，终端会渲染成漂亮的表格。当前运行时提供 39 个顶层命令、16 个一级招聘者子命令和 92 个 MCP 工具，均可通过 `boss schema` 自检。
 
 ## 核心特色：福利精准筛选
 
-这是目前市面上找不到的功能。`--welfare "双休,五险一金"` 的工作原理：
+这是本项目的重点差异化能力。`--welfare "双休,五险一金"` 的工作原理：
 
 1. 先检查职位的福利标签（`welfareList`）
 2. 标签没命中？按需读取详情，在职位描述里继续匹配
@@ -42,7 +42,7 @@ boss shortlist add <security_id> <job_id>
 
 ## 技术方案：为什么不用 Selenium
 
-市面上类似工具大多用 Selenium 或 Puppeteer。我们选了不同的路：
+我们不把浏览器自动化当作默认执行层，而是按风险和上下文选择通道：
 
 **真实边界是平台风控与有界流程**：已实现的求职者和招聘者能力在 `assisted` / `research` 下权限一致，历史 `COMPLIANCE_BLOCKED` 仅作协议兼容保留。真正会中止流程的是账号 / 环境风控、安全页、请求预算与 timeout / retry / checkpoint / stop 约束。
 
@@ -59,13 +59,16 @@ boss shortlist add <security_id> <job_id>
 
 ## AI Agent 集成
 
-这才是这个项目的真正价值。所有命令输出 JSON 信封：
+这才是这个项目的真正价值。机器模式输出七键 JSON 信封：
 
 ```json
 {
   "ok": true,
+  "schema_version": "2.0",
   "command": "search",
   "data": [...],
+  "pagination": null,
+  "error": null,
   "hints": {"next_actions": ["boss detail <security_id>"]}
 }
 ```
