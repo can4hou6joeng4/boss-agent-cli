@@ -30,17 +30,34 @@ class _ProbeClient(_BaseHttpClient):
 
 
 def test_write_lock_accepts_surrogate_cdp_url(tmp_path: Path) -> None:
-	"""孤立代理字符按 \\udcff 转义写出，读回仍是同一个字符串。"""
+	"""孤立代理字符不导致锁写盘失败；风险锁只读回脱敏后的 CDP 端点。"""
 	lock = cdp_risk_lock.write_lock(tmp_path, None, cdp_url=_SURROGATE_URL, reason="ACCOUNT_RISK", platform_code=36)
 
-	assert lock.cdp_url == _SURROGATE_URL
+	assert lock.cdp_url == "http://127.0.0.1:9222"
 	raw = (tmp_path / cdp_risk_lock.LOCK_FILENAME).read_text(encoding="utf-8")
-	assert "\\udcff" in raw
+	assert "\\udcff" not in raw
 	loaded = cdp_risk_lock.read_lock(tmp_path)
 	assert loaded is not None
 	assert loaded.corrupt is False
 	assert loaded.reason == "ACCOUNT_RISK"
-	assert loaded.cdp_url == _SURROGATE_URL
+	assert loaded.cdp_url == "http://127.0.0.1:9222"
+
+
+def test_write_lock_drops_cdp_url_credentials_and_path(tmp_path: Path) -> None:
+	"""风险锁只保留 CDP 端点，不把 query/fragment 中的凭据写入本地 JSON。"""
+	lock = cdp_risk_lock.write_lock(
+		tmp_path,
+		None,
+		cdp_url="http://127.0.0.1:9222/json?token=SECRET#fragment",
+	)
+
+	assert lock.cdp_url == "http://127.0.0.1:9222"
+	raw = (tmp_path / cdp_risk_lock.LOCK_FILENAME).read_text(encoding="utf-8")
+	assert "SECRET" not in raw
+	assert "fragment" not in raw
+	loaded = cdp_risk_lock.read_lock(tmp_path)
+	assert loaded is not None
+	assert loaded.cdp_url == "http://127.0.0.1:9222"
 
 
 def test_record_risk_lock_keeps_original_error_with_surrogate_cdp_url(tmp_path: Path) -> None:

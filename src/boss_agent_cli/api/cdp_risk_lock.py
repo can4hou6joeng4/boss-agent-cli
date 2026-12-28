@@ -19,6 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from boss_agent_cli.api.zhipin_errors import normalize_risk_code
 from boss_agent_cli.services.json_files import write_json_atomic
@@ -36,6 +37,26 @@ _LOCK_VERSION = 1
 
 #: 风险锁诊断时间的合理上界（2100-01-01）；超过按写坏处理，锁本身仍有效。
 _MAX_TIMESTAMP = 4_102_444_800.0
+
+
+def _safe_cdp_endpoint(url: str | None) -> str | None:
+	"""风险锁只持久化 CDP 端点的 scheme / host / port。
+
+	``--cdp-url`` 允许 path / query / fragment，但锁文件是本地诊断状态，不能
+	保存其中的 token 或其它凭据原值（模块契约：绝不保存凭据原值）。非法 URL
+	回退到仅保留布尔存在性所需的无凭据占位，不影响锁的阻断语义。
+	"""
+	if not url:
+		return None
+	try:
+		parsed = urlsplit(url)
+		host = parsed.hostname
+		if not host:
+			return "<cdp-endpoint>"
+		port = f":{parsed.port}" if parsed.port is not None else ""
+		return f"{parsed.scheme}://{host}{port}"
+	except (TypeError, ValueError):
+		return "<cdp-endpoint>"
 
 
 def _finite_timestamp(raw: Any) -> float:
@@ -139,13 +160,14 @@ def _read_lock_file(path: Path) -> RiskLock:
 		raw_hash = payload.get("stoken_sha256")
 		stoken_hash = str(raw_hash) if isinstance(raw_hash, str) and raw_hash else None
 		locked_at = _finite_timestamp(payload.get("locked_at"))
-		cdp_url = payload.get("cdp_url")
+		raw_cdp_url = payload.get("cdp_url")
+		cdp_url = _safe_cdp_endpoint(raw_cdp_url if isinstance(raw_cdp_url, str) else None)
 		reason = "ACCOUNT_RISK" if payload.get("reason") == "ACCOUNT_RISK" else "ENVIRONMENT_RISK"
 		raw_code = payload.get("platform_code", 36 if reason == "ACCOUNT_RISK" else 37)
 		return RiskLock(
 			stoken_sha256=stoken_hash,
 			locked_at=locked_at,
-			cdp_url=str(cdp_url) if isinstance(cdp_url, str) and cdp_url else None,
+			cdp_url=cdp_url,
 			reason=reason,
 			platform_code=normalize_risk_code(raw_code),
 		)
@@ -253,8 +275,9 @@ def write_lock(
 	``OSError``，调用方保留进程内锁并在信封里说明「新进程不再受保护」。
 	写入成功后清掉另一位置的旧锁，避免主锁被手工删除后陈旧后备复活。
 	"""
+	safe_cdp_url = _safe_cdp_endpoint(cdp_url)
 	lock = RiskLock(
-		stoken_sha256=stoken_sha256, locked_at=time.time() if now is None else now, cdp_url=cdp_url,
+		stoken_sha256=stoken_sha256, locked_at=time.time() if now is None else now, cdp_url=safe_cdp_url,
 		reason=reason, platform_code=platform_code,
 	)
 	payload = {
@@ -263,7 +286,7 @@ def write_lock(
 		"platform_code": lock.platform_code,
 		"stoken_sha256": stoken_sha256,
 		"locked_at": lock.locked_at,
-		"cdp_url": cdp_url,
+		"cdp_url": safe_cdp_url,
 	}
 	errors: list[OSError | UnicodeError] = []
 	main_path = lock_path(data_dir)
