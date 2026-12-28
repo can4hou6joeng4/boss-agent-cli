@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [4.2.23] - 2026-12-28
+
+[4.2.23 发行说明 / Release notes](docs/releases/4.2.23.md)
+
 ### Changed
 
 - 统一推广草稿对写操作确认、JSON 信封与旧版小红书图文的措辞，避免把按命令确认误写为所有写操作都需 `--yes`，并明确旧素材重建前不可发布。
@@ -12,6 +16,7 @@
 ### Fixed
 
 - 爬虫只在可信 HTTPS BOSS 页面执行页面内请求；Cookie 播种要求安全终址并强制 Secure，监听分页参数按已验证响应 URL 匹配。
+- 外域页面不参与平台风控分类，避免伪造安全页诱导持久化错误账号风险锁。
 - MCP 子进程错误信封现在校验 `message`、`recovery_action`、`details` 与 `hints` 的类型边界，同时保留协议允许的空恢复指引。
 - MCP 异步 CLI 子进程现在独立启动进程组；超时或取消后代仍持有输出管道时，有界回收整个进程树。
 - Star History 发布作业的 checkout 改用仅有 actions / contents 只读权限的内置令牌，写 PAT 仅注入最终提交与推送步骤。
