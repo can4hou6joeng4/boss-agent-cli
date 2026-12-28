@@ -154,6 +154,11 @@ def _raise_if_security_page(page: Any, *, is_cdp: bool = False) -> None:
 	from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
 
 	url = getattr(page, "url", "")
+	# 页面来源必须先通过官方 HTTPS BOSS 校验，再允许页面路径参与
+	# 风控分类。外域页面可以伪造“访问受限”标题；将其分类为平台
+	# 风控会错误持久化账号风险锁，而不是按导航来源不可信收口。
+	if isinstance(url, str) and url and not is_secure_zhipin_url(url):
+		return
 	page_risk = platform_risk_page_response(url=url) if isinstance(url, str) else None
 	if page_risk is not None:
 		raise_platform_risk_response(page_risk, is_cdp=is_cdp)

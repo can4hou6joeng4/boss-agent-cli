@@ -12,6 +12,7 @@ from boss_agent_cli.auth.browser import (
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
 	_find_logged_in_context,
+	_raise_if_security_page,
 	_safe_user_agent,
 	_find_zhipin_page,
 	_warm_home_for_runtime,
@@ -299,6 +300,20 @@ def test_warm_home_for_runtime_rejects_untrusted_final_url():
 
 	with pytest.raises(RuntimeError, match="最终地址"):
 		_warm_home_for_runtime(mock_page, HOME_URL, stage="test")
+
+
+def test_security_page_classifier_ignores_untrusted_page_origin():
+	"""外域伪造安全页路径不能进入平台风控分类。"""
+	mock_page = MagicMock()
+	mock_page.url = "https://evil.example/web/passport/zp/security.html"
+
+	with patch(
+		"boss_agent_cli.api.zhipin_errors.platform_risk_page_response",
+		return_value={"code": 36, "message": "should not classify"},
+	) as classify:
+		_raise_if_security_page(mock_page)
+
+	classify.assert_not_called()
 
 
 def test_warm_home_for_runtime_reports_true_when_goto_succeeds():
