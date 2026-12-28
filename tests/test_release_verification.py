@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import csv
+import hashlib
 import importlib
 import io
 import json
@@ -43,13 +46,59 @@ def metadata(version=VERSION, extra=""):
 	return f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n{extra}\n".encode()
 
 
-def make_artifacts(directory, *, version=VERSION, package_version=None, member=None, sdist_members=()):
+def make_artifacts(
+	directory,
+	*,
+	version=VERSION,
+	package_version=None,
+	member=None,
+	sdist_members=(),
+	wheel_filename=None,
+	wheel_tags=("py3-none-any",),
+	wheel_files=None,
+	record_algorithm="sha256",
+	record_text=None,
+	record_excluded=(),
+	record_omitted=(),
+	record_hash_overrides=None,
+	record_size_overrides=None,
+	omit_wheel=False,
+	omit_record=False,
+):
 	directory.mkdir(parents=True, exist_ok=True)
-	wheel = directory / f"boss_agent_cli-{version}-py3-none-any.whl"
+	wheel = directory / (wheel_filename or f"boss_agent_cli-{version}-py3-none-any.whl")
+	dist_info = f"boss_agent_cli-{version}.dist-info"
+	files = {f"{dist_info}/METADATA": metadata(package_version or version)}
+	if not omit_wheel:
+		files[f"{dist_info}/WHEEL"] = (
+			"Wheel-Version: 1.0\n"
+			"Generator: test fixture\n"
+			"Root-Is-Purelib: true\n"
+			+ "".join(f"Tag: {tag}\n" for tag in wheel_tags)
+		).encode()
+	if member:
+		files[member] = b"placeholder"
+	files.update(wheel_files or {})
+	record_name = f"{dist_info}/RECORD"
+	if not omit_record and record_text is None:
+		rows = []
+		for name, payload in files.items():
+			if name in record_excluded or name in record_omitted:
+				continue
+			digest = hashlib.new(record_algorithm, payload).digest()
+			encoded = base64.urlsafe_b64encode(digest).decode().rstrip("=")
+			encoded = (record_hash_overrides or {}).get(name, encoded)
+			size = (record_size_overrides or {}).get(name, len(payload))
+			rows.append((name, f"{record_algorithm}={encoded}", str(size)))
+		rows.append((record_name, "", ""))
+		output = io.StringIO(newline="")
+		csv.writer(output, lineterminator="\n").writerows(rows)
+		record_text = output.getvalue().encode()
+	if not omit_record:
+		files[record_name] = record_text.encode() if isinstance(record_text, str) else record_text
 	with zipfile.ZipFile(wheel, "w") as archive:
-		archive.writestr(f"boss_agent_cli-{version}.dist-info/METADATA", metadata(package_version or version))
-		if member:
-			archive.writestr(member, "placeholder")
+		for name, payload in files.items():
+			archive.writestr(name, payload)
 	with tarfile.open(directory / f"boss_agent_cli-{version}.tar.gz", "w:gz") as archive:
 		raw = metadata(package_version or version)
 		info = tarfile.TarInfo(f"boss_agent_cli-{version}/PKG-INFO")
@@ -356,6 +405,18 @@ def test_archive_links_and_wrong_sdist_root_are_rejected(verifier):
 		verifier.check_member("package/file", VERSION, sdist=False, link=True)
 
 
+def test_tracked_members_allows_wheel_data_files(verifier):
+	verifier.check_tracked_members(
+		[
+			"boss_agent_cli/__init__.py",
+			f"boss_agent_cli-{VERSION}.data/scripts/boss",
+			f"boss_agent_cli-{VERSION}.dist-info/WHEEL",
+		],
+		{"src/boss_agent_cli/__init__.py"},
+		version=VERSION,
+	)
+
+
 def test_wheel_completeness_rejects_missing_runtime_module(verifier):
 	tracked = {
 		"src/boss_agent_cli/__init__.py",
@@ -390,6 +451,114 @@ def test_wheel_member_paths_ignore_wrong_src_layout(verifier):
 def test_artifact_check_rejects_wrong_src_wheel_layout(verifier, tmp_path):
 	make_artifacts(tmp_path, member="src/boss_agent_cli/__init__.py")
 	with pytest.raises(verifier.VerificationError, match="wheel 顶层成员布局"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize(
+	("filename", "tags"),
+	[
+		("boss_agent_cli-1.2.3-1abc-py3-none-any.whl", ("py3-none-any",)),
+		("boss_agent_cli-1.2.3-py2.py3-none-any.whl", ("py2-none-any", "py3-none-any")),
+		("boss_agent_cli-1.2.3-py2.py3-none-any.whl", ("py2.py3-none-any",)),
+	],
+)
+def test_wheel_accepts_build_and_compressed_tags(verifier, tmp_path, filename, tags):
+	make_artifacts(tmp_path, wheel_filename=filename, wheel_tags=tags)
+	verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_wheel_accepts_sha512_record_and_unlisted_signature_sidecar(verifier, tmp_path):
+	make_artifacts(
+		tmp_path,
+		record_algorithm="sha512",
+		wheel_files={f"boss_agent_cli-{VERSION}.dist-info/RECORD.jws": b"signature"},
+		record_excluded=(f"boss_agent_cli-{VERSION}.dist-info/RECORD.jws",),
+	)
+	verifier.check_artifacts(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize(
+	("filename", "tags"),
+	[
+		("boss_agent_cli-1.2.3-any.whl", ("py3-none-any",)),
+		("boss_agent_cli-1.2.3-py3-none-any.whl", ("py2-none-any",)),
+		("boss_agent_cli-1.2.3-bad0-py3-none-any.whl", ("py3-none-any",)),
+	],
+)
+def test_wheel_rejects_invalid_filename_or_tag_mismatch(verifier, tmp_path, filename, tags):
+	make_artifacts(tmp_path, wheel_filename=filename, wheel_tags=tags)
+	with pytest.raises(verifier.VerificationError):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize(
+	"control_name",
+	["WHEEL", "RECORD"],
+)
+def test_wheel_requires_unique_control_files(verifier, tmp_path, control_name):
+	wheel = make_artifacts(tmp_path)
+	dist_info = f"boss_agent_cli-{VERSION}.dist-info"
+	with zipfile.ZipFile(wheel, "a") as archive:
+		archive.writestr(f"{dist_info}/{control_name}.extra", b"extra")
+		archive.writestr(f"{dist_info}/{control_name}", b"duplicate")
+	with pytest.raises(verifier.VerificationError):
+		verifier.check_artifacts(tmp_path, VERSION)
+	make_artifacts(tmp_path, omit_wheel=control_name == "WHEEL", omit_record=control_name == "RECORD")
+	with pytest.raises(verifier.VerificationError):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize("override", ["hash", "size"])
+def test_wheel_rejects_record_digest_or_size_mismatch(verifier, tmp_path, override):
+	arguments = {}
+	if override == "hash":
+		arguments["record_hash_overrides"] = {"boss_agent_cli/__init__.py": "YWJj"}
+	else:
+		arguments["record_size_overrides"] = {"boss_agent_cli/__init__.py": 999}
+	make_artifacts(tmp_path, member="boss_agent_cli/__init__.py", **arguments)
+	with pytest.raises(verifier.VerificationError, match="RECORD"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_wheel_rejects_record_missing_packaged_member(verifier, tmp_path):
+	make_artifacts(
+		tmp_path,
+		member="boss_agent_cli/__init__.py",
+		record_omitted=("boss_agent_cli/__init__.py",),
+	)
+	with pytest.raises(verifier.VerificationError, match="RECORD 缺少成员"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize(
+	"record_text",
+	[
+		"boss_agent_cli/__init__.py,sha256=bad,11\n",
+		"boss_agent_cli/__init__.py,sha256=invalid=,11\n",
+		"boss_agent_cli/__init__.py,md5=YWJj,11\n",
+		"boss_agent_cli/__init__.py,sha256=YWJj,999\n",
+		"boss_agent_cli/__init__.py,sha256=YWJj\n",
+		"../escape,sha256=YWJj,1\n",
+	],
+)
+def test_wheel_rejects_malformed_record_rows(verifier, tmp_path, record_text):
+	make_artifacts(tmp_path, record_text=record_text)
+	with pytest.raises(verifier.VerificationError):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_wheel_rejects_record_missing_member_or_duplicate_row(verifier, tmp_path):
+	make_artifacts(tmp_path, record_text="")
+	with pytest.raises(verifier.VerificationError, match="RECORD"):
+		verifier.check_artifacts(tmp_path, VERSION)
+	make_artifacts(
+		tmp_path,
+		record_text=(
+			"boss_agent_cli/duplicate.py,sha256=YWJj,1\n"
+			"boss_agent_cli/duplicate.py,sha256=YWJj,1\n"
+		),
+	)
+	with pytest.raises(verifier.VerificationError):
 		verifier.check_artifacts(tmp_path, VERSION)
 
 
@@ -488,7 +657,7 @@ def test_wheel_crc_detects_non_metadata_corruption(verifier, tmp_path):
 	with wheel.open("r+b") as stream:
 		stream.seek(info.header_offset + 30 + len(info.filename.encode()))
 		stream.write(b"X")
-	with pytest.raises(verifier.VerificationError, match="CRC"):
+	with pytest.raises(verifier.VerificationError, match="CRC|读取失败"):
 		verifier.check_artifacts(tmp_path, VERSION)
 
 

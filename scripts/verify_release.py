@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ast
 from email.parser import BytesParser
+import importlib.util
 import hashlib
 import json
 import math
@@ -22,6 +23,18 @@ from typing import Any
 import zipfile
 
 from package_portable import parse_project_version
+try:
+	from wheel_validation import WheelValidationError, validate_wheel_archive
+except ModuleNotFoundError:
+	_validation_spec = importlib.util.spec_from_file_location(
+		"_boss_agent_wheel_validation", Path(__file__).with_name("wheel_validation.py")
+	)
+	if _validation_spec is None or _validation_spec.loader is None:
+		raise
+	_validation_module = importlib.util.module_from_spec(_validation_spec)
+	_validation_spec.loader.exec_module(_validation_module)
+	WheelValidationError = _validation_module.WheelValidationError
+	validate_wheel_archive = _validation_module.validate_wheel_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -296,6 +309,9 @@ def check_tracked_members(names: list[str], tracked: set[str], *, version: str) 
 		elif parts[0] == "boss_agent_cli" and len(parts) > 1:
 			# wheel 成员是包内相对路径，对应仓库里的 src/ 目录。
 			parts = ("src", *parts)
+		elif parts[0] == f"boss_agent_cli-{version}.data":
+			# wheel .data 是安装器生成的脚本/数据区，不对应源码树 tracked 文件。
+			continue
 		elif parts[0].startswith(f"boss_agent_cli-{version}.dist-info"):
 			continue
 		if not parts:
@@ -424,7 +440,7 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 	if len(wheels) != 1 or len(sdists) != 1:
 		raise VerificationError("产物目录必须恰好包含一个 wheel 和一个源码包，不能混入旧版本")
 	wheel, sdist = wheels[0], sdists[0]
-	if not wheel.name.startswith(f"boss_agent_cli-{version}-") or sdist.name != f"boss_agent_cli-{version}.tar.gz":
+	if sdist.name != f"boss_agent_cli-{version}.tar.gz":
 		raise VerificationError("产物文件名与目标版本不一致")
 	member_names: list[str] = []
 	with zipfile.ZipFile(wheel) as archive:
@@ -432,9 +448,6 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		wheel_duplicates = _duplicate_members([item.filename for item in wheel_members])
 		if wheel_duplicates:
 			raise VerificationError(f"wheel 含重复成员：{', '.join(wheel_duplicates[:5])}")
-		bad_member = archive.testzip()
-		if bad_member is not None:
-			raise VerificationError(f"wheel ZIP CRC 校验失败：{bad_member}")
 		for member in wheel_members:
 			check_member(
 				member.filename,
@@ -444,6 +457,10 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 				directory=member.is_dir(),
 			)
 			check_wheel_layout(member.filename, version)
+		try:
+			validate_wheel_archive(archive, wheel.name, version, allow_data=False)
+		except WheelValidationError as exc:
+			raise VerificationError(str(exc)) from exc
 		member_names.extend(item.filename for item in wheel_members if not item.is_dir())
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 from email.parser import BytesParser
+import importlib.util
 import math
 import os
 import re
@@ -34,6 +35,20 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, Final, Sequence
+
+try:
+	from wheel_validation import WheelValidationError, _parse_filename, validate_wheel_archive
+except ModuleNotFoundError:
+	_validation_spec = importlib.util.spec_from_file_location(
+		"_boss_agent_wheel_validation", Path(__file__).with_name("wheel_validation.py")
+	)
+	if _validation_spec is None or _validation_spec.loader is None:
+		raise
+	_validation_module = importlib.util.module_from_spec(_validation_spec)
+	_validation_spec.loader.exec_module(_validation_module)
+	WheelValidationError = _validation_module.WheelValidationError
+	_parse_filename = _validation_module._parse_filename
+	validate_wheel_archive = _validation_module.validate_wheel_archive
 
 
 ROOT: Final = Path(__file__).resolve().parents[1]
@@ -161,11 +176,12 @@ def _validated_wheel(wheel_path: Path, version: str) -> Path:
 		raise PortableBuildError(f"指定的 wheel 不存在：{wheel_path}") from None
 	if not stat.S_ISREG(mode):
 		raise PortableBuildError(f"指定的 wheel 不是普通文件：{wheel_path}")
-	if wheel_path.suffix != ".whl" or not wheel_path.name.startswith(f"boss_agent_cli-{version}-"):
+	if wheel_path.suffix != ".whl":
 		raise PortableBuildError(f"wheel {wheel_path.name} 与项目版本 {version} 不一致")
-	filename_tags = wheel_path.name.removesuffix(".whl").split("-")
-	if len(filename_tags) not in {5, 6} or any(not part for part in filename_tags):
-		raise PortableBuildError(f"wheel 文件名格式无效：{wheel_path.name}")
+	try:
+		_parse_filename(wheel_path.name, version)
+	except WheelValidationError as exc:
+		raise PortableBuildError(str(exc)) from exc
 	metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 	try:
 		if not zipfile.is_zipfile(wheel_path):
@@ -208,9 +224,10 @@ def _validated_wheel(wheel_path: Path, version: str) -> Path:
 			metadata = BytesParser().parsebytes(archive.read(metadata_member))
 			if metadata.get_all("Name") != ["boss-agent-cli"] or metadata.get_all("Version") != [version]:
 				raise PortableBuildError(f"wheel 元数据与项目版本 {version} 不一致")
-			corrupt_member = archive.testzip()
-			if corrupt_member is not None:
-				raise PortableBuildError(f"wheel 成员校验失败：{corrupt_member}")
+			try:
+				validate_wheel_archive(archive, wheel_path.name, version, allow_data=True)
+			except WheelValidationError as exc:
+				raise PortableBuildError(str(exc)) from exc
 	except zipfile.BadZipFile as exc:
 		raise PortableBuildError(f"wheel ZIP 校验失败：{exc}") from exc
 	except (OSError, RuntimeError, EOFError, ValueError) as exc:
