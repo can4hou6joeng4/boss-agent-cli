@@ -199,7 +199,9 @@ def _has_explicit_failure_code(response: Any) -> bool:
 	if not _response_status_is_normal(response):
 		return False
 	code = _parse_response_number(response.get("code"))
-	if code is None or code in (0, 9, 429):
+	if code is None or code <= 0:
+		return False
+	if code > 99999 or code in (9, 429):
 		return False
 	return not 500 <= code < 600
 
@@ -437,12 +439,13 @@ def location_cmd(ctx: click.Context, friend_id: int, yes: bool, dry_run: bool) -
 			# 状态异常、响应无明确业务失败码，或已派发写请求的网络错误没有
 			# request_sent=False 证据时，无法判定送达结果：保留 pending，下一次
 			# 调用由重复发送守卫拦住，不能边提示核对边删预约。
+			provably_unsent = response_provably_unsent(result)
 			if (
 				not result_status_normal
-				or not _has_explicit_failure_code(result)
+				or (not _has_explicit_failure_code(result) and not provably_unsent)
 				or (
 					code in {"NETWORK_ERROR", "INTERNAL_ERROR"}
-					and not response_provably_unsent(result)
+					and not provably_unsent
 				)
 			):
 				_fail(
