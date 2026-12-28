@@ -11,6 +11,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import ModuleType
@@ -498,25 +499,24 @@ def test_run_check_times_out_through_check_entry(tmp_path: Path, monkeypatch) ->
 
 
 def test_run_check_timeout_cleans_process_group(tmp_path: Path, monkeypatch) -> None:
-	"""POSIX 超时应向子进程所在会话组发送 SIGKILL，避免后代继续占用管道。"""
+	"""超时应终止子进程树，避免后代继续占用管道。"""
 	module = _load_module()
-	if os.name == "nt":
-		pytest.skip("POSIX process group assertion")
-	killed_pids: list[int] = []
-	real_killpg = module.os.killpg
+	terminated: list[subprocess.Popen[bytes]] = []
+	real_terminate = module._terminate_process_tree
 
-	def killpg(pid, sig):
-		killed_pids.append(pid)
-		return real_killpg(pid, sig)
+	def terminate(target: subprocess.Popen[bytes]) -> None:
+		terminated.append(target)
+		real_terminate(target)
 
-	monkeypatch.setattr(module.os, "killpg", killpg)
+	monkeypatch.setattr(module, "_terminate_process_tree", terminate)
 	monkeypatch.setenv("BOSS_CHECK_CHANGED_TIMEOUT", "0.05")
 	result = module._run_subprocess(
 		(sys.executable, "-c", "import time; time.sleep(30)"),
 		cwd=tmp_path,
 	)
 	assert result.timed_out
-	assert killed_pids, "timeout must invoke process-group cleanup"
+	assert len(terminated) == 1
+	assert terminated[0].poll() is not None
 
 
 def test_run_subprocess_rejects_nonpositive_timeout() -> None:
@@ -575,30 +575,60 @@ def test_run_check_fails_when_output_exceeds_limit(tmp_path: Path, monkeypatch) 
 	assert "输出超过" in err
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组语义")
 def test_run_subprocess_reaps_descendant_holding_pipe(tmp_path: Path, monkeypatch) -> None:
-	"""父进程正常退出但后代仍持有输出管道时，不能把成功检查无限挂住。"""
+	"""父进程正常退出但读取线程仍被后代阻塞时，应回收进程树并关闭输出流。"""
 	module = _load_module()
-	script = (
-		"import os, sys, time\n"
-		"child = os.fork()\n"
-		"if child == 0:\n"
-		"    time.sleep(30)\n"
-		"    os._exit(0)\n"
-		"print('parent-exit', flush=True)\n"
-		"sys.exit(0)\n"
-	)
+	process = subprocess.Popen((sys.executable, "-c", "pass"))
+	process.wait(timeout=5)
+	release_readers = threading.Event()
+
+	class StuckReader:
+		def __init__(self) -> None:
+			self.closed = False
+
+		def __enter__(self) -> "StuckReader":
+			return self
+
+		def __exit__(self, *_args: object) -> None:
+			self.close()
+
+		def read(self, _size: int = -1) -> bytes:
+			release_readers.wait(timeout=5)
+			return b""
+
+		def close(self) -> None:
+			self.closed = True
+
+	stdout_reader = StuckReader()
+	stderr_reader = StuckReader()
+	process.stdout = stdout_reader
+	process.stderr = stderr_reader
+	terminated: list[subprocess.Popen[bytes]] = []
+
+	def terminate(target: subprocess.Popen[bytes]) -> None:
+		terminated.append(target)
+		release_readers.set()
+
+	monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kwargs: process)
+	monkeypatch.setattr(module, "_terminate_process_tree", terminate)
+	monkeypatch.setattr(module, "_NORMAL_DRAIN_SECONDS", 0.05)
+	monkeypatch.setattr(module, "_DRAIN_GRACE_SECONDS", 0.2)
 	started = time.monotonic()
-	result = module._run_subprocess(
-		(sys.executable, "-c", script),
-		cwd=tmp_path,
-		timeout=10,
-	)
+	try:
+		result = module._run_subprocess(
+			(sys.executable, "-c", "pass"),
+			cwd=tmp_path,
+			timeout=10,
+		)
+	finally:
+		release_readers.set()
 	elapsed = time.monotonic() - started
-	assert result.returncode == 0
+	assert result.returncode == process.returncode
 	assert result.timed_out is False
-	assert "parent-exit" in result.stdout
-	assert elapsed < 4
+	assert elapsed < 2
+	assert terminated == [process]
+	assert stdout_reader.closed
+	assert stderr_reader.closed
 
 
 def test_run_subprocess_cleans_up_when_reader_thread_start_fails(
