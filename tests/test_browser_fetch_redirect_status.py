@@ -41,15 +41,24 @@ process.stdout.write(JSON.stringify(response));
 
 
 @pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize(
+	"final_url",
+	[
+		"https://evil.example/redirect",
+		"http://www.zhipin.com/redirect",
+		"https://user:pass@www.zhipin.com/redirect",
+		"https://www.zhipin.com:8443/redirect",
+	],
+)
 def test_fetch_script_rejects_external_final_url_before_status_classification(
-	tmp_path: Path, status: int
+	tmp_path: Path, status: int, final_url: str
 ) -> None:
-	"""外域终址的 403/429 不能伪装成 BOSS 风控或限流响应。"""
-	response = _run_fetch_script(tmp_path, status=status, final_url="https://evil.example/redirect")
+	"""不安全终址的 403/429 不能伪装成 BOSS 风控或限流响应。"""
+	response = _run_fetch_script(tmp_path, status=status, final_url=final_url)
 
 	assert response["__cli_unsafe_final_url__"] is True
 	assert response["code"] == -1
-	assert response["__cli_security_response__"]["url"] == "https://evil.example/redirect"
+	assert response["__cli_security_response__"]["url"] == final_url
 	assert "__cli_rate_limit__" not in response
 
 
