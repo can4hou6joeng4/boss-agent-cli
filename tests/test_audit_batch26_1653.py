@@ -134,7 +134,10 @@ def test_cdp_http_endpoint(endpoint: str, expected: str | None) -> None:
 def test_evaluate_js_reuses_discovered_cdp_endpoint() -> None:
 	session = BrowserSession(cookies={"wt2": "abc"}, user_agent="UA", delay=(0, 0))
 	session._connected_cdp_http_url = "http://127.0.0.1:9333"
-	with patch("boss_agent_cli.api.browser_client._cdp_evaluate_in_chat_tab", return_value="ok") as evaluate:
+	with (
+		patch("boss_agent_cli.api.browser_client._read_cdp_context_wt2", return_value="abc"),
+		patch("boss_agent_cli.api.browser_client._cdp_evaluate_in_chat_tab", return_value="ok") as evaluate,
+	):
 		assert session.evaluate_js("1+1") == "ok"
 	assert evaluate.call_args.args[0] == "http://127.0.0.1:9333"
 

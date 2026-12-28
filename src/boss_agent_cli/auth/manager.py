@@ -475,8 +475,17 @@ class AuthManager:
 				try:
 					# 按来源策略优先复用 CDP；风险仍须原样停止，不保证平台接受。
 					if policy.allows(CHANNEL_CDP) and probe_cdp(cdp_url):
+						expected_wt2 = cookies.get("wt2")
+						if not isinstance(expected_wt2, str) or not expected_wt2.strip():
+							raise TokenRefreshFailed(
+								"本地登录态缺少有效的 wt2，无法确认 CDP 账号，拒绝刷新 stoken"
+							)
 						self._logger.info("检测到 CDP，使用 CDP 刷新 stoken")
-						new_stoken = refresh_stoken_via_cdp(cdp_url, policy=policy)
+						new_stoken = refresh_stoken_via_cdp(
+							cdp_url,
+							policy=policy,
+							expected_wt2=expected_wt2,
+						)
 					elif not policy.allow_browser_launch:
 						raise BrowserSourceUnavailable(
 							policy,

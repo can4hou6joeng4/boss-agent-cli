@@ -1203,6 +1203,7 @@ class BrowserSession:
 		"""
 		self._require_cdp_source("evaluate_js")
 		cdp_url = self._cdp_url or self._connected_cdp_http_url or DEFAULT_CDP_URL
+		self._require_raw_cdp_account(cdp_url, "evaluate_js")
 		return _cdp_evaluate_in_chat_tab(cdp_url, script, arg)
 
 	def evaluate_js_with_chat_events(self, script: str, arg: Any = None, *, listen_ms: int = 3000) -> dict[str, Any]:
@@ -1213,6 +1214,7 @@ class BrowserSession:
 		"""
 		self._require_cdp_source("evaluate_js_with_chat_events")
 		cdp_url = self._cdp_url or self._connected_cdp_http_url or DEFAULT_CDP_URL
+		self._require_raw_cdp_account(cdp_url, "evaluate_js_with_chat_events")
 		return _cdp_evaluate_with_chat_events_in_chat_tab(cdp_url, script, arg, listen_ms=listen_ms)
 
 	def _require_cdp_source(self, api: str) -> None:
@@ -1234,6 +1236,47 @@ class BrowserSession:
 				self._policy,
 				(CHANNEL_CDP,),
 				detail=f"{api} 需要显式 --cdp-url（browser-source={self._policy.name} 不自动探测端点）",
+			)
+
+	def _require_raw_cdp_account(self, cdp_url: str, api: str) -> None:
+		"""裸 CDP 执行脚本前，确认目标聊天页上下文与本地保存的是同一账号。
+
+		``existing-browser`` 不读取本地凭据，保持原样复用语义；其余来源按本地
+		``wt2`` 与重新读取的 ``wt2`` 严格比对。读取失败、缺失或畸形都按
+		「无法确认」fail-closed，避免把脚本发给另一个账号的聊天页。
+		"""
+		if not self._policy.use_stored_credentials:
+			return
+		expected = self._cookies.get(_PRIMARY_COOKIE)
+		if not isinstance(expected, str) or not expected.strip():
+			raise BrowserSourceUnavailable(
+				self._policy,
+				(CHANNEL_CDP,),
+				detail=f"{api} 无法确认聊天页账号：本地凭据缺少有效的 wt2",
+			)
+		try:
+			actual = _read_cdp_context_wt2(cdp_url)
+		except (ChatTabCdpUnreachable, RecruiterChatTabRequired):
+			raise
+		except Exception as exc:
+			if is_request_stop(exc):
+				raise
+			raise BrowserSourceUnavailable(
+				self._policy,
+				(CHANNEL_CDP,),
+				detail=f"{api} 无法确认聊天页账号",
+			) from None
+		if not isinstance(actual, str) or not actual:
+			raise BrowserSourceUnavailable(
+				self._policy,
+				(CHANNEL_CDP,),
+				detail=f"{api} 无法确认聊天页账号：未读到有效的 zhipin.com wt2",
+			)
+		if actual != expected:
+			raise BrowserSourceUnavailable(
+				self._policy,
+				(CHANNEL_CDP,),
+				detail=f"{api} 聊天页登录账号与本地凭据不一致，拒绝执行脚本",
 			)
 
 	# ── Lifecycle ────────────────────────────────────────────────────
@@ -1439,6 +1482,67 @@ def _open_chat_tab_websocket(cdp_http_url: str, script: str, arg: Any) -> tuple[
 			raise
 		raise ChatTabCdpUnreachable(f"cannot open CDP websocket at {safe_cdp_endpoint(target_ws)}: {exc}") from exc
 	return ws, expression
+
+
+def _select_cdp_context_wt2(cookies: Any) -> str | None:
+	"""从 CDP Cookie 列表中提取唯一的 zhipin.com ``wt2``。
+
+	缺失、畸形、空白或同一目标上下文出现多个不同值时都返回 ``None``，
+	留给调用方按账号不可确认 fail-closed。
+	"""
+	if not isinstance(cookies, (list, tuple)):
+		return None
+	values: list[str] = []
+	for cookie in cookies:
+		if not isinstance(cookie, dict):
+			return None
+		if cookie.get("name") != _PRIMARY_COOKIE:
+			continue
+		domain = cookie.get("domain")
+		if not isinstance(domain, str) or not domain:
+			return None
+		if not _cookie_domain_matches(domain, _PRIMARY_COOKIE_DOMAIN):
+			continue
+		value = cookie.get("value")
+		if not isinstance(value, str) or not value.strip():
+			return None
+		values.append(value)
+	if not values or len(set(values)) != 1:
+		return None
+	return values[0]
+
+
+def _read_cdp_context_wt2(cdp_http_url: str) -> str | None:
+	"""读取聊天页 target 所在 CDP context 的唯一 zhipin.com ``wt2``。
+
+	通过目标页 WebSocket 发 ``Network.getCookies``；读取失败或响应畸形返回
+	``None``，由调用方按「无法确认账号」fail-closed。该函数只做本机 CDP RPC，
+	不访问平台。
+	"""
+	import websockets.sync.client as _ws_client
+
+	target_ws = _pick_chat_target_ws(cdp_http_url)
+	try:
+		with _ws_client.connect(
+			target_ws, max_size=16 * 1024 * 1024, open_timeout=5, close_timeout=1
+		) as ws:
+			ws.send(json.dumps({"id": 1, "method": "Network.getCookies"}))
+			deadline = time.monotonic() + 5.0
+			while time.monotonic() < deadline:
+				msg = json.loads(ws.recv(timeout=max(0.1, deadline - time.monotonic())))
+				if not isinstance(msg, dict) or msg.get("id") != 1:
+					continue
+				if msg.get("error"):
+					return None
+				result = msg.get("result")
+				if not isinstance(result, dict):
+					return None
+				return _select_cdp_context_wt2(result.get("cookies"))
+	except Exception as exc:
+		if is_request_stop(exc):
+			raise
+		return None
+	return None
 
 
 def _cdp_evaluate_in_chat_tab(cdp_http_url: str, script: str, arg: Any) -> Any:

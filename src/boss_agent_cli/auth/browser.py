@@ -4,7 +4,7 @@ import logging
 import os
 import sys
 import time
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import urlsplit
 
 from patchright.sync_api import (
@@ -1179,13 +1179,28 @@ def login_via_browser(
 
 
 def refresh_stoken_via_cdp(
-	cdp_url: str | None = None, *, policy: BrowserSourcePolicy | None = None
+	cdp_url: str | None = None,
+	*,
+	policy: BrowserSourcePolicy | None = None,
+	expected_wt2: str | None = None,
 ) -> str:
 	"""通过既有 CDP Chrome 刷新 stoken；安全页停止，不以 cookie 存在当作验证解除。
 
 	``policy`` 来自 force_refresh 的来源意图：禁止新建 context 的来源在 CDP 里
 	没有可复用 context 时必须 fail-closed，不能建匿名会话再写回 stoken（Issue #3145）。
+
+	``expected_wt2`` 用于账号一致性校验：只复用 ``wt2`` 唯一且等于本地凭据的
+	context，找不到就拒绝，绝不回退到第一个 context 或新建匿名 context。
 	"""
+	def reject(detail: str) -> NoReturn:
+		if policy is not None and policy.fail_closed:
+			raise BrowserSourceUnavailable(policy, attempted=(CHANNEL_CDP,), detail=detail)
+		raise RuntimeError(detail)
+
+	if expected_wt2 is not None and (
+		not isinstance(expected_wt2, str) or not expected_wt2.strip()
+	):
+		reject("CDP 刷新 stoken 需要有效的期望账号 wt2")
 	ws_url = probe_cdp(cdp_url)
 	if not ws_url:
 		raise ConnectionError("CDP 不可用")
@@ -1198,13 +1213,35 @@ def refresh_stoken_via_cdp(
 		for existing_context in contexts:
 			for existing_page in existing_context.pages:
 				_raise_if_security_page(existing_page, is_cdp=True)
-		if policy is not None and not contexts and not policy.may_create_context:
-			raise BrowserSourceUnavailable(
-				policy,
-				attempted=(CHANNEL_CDP,),
-				detail="CDP 无可复用 context，该来源不会新建匿名会话刷新 stoken",
-			)
-		ctx = contexts[0] if contexts else browser.new_context()
+		ctx: BrowserContext | None
+		if expected_wt2 is not None:
+			ctx = None
+			for existing_context in contexts:
+				cookies = _matching_cookies(existing_context, cookie_domain="zhipin.com")
+				values = [
+					cookie.get("value")
+					for cookie in cookies
+					if cookie.get("name") == "wt2"
+				]
+				if (
+					values
+					and all(isinstance(value, str) and value.strip() for value in values)
+					and len(set(values)) == 1
+					and values[0] == expected_wt2
+				):
+					ctx = existing_context
+					break
+			if ctx is None:
+				reject("CDP 未找到与本地凭据一致且可确认账号的 context，拒绝刷新 stoken")
+		else:
+			if policy is not None and not contexts and not policy.may_create_context:
+				raise BrowserSourceUnavailable(
+					policy,
+					attempted=(CHANNEL_CDP,),
+					detail="CDP 无可复用 context，该来源不会新建匿名会话刷新 stoken",
+				)
+			ctx = contexts[0] if contexts else browser.new_context()
+		assert ctx is not None
 		page = ctx.new_page()
 		home_loaded = _warm_home_for_runtime(page, HOME_URL, stage="刷新 stoken", is_cdp=True)
 		time.sleep(_STOKEN_GENERATION_WAIT)
