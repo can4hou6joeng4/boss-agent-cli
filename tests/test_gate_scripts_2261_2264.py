@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -287,7 +288,12 @@ def _portable_project(tmp_path: Path, version: str = "1.13.1") -> Path:
 
 def _wheel(tmp_path: Path, version: str) -> Path:
 	wheel = tmp_path / f"boss_agent_cli-{version}-py3-none-any.whl"
-	wheel.write_bytes(b"fake-wheel")
+	with zipfile.ZipFile(wheel, "w") as archive:
+		archive.writestr("boss_agent_cli/__init__.py", b"")
+		archive.writestr(
+			f"boss_agent_cli-{version}.dist-info/METADATA",
+			f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n\n",
+		)
 	return wheel
 
 

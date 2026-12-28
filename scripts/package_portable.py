@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+from email.parser import BytesParser
 import math
 import os
 import re
@@ -153,7 +154,7 @@ def parse_project_version(pyproject_path: Path) -> str:
 
 
 def _validated_wheel(wheel_path: Path, version: str) -> Path:
-	"""校验外部提供的 wheel：存在、是普通文件、版本前缀与项目一致。"""
+	"""校验外部提供的 wheel 文件、归档路径和发行版元数据。"""
 	try:
 		mode = wheel_path.lstat().st_mode
 	except FileNotFoundError:
@@ -162,6 +163,58 @@ def _validated_wheel(wheel_path: Path, version: str) -> Path:
 		raise PortableBuildError(f"指定的 wheel 不是普通文件：{wheel_path}")
 	if wheel_path.suffix != ".whl" or not wheel_path.name.startswith(f"boss_agent_cli-{version}-"):
 		raise PortableBuildError(f"wheel {wheel_path.name} 与项目版本 {version} 不一致")
+	filename_tags = wheel_path.name.removesuffix(".whl").split("-")
+	if len(filename_tags) not in {5, 6} or any(not part for part in filename_tags):
+		raise PortableBuildError(f"wheel 文件名格式无效：{wheel_path.name}")
+	metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
+	try:
+		if not zipfile.is_zipfile(wheel_path):
+			raise PortableBuildError(f"wheel 不是有效的 ZIP 归档：{wheel_path.name}")
+		with zipfile.ZipFile(wheel_path) as archive:
+			members = archive.infolist()
+			seen: set[str] = set()
+			for member in members:
+				name = member.filename
+				parts = name.split("/")
+				if member.is_dir() and parts[-1] == "":
+					parts.pop()
+				if (
+					not name
+					or name.startswith("/")
+					or "\\" in name
+					or any(part in {"", ".", ".."} for part in parts)
+					or re.match(r"^[A-Za-z]:", parts[0] if parts else "") is not None
+				):
+					raise PortableBuildError(f"wheel 含不安全成员路径：{name}")
+				top_level = parts[0]
+				if top_level not in {
+					"boss_agent_cli",
+					f"boss_agent_cli-{version}.dist-info",
+					f"boss_agent_cli-{version}.data",
+				}:
+					raise PortableBuildError(f"wheel 顶层成员布局无效：{name}")
+				if name in seen:
+					raise PortableBuildError(f"wheel 含重复成员：{name}")
+				seen.add(name)
+				member_type = stat.S_IFMT(member.external_attr >> 16)
+				if member_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
+					raise PortableBuildError(f"wheel 含非普通文件成员：{name}")
+			metadata_members = [member for member in members if member.filename == metadata_name]
+			if len(metadata_members) != 1 or metadata_members[0].is_dir():
+				raise PortableBuildError("wheel 缺少唯一的版本元数据")
+			metadata_member = metadata_members[0]
+			if metadata_member.file_size > 1024 * 1024:
+				raise PortableBuildError("wheel 元数据异常大")
+			metadata = BytesParser().parsebytes(archive.read(metadata_member))
+			if metadata.get_all("Name") != ["boss-agent-cli"] or metadata.get_all("Version") != [version]:
+				raise PortableBuildError(f"wheel 元数据与项目版本 {version} 不一致")
+			corrupt_member = archive.testzip()
+			if corrupt_member is not None:
+				raise PortableBuildError(f"wheel 成员校验失败：{corrupt_member}")
+	except zipfile.BadZipFile as exc:
+		raise PortableBuildError(f"wheel ZIP 校验失败：{exc}") from exc
+	except (OSError, RuntimeError, EOFError, ValueError) as exc:
+		raise PortableBuildError(f"无法校验 wheel：{exc}") from exc
 	return wheel_path
 
 

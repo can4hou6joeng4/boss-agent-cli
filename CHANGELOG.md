@@ -11,6 +11,7 @@
 ### Fixed
 
 - 发布校验现在要求 wheel 包含全部已跟踪的运行时文件并拒绝错误顶层布局；tag preflight 在交付前对已构建 wheel 执行有界 fresh-install 与 MCP 探针。
+- `scripts/package_portable.py` 现在在生成便携包前验证 wheel 的 ZIP 完整性、成员路径与布局、重复项及项目元数据；无效输入会被拒绝并保留已有便携包。
 - `scripts/check_changed.py` 的 git 查询与每个增量检查现在都有默认 900 秒时长、单流 16 MiB 尾部输出上限和进程树回收上限；超时或输出超限会终止子进程并返回非零诊断，避免本地门禁被卡死。可通过 `--timeout` 或 `BOSS_CHECK_CHANGED_TIMEOUT` 调整，非正数或非有限值会被拒绝。
 - 发布校验器现在反向检查 wheel 是否包含全部被跟踪的运行时模块，并拒绝 wheel / sdist 归档内的重复成员名；文档与脚本索引守卫覆盖 README 招聘者 `chatmsg`、CONTRIBUTING 触发条件、脚本文档清单与发布说明跨语言链接。
 
