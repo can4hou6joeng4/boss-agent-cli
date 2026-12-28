@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 import urllib.request
+from email.message import Message
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -40,6 +42,33 @@ def _stub_fetch(module, monkeypatch, *, name: str, content_type: str, image: byt
 		return (image, content_type) if raw else {"name": name}
 
 	monkeypatch.setattr(module, "fetch", fake_fetch)
+
+
+class _FakeResponse:
+	def __init__(self, data: bytes, content_type: str | None = None):
+		self._data = data
+		self.headers = Message()
+		if content_type is not None:
+			self.headers["Content-Type"] = content_type
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, exc_type, exc, traceback):
+		return False
+
+	def read(self):
+		return self._data
+
+
+def test_fetch_raw_missing_content_type_returns_empty_string(monkeypatch):
+	module = _module(monkeypatch)
+	monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: _FakeResponse(b"avatar-bytes"))
+
+	data, content_type = module.fetch("https://avatars.githubusercontent.com/u/1?s=144", raw=True)
+
+	assert data == b"avatar-bytes"
+	assert content_type == ""
 
 
 def test_import_makes_no_network_calls(monkeypatch):
@@ -182,6 +211,37 @@ def test_main_fails_closed_without_writing_svg_for_unsupported_avatar(monkeypatc
 
 	with pytest.raises(ValueError, match="unsupported avatar Content-Type"):
 		module.main()
+
+
+def test_main_rejects_missing_avatar_content_type_without_rendering_or_writing_svg(monkeypatch):
+	module = _module(monkeypatch)
+	user = _user()
+	responses = [
+		_FakeResponse(json.dumps([{**user, "type": "User"}]).encode(), "application/json"),
+		_FakeResponse(json.dumps({"name": "alice"}).encode(), "application/json"),
+		_FakeResponse(b"<svg/>"),
+	]
+	requested_urls = []
+
+	def fake_urlopen(req, timeout):
+		requested_urls.append(req.full_url)
+		return responses.pop(0)
+
+	monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+	monkeypatch.setattr(
+		module,
+		"write_if_changed",
+		lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("不应写入 SVG")),
+	)
+
+	with pytest.raises(ValueError, match="unsupported avatar Content-Type: ''"):
+		module.main()
+
+	assert requested_urls == [
+		f"https://api.github.com/repos/{module.REPO}/contributors?per_page=100",
+		user["url"],
+		f"{user['avatar_url']}&s=144",
+	]
 
 
 def test_checked_in_svg_is_well_formed_xml():
