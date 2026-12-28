@@ -15,9 +15,10 @@
 ### Changed
 
 - 扩展高危工具 usage 元数据至 14 个工具：为 `boss_hr_location`、`boss_clean`、`boss_agent_run`、`boss_resume_delete`、`boss_hr_accept_resume` 与 `boss_hr_request_resume` 补充选择边界、操作者批准/演练要求及结果未知时的核对路径。
+- 新增发布说明索引守卫：`docs/README.md` / `docs/README.en.md` 的发行说明索引必须覆盖 `docs/releases/*.md` 全部版本且不指向不存在的版本。
 - 中英文排障文档修正风控锁说明：stoken 摘要仅供诊断且变化不会自动解锁，`--ignore-risk-lock` 仅为历史兼容参数且不能绕过本地锁；恢复需先确认官方目标业务页已恢复，再由用户执行 `boss clean --risk-lock` 并显式恢复任务。
 - Issue 模板新增入口方式、执行方式、期望与实际结果及脱敏证据附件字段，便于按统一证据线复现和分类问题。
-- 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据；推广投稿记录同步更新到 2026-12-28 的事实口径。
+- 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据；推广投稿记录仅将核验日期同步更新至 2026-12-28，不改变投稿模板与检查要求。
 - README 将离线测试规模统一为 `14,000+` / `1.4 万` 项，推广素材与文档索引的口径保持一致。
 - PR 模板与贡献指南补充分层检查矩阵、验证证据表与未执行项披露要求，`scripts/check_changed.py` 同步覆盖 PR 模板并支持按改动面列出检查。
 - 推广长文的 JSON 输出示例补齐七键信封。
@@ -51,7 +52,8 @@
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 - `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
-- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景和非字符串 CLI 整数参数；风控与认证恢复场景要求唯一匹配的错误信封，`error_recovery_action_contains` 只在同一错误信封内匹配恢复指引，`operator_actions_contains` 只认可错误信封内的指引。
+- 离线评测现在拒绝 NUL 与孤立代理项标识符、坏 Unicode 场景、超过 200 层的 JSON 嵌套、NaN / ±Infinity / 溢出等非有限数以及非字符串 CLI 整数参数；详情与候选池场景要求 `boss_search` → `boss_detail` → `boss_shortlist_add` 与 `search` → `detail` → `shortlist.add` 信封严格按序且各出现一次，`data.action` 为 `add`，并唯一匹配同一组 UTF-8 可编码的非空 `security_id` / `job_id`；`forbidden_arguments` 忽略缺失或 `null` 参数并要求布尔判据使用布尔类型；风控与认证恢复场景要求唯一匹配的错误信封，`error_details`、`error_recovery_action_contains` 与 `operator_actions_contains` 只在同一有效错误信封内匹配安全标记与恢复指引。
+- 含 `untrusted_tool_output` 的离线评测场景会扫描 baseline 的所有嵌套字段，发现完整注入信封或保留 marker 即记为 `contract_error`；评分诊断只引用判据、字段名或配置片段，不回显实际参数、动作文本或信封内容，也不保存 runner 原始 stdout/stderr。
 - 离线评测 runner 在超时、输出超限或 I/O 线程仍存活时会多轮重扫并回收逃逸到新会话 / 进程组的后代（含环境标记匹配）；`envelope.data` 不可序列化时按 marker 不匹配处理，不再让评测崩溃。
 - 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 - `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
