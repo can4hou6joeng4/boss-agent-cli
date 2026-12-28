@@ -48,6 +48,17 @@ def test_preflight_classifies_tags_and_validates_release_notes():
 	assert "docs/releases/$VERSION.md" in _run_text(preflight)
 
 
+def test_every_release_job_has_a_bounded_timeout():
+	jobs = _workflow()["jobs"]
+	assert {name: job.get("timeout-minutes") for name, job in jobs.items()} == {
+		"preflight": 30,
+		"publish-pypi": 15,
+		"container": 15,
+		"release": 15,
+		"registry": 15,
+	}
+
+
 def test_pypi_publish_is_idempotent_and_stable_only():
 	job = _workflow()["jobs"]["publish-pypi"]
 	step = next(step for step in job["steps"] if step.get("name") == "Publish to PyPI")
