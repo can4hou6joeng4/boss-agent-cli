@@ -83,6 +83,24 @@ def test_verified_dist_artifact_overwrites_on_rerun():
 	assert upload["with"]["overwrite"] is True
 
 
+def test_preflight_fresh_installs_the_accepted_wheel_before_final_receipt_check():
+	preflight = _workflow()["jobs"]["preflight"]
+	steps = preflight["steps"]
+	build_index = next(i for i, step in enumerate(steps) if step.get("name") == "Build from tracked release inputs")
+	fresh_index = next(i for i, step in enumerate(steps) if step.get("name") == "Fresh install accepted wheel")
+	final_index = next(i for i, step in enumerate(steps) if step.get("name") == "Verify release artifacts")
+	handoff_index = next(i for i, step in enumerate(steps) if step.get("id") == "handoff")
+	fresh = steps[fresh_index]
+
+	assert build_index < fresh_index < final_index < handoff_index
+	assert fresh["timeout-minutes"] == 10
+	assert "--artifacts dist --fresh-install" in fresh["run"]
+	assert "--python \"$RELEASE_PYTHON\" --timeout 180" in fresh["run"]
+	assert "${{" not in fresh["run"]
+	assert not fresh.get("env")
+	assert preflight.get("permissions", _workflow()["permissions"]) == {"contents": "read"}
+
+
 def test_github_release_runs_only_after_pypi_and_ghcr():
 	jobs = _workflow()["jobs"]
 	release = jobs["release"]

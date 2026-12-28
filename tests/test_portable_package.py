@@ -50,7 +50,12 @@ def _portable_project(tmp_path: Path, version: str = "1.13.1") -> Path:
 
 def _wheel(tmp_path: Path, version: str = "1.13.1") -> Path:
 	wheel = tmp_path / f"boss_agent_cli-{version}-py3-none-any.whl"
-	wheel.write_bytes(b"fake-wheel")
+	with zipfile.ZipFile(wheel, "w") as archive:
+		archive.writestr("boss_agent_cli/__init__.py", b"")
+		archive.writestr(
+			f"boss_agent_cli-{version}.dist-info/METADATA",
+			f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n\n",
+		)
 	return wheel
 
 
@@ -69,8 +74,7 @@ def test_create_portable_bundle_includes_installer_docs_and_wheel(tmp_path: Path
 	project_root = tmp_path / "project"
 	project_root.mkdir()
 	(project_root / "pyproject.toml").write_text('[project]\nversion = "1.13.1"\n', encoding="utf-8")
-	wheel = tmp_path / "boss_agent_cli-1.13.1-py3-none-any.whl"
-	wheel.write_bytes(b"fake-wheel")
+	wheel = _wheel(tmp_path)
 
 	result = module.create_portable_bundle(
 		module.PortableConfig(
@@ -92,13 +96,12 @@ def test_create_portable_bundle_includes_installer_docs_and_wheel(tmp_path: Path
 	assert not (result.bundle_dir / "examples" / "zhilian-recruiter.sh").exists()
 	assert "zhilian" not in (result.bundle_dir / "README-PORTABLE.md").read_text(encoding="utf-8")
 	assert (result.bundle_dir / "wheels" / wheel.name).exists()
-
+	# 内核安装必须走运行 boss 的解释器：`uv tool run patchright` 会独立解析版本，
+	# 与 wheel 内修订版可能不一致，且在 PATH 上找不到时同样失败（Issue #1060）。
 	install = (result.bundle_dir / "install.sh").read_text(encoding="utf-8")
 	assert 'uv tool install --force "${WHEEL}[mcp]"' in install
 	assert "BOSS_AGENT_INSTALL_BROWSER" in install
 	assert "patchright install chromium" in install
-	# 内核安装必须走运行 boss 的解释器：`uv tool run patchright` 会独立解析版本，
-	# 与 wheel 内修订版可能不一致，且在 PATH 上找不到时同样失败（Issue #1060）。
 	assert '"$BOSS_PYTHON" -m patchright install chromium' in install
 	assert "uv tool run patchright install" not in install
 	readme = (result.bundle_dir / "README-PORTABLE.md").read_text(encoding="utf-8")
@@ -115,6 +118,65 @@ def test_create_portable_bundle_includes_installer_docs_and_wheel(tmp_path: Path
 	assert any(name.endswith(f"/wheels/{wheel.name}") for name in names)
 	assert any(name.endswith("/examples/local-model.sh") for name in names)
 	assert any(name.endswith("/examples/opencode.json") for name in names)
+
+
+@pytest.mark.parametrize(
+	"kind",
+	["not-zip", "missing-metadata", "wrong-metadata", "unsafe-path", "duplicate-member"],
+)
+def test_validated_wheel_rejects_malformed_archives(tmp_path: Path, kind: str) -> None:
+	module = _load_package_module()
+	wheel = tmp_path / "boss_agent_cli-1.13.1-py3-none-any.whl"
+	if kind == "not-zip":
+		wheel.write_bytes(b"fake-wheel")
+	else:
+		with zipfile.ZipFile(wheel, "w") as archive:
+			archive.writestr("boss_agent_cli/__init__.py", b"")
+			if kind == "unsafe-path":
+				archive.writestr("../outside.py", b"unsafe")
+			if kind == "duplicate-member":
+				with pytest.warns(UserWarning, match="Duplicate name"):
+					archive.writestr("boss_agent_cli/__init__.py", b"second")
+			if kind != "missing-metadata":
+				version = "9.9.9" if kind == "wrong-metadata" else "1.13.1"
+				archive.writestr(
+					"boss_agent_cli-1.13.1.dist-info/METADATA",
+					f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n\n",
+				)
+	with pytest.raises(module.PortableBuildError):
+		module._validated_wheel(wheel, "1.13.1")
+
+
+def test_validated_wheel_rejects_corrupt_member_crc(tmp_path: Path) -> None:
+	module = _load_package_module()
+	wheel = _wheel(tmp_path)
+	with zipfile.ZipFile(wheel) as archive:
+		member = archive.getinfo("boss_agent_cli/__init__.py")
+		data_offset = member.header_offset + 30 + len(member.filename.encode()) + len(member.extra)
+	with wheel.open("r+b") as stream:
+		stream.seek(data_offset)
+		stream.write(b"x")
+	with pytest.raises(module.PortableBuildError, match="校验失败"):
+		module._validated_wheel(wheel, "1.13.1")
+
+
+def test_invalid_wheel_preserves_existing_bundle_and_archive(tmp_path: Path) -> None:
+	module = _load_package_module()
+	project_root = _portable_project(tmp_path)
+	output_root = tmp_path / "portable"
+	first = module.create_portable_bundle(
+		module.PortableConfig(project_root, output_root, "macos-arm64", wheel_path=_wheel(tmp_path))
+	)
+	archive_before = first.archive_path.read_bytes()
+	installer_before = (first.bundle_dir / "install.sh").read_bytes()
+	malformed = tmp_path / "boss_agent_cli-1.13.1-py3-none-any.whl"
+	malformed.write_bytes(b"not a wheel")
+	with pytest.raises(module.PortableBuildError, match="ZIP"):
+		module.create_portable_bundle(
+			module.PortableConfig(project_root, output_root, "macos-arm64", wheel_path=malformed)
+		)
+	assert first.archive_path.read_bytes() == archive_before
+	assert (first.bundle_dir / "install.sh").read_bytes() == installer_before
 
 
 def test_build_wheel_timeout_raises_structured_error(monkeypatch, tmp_path: Path) -> None:
