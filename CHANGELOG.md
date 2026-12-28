@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- 风险锁只持久化 CDP 端点的 scheme / host / port，不再把 `--cdp-url` 中的 path、query 或 fragment（可能包含凭据）原样写入本地 JSON；读取历史锁文件时同样归一化。
 - 贡献者 SVG 生成器在头像响应缺少 `Content-Type` 时按空类型处理并拒绝渲染，不再回退为 `image/png` 绕过头像 MIME 白名单。
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
