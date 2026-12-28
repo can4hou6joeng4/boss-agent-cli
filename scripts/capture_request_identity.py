@@ -26,6 +26,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,6 +43,10 @@ _SEARCH_URL_TPL = "https://www.zhipin.com/web/geek/jobs?query={query}&city={city
 
 class OutputPathRejected(ValueError):
 	"""输出路径不受约束时拒绝：报告含 Cookie/请求头，不能落到可被提交的路径。"""
+
+
+class OutputPathUnsafe(OSError):
+	"""路径在预检后发生变化，或目标不是可安全替换的普通文件。"""
 
 
 def _is_within(path: Path, parent: Path) -> bool:
@@ -85,25 +91,208 @@ def _validate_output_path(raw: str) -> Path:
 	"""输出必须落在 `.capture/`、系统临时目录，或被 `.gitignore` 覆盖的路径。
 
 	该脚本记录完整 Cookie、请求头与响应体，绝不会提交；把 `--output` 限死在
-	可忽略位置，避免一次误操作把敏感抓包写到仓库里的受跟踪文件上。
+	可忽略位置，避免一次误操作把敏感抓包写到仓库里的受跟踪文件上；符号链接目标
+	或允许边界内的符号链接父目录同样拒绝。
 	"""
 	target = Path(raw).expanduser()
-	resolved = (target if target.is_absolute() else Path.cwd() / target).resolve()
+	absolute = target if target.is_absolute() else Path.cwd() / target
+	try:
+		mode = absolute.lstat().st_mode
+	except FileNotFoundError:
+		pass
+	except OSError as exc:
+		raise OutputPathRejected(f"INVALID_PARAM: 无法检查 --output 路径：{raw}") from exc
+	else:
+		if stat.S_ISLNK(mode):
+			raise OutputPathRejected(f"INVALID_PARAM: --output 不能是符号链接：{raw}")
+		if stat.S_ISDIR(mode):
+			raise OutputPathRejected(f"INVALID_PARAM: --output 不能是目录：{raw}")
+		if not stat.S_ISREG(mode):
+			raise OutputPathRejected(f"INVALID_PARAM: --output 必须是普通文件：{raw}")
+	try:
+		resolved = absolute.resolve()
+	except (OSError, RuntimeError) as exc:
+		raise OutputPathRejected(f"INVALID_PARAM: 无法解析 --output 路径：{raw}") from exc
 	temp_root = Path(tempfile.gettempdir()).resolve()
-	if _is_within(resolved, temp_root):
-		return resolved
 	cwd = Path.cwd().resolve()
-	if _is_within(resolved, (cwd / ".capture").resolve()):
-		return resolved
-	repo_root = _repo_root()
-	if repo_root is not None:
-		if _is_within(resolved, (repo_root / ".capture").resolve()):
-			return resolved
-		if _git_check_ignored(repo_root, resolved):
-			return resolved
-	raise OutputPathRejected(
-		f"INVALID_PARAM: --output 必须位于 .capture/ 或系统临时目录，或被 .gitignore 覆盖：{raw}"
+	cwd_capture = (cwd / ".capture").resolve()
+	if _is_within(resolved, temp_root):
+		allowed_root = temp_root
+	elif _is_within(resolved, cwd_capture):
+		allowed_root = cwd_capture
+	else:
+		repo_root = _repo_root()
+		repo_capture = (repo_root / ".capture").resolve() if repo_root is not None else None
+		if repo_capture is not None and _is_within(resolved, repo_capture):
+			allowed_root = repo_capture
+		elif repo_root is not None and _git_check_ignored(repo_root, resolved):
+			allowed_root = repo_root
+		else:
+			raise OutputPathRejected(
+				f"INVALID_PARAM: --output 必须位于 .capture/ 或系统临时目录，或被 .gitignore 覆盖：{raw}"
+			)
+	_check_no_symlink_parent(
+		absolute.parent,
+		raw,
+		OutputPathRejected,
+		prefix="INVALID_PARAM: ",
+		resolved_root=allowed_root,
 	)
+	return resolved
+
+
+def _check_no_symlink_parent(
+	parent: Path,
+	raw: str,
+	error_type: type[Exception],
+	*,
+	prefix: str = "",
+	resolved_root: Path | None = None,
+) -> None:
+	"""Walk existing canonical parents and reject a symlink anywhere in the path."""
+	link_parent = parent
+	try:
+		root_boundary = resolved_root.resolve() if resolved_root is not None else None
+	except (OSError, RuntimeError) as exc:
+		raise error_type(f"{prefix}无法解析 --output 允许边界：{raw}") from exc
+	while True:
+		if root_boundary is not None:
+			try:
+				resolved_parent = link_parent.resolve()
+			except (OSError, RuntimeError) as exc:
+				raise error_type(f"{prefix}无法解析 --output 父目录：{raw}") from exc
+			try:
+				resolved_parent.relative_to(root_boundary)
+			except ValueError:
+				break
+		try:
+			mode = link_parent.lstat().st_mode
+		except (FileNotFoundError, NotADirectoryError):
+			pass
+		except OSError as exc:
+			raise error_type(f"{prefix}无法检查 --output 父目录：{raw}") from exc
+		else:
+			if stat.S_ISLNK(mode):
+				raise error_type(f"{prefix}--output 父目录不能是符号链接：{raw}")
+		if link_parent.parent == link_parent:
+			break
+		link_parent = link_parent.parent
+
+
+def _validate_write_target(output_path: Path) -> Path:
+	"""Re-check the output target immediately before writing and reject symlinks."""
+	try:
+		checked = _validate_output_path(str(output_path))
+	except (OSError, OutputPathRejected, RuntimeError) as exc:
+		raise OutputPathUnsafe(f"输出路径不再符合边界约束：{exc}") from exc
+	try:
+		resolved = output_path.resolve()
+	except (OSError, RuntimeError) as exc:
+		raise OutputPathUnsafe(f"无法解析输出路径：{exc}") from exc
+	if checked != resolved:
+		raise OutputPathUnsafe("输出路径在预检后发生了变化")
+	try:
+		mode = output_path.lstat().st_mode
+	except FileNotFoundError:
+		pass
+	except OSError as exc:
+		raise OutputPathUnsafe(f"无法检查输出路径：{exc}") from exc
+	else:
+		if stat.S_ISLNK(mode):
+			raise OutputPathUnsafe("目标路径不能是符号链接")
+		if not stat.S_ISREG(mode):
+			raise OutputPathUnsafe("目标路径必须是普通文件")
+	return checked
+
+
+def _open_directory_no_follow(path: Path) -> int:
+	"""Open an absolute directory from root without following any symlink component."""
+	flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+	parts = path.parts
+	if path.is_absolute() and parts and parts[0] == os.sep:
+		fd = os.open(os.sep, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+		parts = parts[1:]
+	else:
+		fd = os.open(".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+	try:
+		for part in parts:
+			next_fd = os.open(part, flags, dir_fd=fd)
+			os.close(fd)
+			fd = next_fd
+	except OSError as exc:
+		os.close(fd)
+		raise OutputPathUnsafe(f"输出父目录不能包含符号链接或无法打开：{path}") from exc
+	return fd
+
+
+def _write_private_output(output_path: Path, payload: str) -> None:
+	"""Atomically write a private transcript without following path symlinks."""
+	target = _validate_write_target(output_path)
+	parent = target.parent
+	parent.mkdir(parents=True, exist_ok=True)
+	_validate_write_target(target)
+	tmp_name = f".{target.name[:32]}.capture-{os.getpid()}-{secrets.token_hex(8)}.tmp"
+	parent_fd: int | None = None
+	tmp_created = False
+	fd = -1
+	try:
+		dir_fd_supported = (
+			hasattr(os, "O_NOFOLLOW")
+			and os.open in os.supports_dir_fd
+			and os.unlink in os.supports_dir_fd
+			and os.rename in os.supports_dir_fd
+		)
+		if dir_fd_supported:
+			parent_fd = _open_directory_no_follow(parent)
+			before = parent.lstat()
+			if stat.S_ISLNK(before.st_mode) or not stat.S_ISDIR(before.st_mode):
+				raise OutputPathUnsafe("输出父目录已不是普通目录")
+			opened = os.fstat(parent_fd)
+			if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+				raise OutputPathUnsafe("输出父目录已发生变化")
+			fd = os.open(
+				tmp_name,
+				os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+				0o600,
+				dir_fd=parent_fd,
+			)
+			tmp_created = True
+		else:
+			tmp_path = parent / tmp_name
+			fd = os.open(
+				tmp_path,
+				os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+				0o600,
+			)
+			tmp_created = True
+		try:
+			_validate_write_target(target)
+			if hasattr(os, "fchmod"):
+				os.fchmod(fd, 0o600)
+			with os.fdopen(fd, "w", encoding="utf-8") as handle:
+				fd = -1
+				handle.write(payload)
+				handle.flush()
+				os.fsync(handle.fileno())
+			_validate_write_target(target)
+			if parent_fd is not None:
+				os.replace(tmp_name, target.name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+			else:
+				os.replace(parent / tmp_name, target)
+		finally:
+			if fd >= 0:
+				os.close(fd)
+	finally:
+		if tmp_created:
+			try:
+				if parent_fd is not None:
+					os.unlink(tmp_name, dir_fd=parent_fd)
+				else:
+					(parent / tmp_name).unlink()
+			except (FileNotFoundError, OSError):
+				pass
+		if parent_fd is not None:
+			os.close(parent_fd)
 
 
 def _is_boss_url(url: str) -> bool:
@@ -249,12 +438,12 @@ def main(argv: list[str] | None = None) -> int:
 		max_body_bytes=args.max_body_bytes,
 	)
 
-	output_path.parent.mkdir(parents=True, exist_ok=True)
 	payload = json.dumps(report, ensure_ascii=False, indent=2)
-	fd = os.open(output_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-	with os.fdopen(fd, "w", encoding="utf-8") as handle:
-		handle.write(payload)
-	os.chmod(output_path, 0o600)
+	try:
+		_write_private_output(output_path, payload)
+	except (OutputPathUnsafe, OSError) as exc:
+		print(f"INVALID_PARAM: 无法安全写入 --output：{exc}", file=sys.stderr)
+		return 2
 
 	business = [r for r in report["records"] if r["kind"] == "response" and "/wapi/" in r["url"]]
 	print(json.dumps({

@@ -928,6 +928,12 @@ def test_capture_output_allows_dot_capture_and_temp(capture_module, monkeypatch,
 	assert capture_module._validate_output_path(str(temp_output)) == temp_output.resolve()
 
 
+def test_capture_output_allows_real_system_temp_root(capture_module):
+	"""macOS 的 /var 是指向 /private/var 的系统链接，真实 temp 根不能被误拒。"""
+	temp_output = Path(capture_module.tempfile.gettempdir()) / "capture-test.json"
+	assert capture_module._validate_output_path(str(temp_output)) == temp_output.resolve()
+
+
 def test_capture_output_rejects_tracked_path(capture_module, monkeypatch, tmp_path):
 	_fake_system_temp(monkeypatch, capture_module, tmp_path)
 	repo = _git_repository(tmp_path)
@@ -944,12 +950,15 @@ def test_capture_output_allows_gitignored_path(capture_module, monkeypatch, tmp_
 	assert capture_module._validate_output_path("identity.json") == (repo / "identity.json").resolve()
 
 
-def test_capture_writes_private_file_mode(capture_module, monkeypatch, tmp_path):
+@pytest.mark.parametrize("dir_fd_supported", [True, False])
+def test_capture_writes_private_file_mode(capture_module, monkeypatch, tmp_path, dir_fd_supported):
 	"""抓包产物含完整 Cookie/响应体，必须只允许属主读写。"""
 	import sys
 
 	_fake_system_temp(monkeypatch, capture_module, tmp_path)
 	monkeypatch.chdir(tmp_path)
+	if not dir_fd_supported:
+		monkeypatch.setattr(capture_module.os, "supports_dir_fd", set())
 	target = tmp_path / ".capture" / "request-identity.json"
 	monkeypatch.setattr(
 		capture_module,
@@ -959,3 +968,168 @@ def test_capture_writes_private_file_mode(capture_module, monkeypatch, tmp_path)
 	monkeypatch.setattr(sys, "argv", ["capture_request_identity.py", "--output", str(target)])
 	assert capture_module.main([]) == 0
 	assert (target.stat().st_mode & 0o777) == 0o600
+
+
+def test_capture_rejects_symlink_replaced_after_validation(capture_module, monkeypatch, tmp_path):
+	"""预检通过后、写入前被替换为符号链接，也不能覆盖或 chmod 外部文件。"""
+	import sys
+
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	output_dir = tmp_path / ".capture"
+	output_dir.mkdir()
+	target = output_dir / "request-identity.json"
+	outside = tmp_path / "outside.txt"
+	outside.write_text("keep-me", encoding="utf-8")
+	outside.chmod(0o644)
+
+	def replace_after_capture(**kwargs):
+		target.symlink_to(outside)
+		return {"record_count": 0, "records": [], "final_url": "https://example.com/"}
+
+	monkeypatch.setattr(capture_module, "_capture", replace_after_capture)
+	monkeypatch.setattr(sys, "argv", ["capture_request_identity.py", "--output", str(target)])
+	assert capture_module.main([]) == 2
+	assert outside.read_text(encoding="utf-8") == "keep-me"
+	assert (outside.stat().st_mode & 0o777) == 0o644
+
+
+@pytest.mark.parametrize("dir_fd_supported", [True, False])
+def test_capture_rejects_symlink_replaced_during_write_and_cleans_temp(
+	capture_module, monkeypatch, tmp_path, dir_fd_supported
+):
+	"""写入临时文件期间目标被替换为符号链接：拒绝提交并清理临时文件。"""
+	import sys
+
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	if not dir_fd_supported:
+		monkeypatch.setattr(capture_module.os, "supports_dir_fd", set())
+	output_dir = tmp_path / ".capture"
+	output_dir.mkdir()
+	target = output_dir / "request-identity.json"
+	outside = tmp_path / "outside.txt"
+	outside.write_text("keep-me", encoding="utf-8")
+	outside.chmod(0o644)
+
+	real_validate = capture_module._validate_write_target
+	validations = 0
+
+	def swap_after_first_validation(path):
+		nonlocal validations
+		validations += 1
+		validated = real_validate(path)
+		if validations == 3:
+			target.symlink_to(outside)
+		return validated
+
+	monkeypatch.setattr(capture_module, "_validate_write_target", swap_after_first_validation)
+	monkeypatch.setattr(
+		capture_module,
+		"_capture",
+		lambda **kwargs: {"record_count": 1, "records": [], "final_url": "https://example.com/"},
+	)
+	monkeypatch.setattr(sys, "argv", ["capture_request_identity.py", "--output", str(target)])
+	assert capture_module.main([]) == 2
+	assert outside.read_text(encoding="utf-8") == "keep-me"
+	assert (outside.stat().st_mode & 0o777) == 0o644
+	assert list(output_dir.iterdir()) == [target]
+	assert target.is_symlink()
+
+
+def test_capture_atomic_replace_does_not_follow_symlink_created_before_replace(
+	capture_module, monkeypatch, tmp_path
+):
+	"""校验后、替换前才出现的符号链接只会被替换自身，绝不写到外部目标。"""
+	import sys
+
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	output_dir = tmp_path / ".capture"
+	output_dir.mkdir()
+	target = output_dir / "request-identity.json"
+	outside = tmp_path / "outside.txt"
+	outside.write_text("keep-me", encoding="utf-8")
+	outside.chmod(0o644)
+
+	real_replace = capture_module.os.replace
+
+	def swap_before_replace(src, dst, **kwargs):
+		if not target.exists() and not target.is_symlink():
+			target.symlink_to(outside)
+		return real_replace(src, dst, **kwargs)
+
+	monkeypatch.setattr(capture_module.os, "replace", swap_before_replace)
+	monkeypatch.setattr(
+		capture_module,
+		"_capture",
+		lambda **kwargs: {"record_count": 0, "records": [], "final_url": "https://example.com/"},
+	)
+	monkeypatch.setattr(sys, "argv", ["capture_request_identity.py", "--output", str(target)])
+	assert capture_module.main([]) == 0
+	assert not target.is_symlink()
+	assert (target.stat().st_mode & 0o777) == 0o600
+	assert json.loads(target.read_text(encoding="utf-8"))["final_url"] == "https://example.com/"
+	assert outside.read_text(encoding="utf-8") == "keep-me"
+	assert (outside.stat().st_mode & 0o777) == 0o644
+	assert list(output_dir.iterdir()) == [target]
+
+
+def test_capture_rejects_existing_symlink_target(capture_module, monkeypatch, tmp_path):
+	"""目标本身是符号链接时必须在抓包和写入前拒绝。"""
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	output_dir = tmp_path / ".capture"
+	output_dir.mkdir()
+	outside = tmp_path / "outside.txt"
+	outside.write_text("keep-me", encoding="utf-8")
+	target = output_dir / "request-identity.json"
+	target.symlink_to(outside)
+
+	with pytest.raises(capture_module.OutputPathRejected):
+		capture_module._validate_output_path(str(target))
+	assert outside.read_text(encoding="utf-8") == "keep-me"
+
+
+def test_capture_rejects_symlinked_parent_directory(capture_module, monkeypatch, tmp_path):
+	"""父目录为符号链接时不得把报告写到链接目标。"""
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	real = tmp_path / "real-capture"
+	real.mkdir()
+	link = tmp_path / ".capture"
+	link.symlink_to(real, target_is_directory=True)
+	with pytest.raises(capture_module.OutputPathRejected):
+		capture_module._validate_output_path(str(link / "request-identity.json"))
+	assert list(real.iterdir()) == []
+
+
+def test_capture_rejects_symlinked_parent_inside_allowed_root(
+	capture_module, monkeypatch, tmp_path
+):
+	"""即使链接目标仍在 .capture 内，父目录是符号链接也必须拒绝。"""
+	_fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	output_dir = tmp_path / ".capture"
+	real = output_dir / "real"
+	real.mkdir(parents=True)
+	link = output_dir / "nested"
+	link.symlink_to(real, target_is_directory=True)
+	with pytest.raises(capture_module.OutputPathRejected):
+		capture_module._validate_output_path(str(link / "request-identity.json"))
+	assert list(real.iterdir()) == []
+
+
+def test_capture_rejects_symlinked_temp_parent_inside_allowed_root(
+	capture_module, monkeypatch, tmp_path
+):
+	"""系统临时目录内部的父目录符号链接同样必须拒绝。"""
+	sys_temp = _fake_system_temp(monkeypatch, capture_module, tmp_path)
+	monkeypatch.chdir(tmp_path)
+	real = sys_temp / "real"
+	real.mkdir()
+	link = sys_temp / "nested"
+	link.symlink_to(real, target_is_directory=True)
+	with pytest.raises(capture_module.OutputPathRejected):
+		capture_module._validate_output_path(str(link / "request-identity.json"))
+	assert list(real.iterdir()) == []
