@@ -213,9 +213,43 @@ def test_release_notes_have_no_relative_links_and_pin_repo_links_to_tag():
 					assert target.startswith(f"{REPO_URL}/blob/v{version}/"), (
 						f"{path.name} 的仓库内链接必须 pin 到 v{version}: {target}"
 					)
+					relative = target.split(f"/blob/v{version}/", 1)[1].split("#", 1)[0]
+					assert (ROOT / relative).exists(), (
+						f"{path.name} 的仓库内链接目标不存在: {target}"
+					)
 				continue
 			pytest.fail(f"{path.name} 含 Release 页无法解析的相对链接: {target}")
 	assert checked >= 3
+
+
+def test_bilingual_release_notes_link_the_same_repo_documents():
+	link = re.compile(r"\]\(([^)\s]+)")
+	bilingual = 0
+	for path in sorted((ROOT / "docs/releases").glob("*.md")):
+		content = path.read_text(encoding="utf-8")
+		if "## 中文\n" not in content or "## English\n" not in content:
+			continue
+		version = path.stem
+		prefix = f"{REPO_URL}/blob/v{version}/"
+
+		def repo_paths(section: str) -> set[str]:
+			paths = set()
+			for target in link.findall(section):
+				if not target.startswith(prefix):
+					continue
+				relative = target[len(prefix):].split("#", 1)[0]
+				if relative.endswith(".en.md"):
+					relative = relative[:-len(".en.md")] + ".md"
+				paths.add(relative)
+			return paths
+
+		chinese = content.split("## 中文\n", 1)[1].split("## English\n", 1)[0]
+		english = content.split("## English\n", 1)[1].split("\n## ", 1)[0]
+		assert repo_paths(chinese) == repo_paths(english), (
+			f"{path.name} 的中英文发布说明必须指向同一组仓库文档"
+		)
+		bilingual += 1
+	assert bilingual >= 1
 
 
 def _publish_blocks() -> tuple[str, str]:
