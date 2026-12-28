@@ -67,7 +67,25 @@ def test_ruff_hook_runs_the_project_copy() -> None:
 
 	assert repo["repo"] == "local", "ruff 钩子不得指向 ruff-pre-commit（版本会与 uv.lock 漂移）"
 	assert hook["language"] == "system"
-	assert hook["entry"].split()[:3] == ["uv", "run", "ruff"]
+	entry = hook["entry"].split()
+	assert entry[:4] == ["uv", "run", "--locked", "ruff"], "ruff 钩子必须锁定 uv.lock 中的工具链"
+
+
+def test_ci_pins_uv_version_to_release_toolchain() -> None:
+	"""所有工作流必须固定 uv 版本，避免与发布链路的构建工具链漂移。"""
+	workflows = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+	setup_uv_steps = [
+		(workflow.name, step)
+		for workflow in workflows
+		for job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].values()
+		for step in job.get("steps", [])
+		if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+	]
+	assert len(setup_uv_steps) >= 6
+	assert all(
+		step.get("with", {}).get("version") == "0.13.12"
+		for _, step in setup_uv_steps
+	), "所有 setup-uv 步骤都必须固定到 0.13.12"
 
 
 def test_mypy_strict_overrides_cover_every_source_module() -> None:

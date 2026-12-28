@@ -69,10 +69,11 @@ def test_pypi_publish_is_idempotent_and_stable_only():
 	assert "dist/*.whl" in run
 	assert "dist/*.tar.gz" in run
 	assert "|| true" not in run
-	assert job["permissions"]["id-token"] == "write"
+	assert job["permissions"] == {"contents": "read"}
 	# 当前真实发布凭据是 token；只有移除该 env/secret 后才能启用 OIDC attestations。
 	assert step["env"]["UV_PUBLISH_TOKEN"] == "${{ secrets.PYPI_API_TOKEN }}"
-	assert "不会上传 OIDC attestations" in WORKFLOW_PATH.read_text(encoding="utf-8")
+	workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+	assert "不会上传 OIDC attestations" in workflow_text
 
 
 def test_verified_dist_artifact_overwrites_on_rerun():

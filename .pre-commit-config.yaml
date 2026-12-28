@@ -6,7 +6,7 @@ repos:
     hooks:
       - id: ruff
         name: ruff
-        entry: uv run ruff check --fix
+        entry: uv run --locked ruff check --fix
         language: system
         types: [python]
         files: ^(src|tests|scripts|mcp-server)/

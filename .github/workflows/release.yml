@@ -117,9 +117,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # 仅为 PyPI trusted publishing（OIDC）迁移预留；当前仍用 PYPI_API_TOKEN 发布，
-      # 不产生 OIDC attestations，此权限处于闲置状态，迁移时再真正用到。
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,7 +141,8 @@ jobs:
       - name: Publish to PyPI
         # UV_PUBLISH_TOKEN 目前是唯一发布凭据；只要该变量存在，uv 就会走
         # token 发布而不会上传 OIDC attestations。待 PyPI 项目完成 trusted
-        # publisher 配置后再移除这个 secret 与 env，才能切到 OIDC。
+        # publisher 配置后再移除这个 secret 与 env，并为 publish-pypi 恢复
+        # `id-token: write` 权限，才能切到 OIDC。
         # --check-url：部分文件已上传后的重跑先按 simple 索引的哈希跳过完全相同的
         # 文件，并在上传出错后复查；同名但内容不同的文件仍会被 PyPI 拒绝，不会覆盖。
         run: uv publish --trusted-publishing automatic --check-url https://pypi.org/simple dist/*.whl dist/*.tar.gz
