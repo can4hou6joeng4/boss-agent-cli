@@ -1,6 +1,6 @@
 # Cursor Integration Example
 
-Applies to the current `boss-agent-cli` open-capability CLI contract as of August 10, 2026.
+Applies to the current `boss-agent-cli` open-capability CLI contract.
 
 Cursor is a VS Code-based AI-first IDE. Its Composer agent can run terminal commands directly, and Cursor 0.42+ can also attach MCP servers. This guide covers two options: native MCP integration (recommended) and shell-command integration (fallback).
 

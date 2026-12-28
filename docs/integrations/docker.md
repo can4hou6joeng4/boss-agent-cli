@@ -24,8 +24,8 @@ Each `v*` tag also publishes `ghcr.io/can4hou6joeng4/boss-agent-cli:<version>`
 (and `:latest`) from the same `uv.lock`; that image is the OCI package behind the
 official MCP Registry entry. Building locally from this repo remains supported and
 keeps the "one command to start" experience when you want to match your own
-checkout. Images pushed from this public repository are anonymously pullable
-(verified with `v3.9.69`); if a future push comes out private, set the GHCR package
+checkout. Images pushed from this public repository are anonymously pullable.
+Verify the current stable tag after each release. If a future push comes out private, set the GHCR package
 visibility to public in the package settings, then re-run the failed `registry` job.
 
 ## Prerequisites

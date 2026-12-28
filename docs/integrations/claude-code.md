@@ -1,6 +1,6 @@
 # Claude Code Integration Example
 
-Applies to the current `boss-agent-cli` open-capability CLI contract as of August 10, 2026.
+Applies to the current `boss-agent-cli` open-capability CLI contract.
 
 ## Good fit when
 
