@@ -8,6 +8,7 @@ Agent 跟随即重发一次可能已生效的地点卡。
 本文件钉住：
 
 - 内嵌 5xx 保留 pending，返回不可重试的结果未知，指向 ``hr chatmsg`` 核对；
+- 认证业务码 7 / 37 与 HTTP 401 同样保留 pending，不能当作已证明未发送；
 - 真正的业务失败码（含数字串）仍释放预约；
 - ``request_sent=False`` 证据（浏览器写出前中断）按可重试并释放预约。
 """
@@ -96,6 +97,8 @@ def _assert_unconfirmed(payload: dict[str, Any]) -> dict[str, Any]:
 		{"code": "error", "status_code": 503},
 		{"status": 502, "message": "网关错误"},
 		{"status_code": 503, "message": "网关错误"},
+		{"status": 401, "message": "Unauthorized"},
+		{"status_code": 401, "message": "Unauthorized"},
 		{"code": 1, "status": 502, "message": "发送失败"},
 		{"code": "7", "status_code": "503", "message": "发送失败"},
 		{"code": 0, "status": 502, "message": "网关错误"},
@@ -159,9 +162,10 @@ def test_http_429_with_code_9_keeps_pending(tmp_path: Path) -> None:
 	"response",
 	[
 		{"code": 1, "message": "发送失败"},
-		{"code": "7", "message": "发送失败"},
+		{"code": "1", "message": "发送失败"},
 		{"code": 1, "status": 200, "message": "发送失败"},
-		{"code": "7", "status": "200", "message": "发送失败"},
+		{"code": 121, "message": "参数错误"},
+		{"code": "121", "message": "参数错误"},
 	],
 )
 def test_explicit_business_failure_still_releases_claim(
@@ -197,11 +201,81 @@ def test_explicit_unsent_evidence_stays_retryable_and_releases(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
+	("response", "expected_code"),
+	[
+		({"code": 7, "message": "未登录"}, "NETWORK_ERROR"),
+		({"code": 37, "message": "stoken expired"}, "TOKEN_REFRESH_FAILED"),
+		({"code": 401, "message": "平台认证已失效，请重新登录"}, "NETWORK_ERROR"),
+	],
+)
+def test_auth_code_with_explicit_unsent_evidence_stays_retryable_and_releases(
+	tmp_path: Path, response: dict[str, Any], expected_code: str
+) -> None:
+	platform = _platform(
+		{
+			**response,
+			"__cli_error_code__": "NETWORK_ERROR",
+			"__cli_error_details__": {
+				"outcome": "not_sent",
+				"request_sent": False,
+				"replay_safe": True,
+			},
+		}
+	)
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	error = json.loads(result.stdout)["error"]
+	assert error["code"] == expected_code
+	assert error["recoverable"] is True
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		assert cache.claim_location_send(FRIEND_ID) is None
+
+
+def test_code_37_environment_risk_keeps_pending_and_risk_code(tmp_path: Path) -> None:
+	platform = _platform({"code": 37, "message": "环境存在异常"})
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	error = json.loads(result.stdout)["error"]
+	assert error["code"] == "ENVIRONMENT_RISK"
+	assert _pending(tmp_path) == "pending"
+
+
+@pytest.mark.parametrize("status_key", ["status", "status_code"])
+def test_abnormal_top_level_status_wins_over_unsent_evidence(
+	tmp_path: Path, status_key: str
+) -> None:
+	platform = _platform(
+		{
+			"code": -1,
+			status_key: 502,
+			"__cli_error_details__": {
+				"outcome": "not_sent",
+				"request_sent": False,
+				"replay_safe": True,
+			},
+		}
+	)
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	_assert_unconfirmed(json.loads(result.stdout))
+	assert _pending(tmp_path) == "pending"
+
+
+@pytest.mark.parametrize(
 	"response",
 	[
 		{"code": "error", "status": 502},
 		{"code": 9},
 		{"code": 429},
+		{"code": 7},
+		{"code": "7"},
+		{"code": 37},
+		{"code": "37"},
+		{"code": 401},
+		{"code": "401"},
 		{"code": -1},
 		{"code": "-1"},
 		{"code": 10**100},
@@ -214,3 +288,26 @@ def test_explicit_unsent_evidence_stays_retryable_and_releases(tmp_path: Path) -
 )
 def test_non_business_failure_codes_are_not_explicit(response: dict[str, Any]) -> None:
 	assert _has_explicit_failure_code(response) is False
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 7, "message": "未登录"},
+		{"code": "7", "message": "未登录"},
+		{"code": 37, "message": "stoken expired"},
+		{"code": "37", "message": "stoken expired"},
+		{"code": 401, "message": "平台认证已失效，请重新登录"},
+		{"code": "401", "message": "平台认证已失效，请重新登录"},
+	],
+)
+def test_auth_failure_codes_keep_pending_and_are_unconfirmed(
+	tmp_path: Path, response: dict[str, Any]
+) -> None:
+	platform = _platform(dict(response))
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	_assert_unconfirmed(json.loads(result.stdout))
+	assert platform.send_job_location.call_count == 1
+	assert _pending(tmp_path) == "pending"
