@@ -298,6 +298,17 @@ def _annotated_tools() -> list[Tool]:
 #: （Issue #2414、#2454）。守卫测试保证 schema 默认 dry_run=true 的工具都登记在案。
 _DRY_RUN_DEFAULT_TOOL_NAMES = frozenset({"boss_agent_run", "boss_agent_train"})
 
+#: CLI 在认证、平台请求与本地预约之前检查 ``--yes``（更早的停止 / 参数 / 重复
+#: 记录守卫同样不会派发写入），且仅严格 ``yes=true`` 才会追加该参数
+#: （``mcp_args._build_args``）。未批准时即使子进程中断、超时或输出不可解析，
+#: 平台写入也不可能发生；静态注解仍保持写工具（``readOnlyHint=false``）。
+_CONFIRMATION_REQUIRED_WRITE_TOOLS = frozenset({
+	"boss_hr_greet",
+	"boss_hr_collect",
+	"boss_hr_location",
+	"boss_hr_accept_resume",
+})
+
 _WRITE_INTERRUPT_RECOVERY = "检查本地 checkpoint 与平台实际结果，再显式恢复；未确认的写操作不要直接重试"
 _READ_INTERRUPT_RECOVERY = "只读命令已中断，不产生平台写入；如仍需结果，可按原参数重新调用"
 #: ``hr resume`` 没有本地 checkpoint 可核对，且 ``boss_view_geek`` 声明
@@ -517,6 +528,11 @@ def _tool_may_write(tool_name: str, arguments: dict[str, Any] | None = None) -> 
 		return False
 	if tool_name in _DRY_RUN_DEFAULT_TOOL_NAMES and "dry_run" not in arguments:
 		# schema 默认 dry_run=true：省略键与显式 true 的 argv 完全相同。
+		return False
+	if tool_name in _CONFIRMATION_REQUIRED_WRITE_TOOLS and arguments.get("yes") is not True:
+		# 未获批准的确认门调用会返回 CONFIRMATION_REQUIRED（或被更早的停止 / 参数 /
+		# 重复记录守卫拦下），不会登录、请求平台或写本地预约；只有严格 yes=true
+		# 才可能派发写操作。
 		return False
 	if tool_name == "boss_batch_greet":
 		# limit=0：CLI 在收集候选之前判断上限，只做一次搜索、不发出任何招呼
