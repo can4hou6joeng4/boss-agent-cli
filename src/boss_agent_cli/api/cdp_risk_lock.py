@@ -226,7 +226,15 @@ def _is_within_data_dir(data_dir: Path, path: Path) -> bool:
 		parent = path.parent.resolve(strict=False)
 	except (OSError, RuntimeError, ValueError):
 		return False
-	return parent == root or root in parent.parents
+	if not (parent == root or root in parent.parents):
+		return False
+	try:
+		path.parent.resolve(strict=True)
+	except FileNotFoundError:
+		pass
+	except (OSError, RuntimeError, ValueError):
+		return False
+	return True
 
 
 def write_lock(
@@ -303,6 +311,8 @@ def clear_lock(data_dir: Path) -> bool:
 	"""删除主位置与后备位置的锁文件；原本没有锁时返回 False。"""
 	removed = False
 	for path in lock_paths(data_dir):
+		if not _is_within_data_dir(data_dir, path):
+			continue
 		try:
 			path.unlink()
 			removed = True
