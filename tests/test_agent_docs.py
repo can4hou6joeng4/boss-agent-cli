@@ -828,3 +828,18 @@ def test_docs_capability_counts_match_runtime_source():
 					)
 
 	assert not mismatches, "对外文档的能力计数已漂移：\n" + "\n".join(mismatches)
+
+
+def test_public_test_scale_claims_stay_current():
+	"""README 与推广包不得宣传低于当前实测规模的离线测试数量。"""
+	expected = {
+		"README.md": "1.4 万",
+		"README.en.md": "14,000+",
+		"docs/marketing/promotion-pack.md": "14,000+",
+	}
+	for path, claim in expected.items():
+		content = _read(path)
+		assert claim in content, f"{path} 的离线测试规模口径未更新为 {claim}"
+		for stale in ("12,000+", "13,000+", "1.3 万"):
+			assert stale not in content, f"{path} 仍包含过期的离线测试规模 {stale}"
+	assert _read("docs/README.en.md").count("[Defensive patterns](defensive-patterns/README.md)") == 1
