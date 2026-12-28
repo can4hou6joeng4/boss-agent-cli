@@ -175,7 +175,7 @@ def test_login_via_browser_tolerates_networkidle_timeout(mock_sleep, mock_extrac
 	mock_page.goto.assert_any_call(LOGIN_PAGE_URL, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
 	mock_page.goto.assert_any_call(HOME_URL, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
 	mock_page.wait_for_load_state.assert_called_once_with("networkidle", timeout=_NETWORKIDLE_GRACE_MS)
-	mock_extract_stoken.assert_called_once_with(mock_page)
+	mock_extract_stoken.assert_called_once_with(mock_page, origin=HOME_URL.rstrip("/"))
 	mock_browser.close.assert_called_once()
 
 
@@ -198,7 +198,7 @@ def test_refresh_stoken_tolerates_networkidle_timeout(mock_extract_stoken):
 	mock_context.add_cookies.assert_called_once()
 	mock_page.goto.assert_called_once_with(HOME_URL, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
 	mock_page.wait_for_load_state.assert_called_once_with("networkidle", timeout=_NETWORKIDLE_GRACE_MS)
-	mock_extract_stoken.assert_called_once_with(mock_page)
+	mock_extract_stoken.assert_called_once_with(mock_page, origin=HOME_URL.rstrip("/"))
 	mock_browser.close.assert_called_once()
 
 
@@ -290,6 +290,15 @@ def test_warm_home_for_runtime_reports_false_when_goto_stalls():
 	mock_page.wait_for_load_state.side_effect = Exception("Timeout 3000ms exceeded")
 
 	assert _warm_home_for_runtime(mock_page, HOME_URL, stage="test") is False
+
+
+def test_warm_home_for_runtime_rejects_untrusted_final_url():
+	mock_page = MagicMock()
+	mock_page.url = "https://evil.example/landing"
+	mock_page.goto.return_value = None
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		_warm_home_for_runtime(mock_page, HOME_URL, stage="test")
 
 
 def test_warm_home_for_runtime_reports_true_when_goto_succeeds():

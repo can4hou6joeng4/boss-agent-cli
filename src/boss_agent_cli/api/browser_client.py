@@ -780,7 +780,7 @@ class BrowserSession:
 				if self._cookies:
 					self._context.add_cookies(
 						[
-							{"name": name, "value": value, "domain": ".zhipin.com", "path": "/"}
+							{"name": name, "value": value, "domain": ".zhipin.com", "path": "/", "secure": True}
 							for name, value in self._cookies.items()
 						]
 					)
@@ -917,7 +917,7 @@ class BrowserSession:
 		self._own_page = True
 		self._context.add_cookies(
 			[
-				{"name": name, "value": value, "domain": ".zhipin.com", "path": "/"}
+				{"name": name, "value": value, "domain": ".zhipin.com", "path": "/", "secure": True}
 				for name, value in self._cookies.items()
 			]
 		)
