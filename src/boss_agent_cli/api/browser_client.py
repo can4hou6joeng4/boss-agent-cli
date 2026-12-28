@@ -13,6 +13,7 @@ import base64
 import json
 import sqlite3
 import stat
+import sys
 import time
 import urllib.request
 from pathlib import Path
@@ -574,9 +575,12 @@ class BrowserSession:
 		import os
 
 		if os.environ.get("BOSS_BROWSER_VERBOSE", "").strip() in {"1", "true", "yes", "on"}:
-			from boss_agent_cli.output import Logger
-
-			Logger(level="debug").debug(message)
+			stream = getattr(sys.stderr, "buffer", None)
+			if stream is not None:
+				stream.write((redact_sensitive_text(message) + "\n").encode("utf-8", "backslashreplace"))
+				stream.flush()
+			else:
+				sys.stderr.write(redact_sensitive_text(message) + "\n")
 
 	def _ensure_started(self) -> None:
 		"""按 policy 声明的通道白名单依次尝试；耗尽即按 policy fail-closed。
