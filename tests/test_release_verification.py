@@ -339,6 +339,7 @@ def test_artifact_check_reads_the_tracked_file_list(verifier, tmp_path, monkeypa
 	result = verifier.check_artifacts(tmp_path, VERSION, root=tmp_path, timeout=3)
 	assert result["files"]
 	assert result["sdist_completeness"]["ok"] is True
+	assert result["wheel_completeness"]["ok"] is True
 
 
 def test_archive_links_and_wrong_sdist_root_are_rejected(verifier):
@@ -346,6 +347,46 @@ def test_archive_links_and_wrong_sdist_root_are_rejected(verifier):
 		verifier.check_member("package/file", VERSION, sdist=True)
 	with pytest.raises(verifier.VerificationError):
 		verifier.check_member("package/file", VERSION, sdist=False, link=True)
+
+
+def test_wheel_completeness_rejects_missing_runtime_module(verifier):
+	tracked = {
+		"src/boss_agent_cli/__init__.py",
+		"src/boss_agent_cli/commands/export.py",
+		"README.md",
+	}
+	with pytest.raises(verifier.VerificationError, match="commands/export.py"):
+		verifier.check_wheel_completeness(
+			[sdist_members("src/boss_agent_cli/__init__.py")[0]],
+			tracked,
+			version=VERSION,
+		)
+
+
+def test_duplicate_wheel_member_is_rejected(verifier, tmp_path):
+	wheel = make_artifacts(tmp_path, member="boss_agent_cli/__init__.py")
+	with zipfile.ZipFile(wheel, "a") as archive:
+		archive.writestr("boss_agent_cli/__init__.py", "shadowed")
+	with pytest.raises(verifier.VerificationError, match="重复成员"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_duplicate_sdist_member_is_rejected(verifier, tmp_path):
+	make_artifacts(tmp_path, sdist_members=[f"boss_agent_cli-{VERSION}/README.md"])
+	sdist = tmp_path / f"boss_agent_cli-{VERSION}.tar.gz"
+	with tarfile.open(sdist) as source:
+		members = [(member, source.extractfile(member).read() if member.isfile() else None) for member in source.getmembers()]
+	with tarfile.open(sdist, "w:gz") as archive:
+		for member, payload in members:
+			if payload is None:
+				archive.addfile(member)
+			else:
+				archive.addfile(member, io.BytesIO(payload))
+		info = tarfile.TarInfo(f"boss_agent_cli-{VERSION}/README.md")
+		info.size = len(b"shadowed")
+		archive.addfile(info, io.BytesIO(b"shadowed"))
+	with pytest.raises(verifier.VerificationError, match="重复成员"):
+		verifier.check_artifacts(tmp_path, VERSION)
 
 
 def test_removed_extra_and_duplicate_version_are_rejected(verifier):

@@ -7,6 +7,7 @@
 ### Fixed
 
 - `scripts/check_changed.py` 的 git 查询与每个增量检查现在都有默认 900 秒时长、单流 16 MiB 尾部输出上限和进程树回收上限；超时或输出超限会终止子进程并返回非零诊断，避免本地门禁被卡死。可通过 `--timeout` 或 `BOSS_CHECK_CHANGED_TIMEOUT` 调整，非正数或非有限值会被拒绝。
+- 发布校验器现在反向检查 wheel 是否包含全部被跟踪的运行时模块，并拒绝 wheel / sdist 归档内的重复成员名；文档与脚本索引守卫覆盖 README 招聘者 `chatmsg`、CONTRIBUTING 触发条件、脚本文档清单与发布说明跨语言链接。
 
 ## [4.2.22] - 2026-12-28
 
