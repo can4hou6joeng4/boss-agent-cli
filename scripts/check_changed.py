@@ -305,12 +305,12 @@ def changed_files(
 		merge_base = merge_base.strip() if merge_base else None
 		spec = merge_base or f"{base}...HEAD"
 		for ref in (f"{spec}", f"{base}...HEAD"):
-			out = _git_output(repo, ("diff", "--name-only", ref), timeout=effective_timeout)
+			out = _git_output(repo, ("diff", "--name-only", "--no-renames", ref), timeout=effective_timeout)
 			if out is not None:
 				paths.update(line for line in out.splitlines() if line.strip())
 				break
 	else:
-		out = _git_output(repo, ("diff", "--name-only", "HEAD"), timeout=effective_timeout)
+		out = _git_output(repo, ("diff", "--name-only", "--no-renames", "HEAD"), timeout=effective_timeout)
 		if out is not None:
 			paths.update(line for line in out.splitlines() if line.strip())
 	if include_untracked:
@@ -326,16 +326,18 @@ def _parse_status_z(status: str) -> set[str]:
 	"""解析 ``git status --porcelain -z -uall`` 的输出，抽取每条目的路径。
 
 	``-z`` 下每条记录形如 ``XY<空格>路径`` 后跟 NUL；重命名 / 复制是两条记录：
-	``XY<空格>新路径`` 后跟 ``旧路径``（无 XY 前缀）。这里只取工作区侧路径（新路径），
-	跳过被重命名的旧路径。
+	``XY<空格>新路径`` 后跟 ``旧路径``（无 XY 前缀）。改动面必须同时包含新旧路径，
+	否则旧路径命中的检查规则会被漏掉。
 	"""
 	paths: set[str] = set()
 	records = status.split("\x00")
-	skip_next = False
+	pending_source = False
 	for raw in records:
-		if skip_next:
-			# 上一条是重命名 / 复制，本条是其源路径（旧路径），跳过。
-			skip_next = False
+		if pending_source:
+			# 上一条是重命名 / 复制，本条是其源路径（旧路径）。
+			if raw:
+				paths.add(raw)
+			pending_source = False
 			continue
 		if not raw.strip():
 			continue
@@ -344,7 +346,7 @@ def _parse_status_z(status: str) -> set[str]:
 			paths.add(entry)
 		# 状态码含 R（rename）或 C（copy）时，其后紧跟一条被重命名 / 复制的旧路径。
 		if raw[0] in ("R", "C") or (len(raw) > 1 and raw[1] in ("R", "C")):
-			skip_next = True
+			pending_source = True
 	return paths
 
 

@@ -244,6 +244,28 @@ def test_changed_files_with_base_uses_merge_base(tmp_path: Path) -> None:
 	assert "docs/a.md" in changed
 
 
+def test_changed_files_includes_both_committed_rename_paths(tmp_path: Path) -> None:
+	"""已提交重命名同时命中新旧路径，避免旧路径对应的门禁被漏掉。"""
+	module = _load_module()
+	repo = _repo(tmp_path)
+	package = tmp_path / "src" / "boss_agent_cli"
+	package.mkdir(parents=True)
+	old_path = package / "output.py"
+	new_path = tmp_path / "archive" / "output-old.py"
+	old_path.write_text("stable content\n", encoding="utf-8")
+	_git(repo, "add", "src/boss_agent_cli/output.py")
+	_git(repo, "commit", "-q", "-m", "add output")
+	base = _git(repo, "rev-parse", "HEAD").stdout.strip()
+	new_path.parent.mkdir()
+	_git(repo, "mv", "src/boss_agent_cli/output.py", "archive/output-old.py")
+	_git(repo, "commit", "-q", "-m", "rename output")
+
+	changed = module.changed_files(repo, base=base, include_untracked=False)
+
+	assert set(changed) == {"src/boss_agent_cli/output.py", "archive/output-old.py"}
+	assert "contract" in module.match_rules(changed)
+
+
 def test_main_no_changes_returns_zero(tmp_path: Path, capsys) -> None:
 	"""无改动面时直接返回 0，什么都不跑。"""
 	module = _load_module()
@@ -380,11 +402,12 @@ def test_parse_status_z_handles_all_porcelain_shapes() -> None:
 	assert paths == {
 		"src/output.py",
 		"new.py",
+		"old.py",
 		"docs/new.md",
 		"dir with space/x.md",
 	}
-	# 旧路径（重命名源）不应出现在结果里。
-	assert "old.py" not in paths
+	# 旧路径（重命名源）也必须出现在结果里，以便命中源文件对应门禁。
+	assert "old.py" in paths
 
 
 def _receipt_repo(tmp_path: Path, version: str, receipt_tag: str) -> Path:
