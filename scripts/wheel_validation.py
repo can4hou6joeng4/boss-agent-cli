@@ -268,4 +268,7 @@ def _validate_record(
 
 def validate_wheel_archive(archive: zipfile.ZipFile, filename: str, version: str, *, allow_data: bool) -> None:
 	"""Validate wheel control files and member integrity in an open ZIP archive."""
-	_validate_wheel_control_files(archive, filename, version, allow_data=allow_data)
+	# Callers may pass either a bare artifact name or an absolute path.  The
+	# filename grammar applies to the archive basename, never to its directory.
+	archive_name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+	_validate_wheel_control_files(archive, archive_name, version, allow_data=allow_data)

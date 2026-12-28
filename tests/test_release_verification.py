@@ -477,6 +477,12 @@ def test_wheel_accepts_sha512_record_and_unlisted_signature_sidecar(verifier, tm
 	verifier.check_artifacts(tmp_path, VERSION)
 
 
+def test_wheel_validator_accepts_absolute_archive_path(verifier, tmp_path):
+	wheel = make_artifacts(tmp_path)
+	with zipfile.ZipFile(wheel) as archive:
+		verifier.validate_wheel_archive(archive, str(wheel), VERSION, allow_data=False)
+
+
 @pytest.mark.parametrize(
 	("filename", "tags"),
 	[
