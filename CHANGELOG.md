@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 登记浏览器重定向 Node 回归测试新增的 external-tool 跳过容量，保持 skip 治理基线与现有测试一致。
+
 ## [4.2.23] - 2026-12-28
 
 [4.2.23 发行说明 / Release notes](docs/releases/4.2.23.md)
