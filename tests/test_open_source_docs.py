@@ -637,6 +637,10 @@ def test_pull_request_template_requires_quality_and_risk_checks():
 	assert "Co-authored-by" in template
 	assert "AI 署名" in template
 	assert "（或英文等价）" not in template
+	assert "实际执行的验证命令与结果" in template
+	assert "未执行" in template and "原因" in template
+	assert "`git diff --check`" in template
+	assert "产物验证" in template
 
 
 def test_update_contributors_pr_runs_required_checks():
