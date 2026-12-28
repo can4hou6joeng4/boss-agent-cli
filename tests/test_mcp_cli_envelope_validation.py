@@ -62,9 +62,42 @@ def test_sync_host_checks_exit_code(monkeypatch):
 
 
 def test_valid_error_envelope_retains_recovery_fields():
-	error = {"code": "INVALID_PARAM", "recoverable": False, "recovery_action": "修正参数"}
+	error = {"code": "INVALID_PARAM", "message": "参数无效", "recoverable": False, "recovery_action": "修正参数"}
 	wire = _success_wire(ok=False, error=error)
 	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
+
+
+@pytest.mark.parametrize(
+	"error",
+	[
+		{"code": "CLI_ERROR", "recoverable": False, "recovery_action": "修正"},
+		{"code": "CLI_ERROR", "message": 1, "recoverable": False, "recovery_action": "修正"},
+		{"code": "CLI_ERROR", "message": "失败", "recoverable": False},
+		{"code": "CLI_ERROR", "message": "失败", "recoverable": False, "recovery_action": []},
+		{"code": "CLI_ERROR", "message": "失败", "recoverable": False, "recovery_action": " "},
+		{"code": "CLI_ERROR", "message": "失败", "recoverable": False, "recovery_action": "修正", "details": []},
+	],
+)
+@pytest.mark.parametrize("may_write", [False, True])
+def test_malformed_error_fields_degrade_to_cli_error(error, may_write):
+	wire = _success_wire(ok=False, error=error)
+	result = mcp_server._parse_cli_output(
+		("hr", "reply", "friend-1", "hello"),
+		wire,
+		"",
+		returncode=1,
+		may_write=may_write,
+	)
+	assert result["ok"] is False
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["outcome_unknown"] is may_write
+	assert result["error"]["details"]["replay_safe"] is (not may_write)
+
+
+def test_error_envelope_allows_null_recovery_action():
+	error = {"code": "CUSTOM", "message": "失败", "recoverable": False, "recovery_action": None}
+	wire = _success_wire(ok=False, error=error)
+	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
 
 
 @pytest.mark.parametrize(("value", "problem"), [("bad\0path", "NUL"), ("bad\ud800path", "代理项")])
