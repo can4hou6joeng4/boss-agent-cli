@@ -13,7 +13,6 @@ import base64
 import json
 import sqlite3
 import stat
-import sys
 import time
 import urllib.request
 from pathlib import Path
