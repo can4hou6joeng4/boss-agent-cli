@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tomllib
 
 import pytest
@@ -213,6 +216,92 @@ def test_release_notes_have_no_relative_links_and_pin_repo_links_to_tag():
 				continue
 			pytest.fail(f"{path.name} 含 Release 页无法解析的相对链接: {target}")
 	assert checked >= 3
+
+
+def _publish_blocks() -> tuple[str, str]:
+	checklist = (ROOT / "docs/maintainer/release-checklist.md").read_text(encoding="utf-8")
+	section = checklist.split("## 5. Publish\n", 1)[1].split("\n## ", 1)[0]
+	sync, publish = re.findall(r"```bash\n(.*?)\n```", section, re.DOTALL)
+	return sync, publish
+
+
+def test_checklist_verifies_the_accepted_batch_before_and_after_tagging():
+	sync, publish = _publish_blocks()
+	assert sync.startswith("set -euo pipefail\n")
+	assert publish.startswith("set -euo pipefail\n")
+	verify = 'uv run python scripts/verify_release.py --artifacts "$accepted_dir"'
+	gates = "--require-clean --require-master --json"
+	commands = publish.splitlines()
+	steps = [
+		'test "$(git branch --show-current)" = master',
+		'head=$(git rev-parse --verify HEAD)',
+		'test "$head" = "$(git rev-parse --verify refs/remotes/origin/master)"',
+		'remote_tag=$(git ls-remote --tags --refs origin "refs/tags/$tag")',
+		'test -z "$remote_tag"',
+		'bash scripts/build_accepted_dist.sh "$tag" "$accepted_dir"',
+		f"{verify} {gates}",
+		'git tag -a "$tag" -m "$tag" "$head"',
+		'test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$head"',
+		f'{verify} --tag "$tag" {gates}',
+		'git push origin "refs/tags/$tag"',
+	]
+	order = [commands.index(step) for step in steps]
+	assert order == sorted(order)
+
+
+@pytest.mark.parametrize(
+	"fault,expected",
+	[
+		("branch", ""),
+		("stale", ""),
+		("lookup", "lookup"),
+		("exists", "lookup"),
+		("build", "lookup build"),
+		("preflight", "lookup build preflight"),
+		("target", "lookup build preflight tag"),
+		("tag-check", "lookup build preflight tag tag-check"),
+		("none", "lookup build preflight tag tag-check push"),
+	],
+)
+def test_checklist_stops_before_push_on_failure(tmp_path, fault, expected):
+	"""在空 PATH 的受限 Bash 中运行清单，所有外部命令都由函数桩代替。"""
+	bash = shutil.which("bash") if os.name == "posix" else None
+	if not bash:
+		return
+	_, publish = _publish_blocks()
+	stubs = """
+step() { echo "$1" >&2; test "$fault" != "$1"; }
+mkdir() { :; }
+bash() { step build; }
+uv() {
+	if [[ "$*" == *" --tag "* ]]; then step tag-check; else step preflight; fi
+}
+git() {
+	case "$1" in
+		branch) if [[ "$fault" == branch ]]; then echo topic; else echo master; fi ;;
+		rev-parse)
+			case "$fault:$3" in
+				stale:HEAD|target:refs/tags/*) echo other ;;
+				*) echo merged ;;
+			esac ;;
+		ls-remote)
+			step lookup || return 128
+			if [[ "$fault" == exists ]]; then echo occupied; fi ;;
+		tag|push) step "$1" ;;
+		*) return 127 ;;
+	esac
+}
+"""
+	result = subprocess.run(
+		[bash, "--noprofile", "--norc", "--restricted", "-c", stubs + publish],
+		cwd=tmp_path,
+		env={"PATH": str(tmp_path), "fault": fault},
+		capture_output=True,
+		text=True,
+		timeout=5,
+	)
+	assert result.stderr.splitlines() == expected.split()
+	assert (result.returncode == 0) == (fault == "none")
 
 
 def test_maintainer_docs_describe_the_release_contract():
