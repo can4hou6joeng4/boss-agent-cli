@@ -4,8 +4,6 @@
 
 ## [Unreleased]
 
-暂无。
-
 ## [4.2.22] - 2026-12-28
 
 [4.2.22 发行说明 / Release notes](docs/releases/4.2.22.md)
