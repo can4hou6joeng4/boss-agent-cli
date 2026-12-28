@@ -35,7 +35,7 @@
 ### 3. Agent 需要的是可执行契约
 
 - 当前运行时暴露 39 个顶层命令、16 个一级招聘者子命令、92 个 MCP 工具。
-- `boss schema` 是能力真源；stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键 JSON 信封。
+- `boss schema` 是能力真源；机器模式输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键 JSON 信封，`stats` / `export` 的 HTML 与 `digest` 的 Markdown 直出是面向人工的文档例外。
 - 错误带 `code`、`recoverable`、`recovery_action`；`hints.next_actions` 给 Agent，`hints.operator_actions` 给真人。
 - 4.2.x 使用信封 2.0，宿主按 `schema_version` 选择解析器；写操作不因超时就盲目重放。
 
@@ -87,7 +87,7 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 - `docs/assets/logo.png`：项目官方 PNG 标志。
 - `demo/showcase/boss-agent-cli-showcase.mp4`：48 秒发布会动画。
 - `demo/demo-zh.gif`：终端交互演示，历史素材；其中旧命令数量与旧错误恢复文案不要直接当当前事实使用。
-- `demo/launch-film-30s-20261018/out/boss-launch-30s.mp4`：30 秒竖屏发布片。
+- `demo/launch-film-30s-20261018/out/boss-launch-30s.mp4`：30 秒竖屏发布片；该文件为未纳入 Git 跟踪的本地历史素材，不可作为仓库公开链接直接引用。
 
 ## 不要沿用的旧口径
 
@@ -98,7 +98,7 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 | 34 个顶层命令 | 当前 39 个顶层命令 |
 | 默认低风险阻断、敏感动作全部回官网 | 历史设计；当前 `assisted` / `research` 对已实现能力权限一致，真正边界是平台风控与有界长流程 |
 | 多平台已支持 | 当前只注册 `zhipin`（BOSS 直聘）；平台抽象保留 |
-| 自动完成全链路求职 | 不要这样写；登录、扫码、确认等真人动作会明确交接，写操作有结果未知与禁止盲目重放语义 |
+| 自动完成全链路求职 | 不要这样写；登录、扫码、结果确认等动作有明确边界，写操作结果未知时禁止盲目重放 |
 
 ## 核验命令
 

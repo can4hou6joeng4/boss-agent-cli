@@ -52,7 +52,7 @@
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
-- [ ] 核对发布提交的 CI 结果（pytest / ruff / mypy / CodeQL）。
+- [ ] 核对发布提交的 CI 结果（pytest / ruff / mypy、CodeQL / GitGuardian 外部状态）。
 - [ ] 确认 GitHub Release 已公开，wheel 和 sdist 都可下载。
 - [ ] 从 [PyPI](https://pypi.org/project/boss-agent-cli/) 全新安装并确认 `boss --version`。
 - [ ] 核对 GHCR 版本镜像可匿名拉取，摘要与稳定版 `latest` 一致。

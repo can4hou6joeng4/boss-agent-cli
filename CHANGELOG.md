@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 统一推广草稿对写操作确认、JSON 信封与旧版小红书图文的措辞，避免把按命令确认误写为所有写操作都需 `--yes`，并明确旧素材重建前不可发布。
+
 ### Fixed
 
 - `scripts/check_changed.py` 的 git 查询与每个增量检查现在都有默认 900 秒时长、单流 16 MiB 尾部输出上限和进程树回收上限；超时或输出超限会终止子进程并返回非零诊断，避免本地门禁被卡死。可通过 `--timeout` 或 `BOSS_CHECK_CHANGED_TIMEOUT` 调整，非正数或非有限值会被拒绝。
@@ -65,6 +69,9 @@
 - `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。
 - 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
 - `scripts/package_portable.py` 执行 `uv build --wheel` 时默认受 600 秒时长、1 MiB/流输出尾部与进程树回收约束；超时或失败会保留旧便携包并报告脱敏后的有界诊断，可用 `--timeout` 或 `BOSS_PORTABLE_BUILD_TIMEOUT` 调整。
+- 统一推广草稿对写操作确认、JSON 信封与旧版小红书图文的措辞，避免把按命令确认误写为所有写操作都需 `--yes`，并明确旧素材重建前不可发布。
+- 统一推广与发布文案的核验日期，并明确未跟踪的本地发布片不可直接作为公开素材引用。
+- 同步 README 与命令文档的 JSON 信封说明，明确 `stats` / `export` 的 HTML 与 `digest` 的 Markdown 默认直出属于人工阅读例外；显式 `--json` 仍返回信封。
 - `scripts/quality_baseline.py` 的 ruff/pytest/mypy 子步骤现在有单步超时与总预算，超时会清理整棵子进程树并返回结构化 `timeout` / `deadline_exceeded` 结果；每个输出流仅保留末尾 1 MiB，避免异常输出耗尽内存。
 
 ## [4.2.21] - 2026-12-27
