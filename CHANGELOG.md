@@ -8,6 +8,7 @@
 
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
+- `WorkflowRunner` 在断点写失败叠加时保留原始错误中的 `sent` / `applied` / `greeted` / `request_sent` / `recorded` / `collected` 严格类型证据，避免 `LOCAL_STATE_WRITE_FAILED` 丢失已确认成功、未发出或结果未知的区分依据。
 - `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；只有明确非零业务码且状态明确正常（缺失或 2xx）时才释放预约。
 
 ### Changed
