@@ -42,7 +42,16 @@ boss-agent-cli 把职位发现、福利筛选、本地简历与 AI、投递沟�
 uv tool install boss-agent-cli
 ```
 
-安装后可离线运行以下两条命令，无需登录或浏览器。
+安装后，先离线查看支持的求职城市，无需登录或打开浏览器。
+
+```bash
+boss cities
+boss --json cities
+```
+
+在交互终端里，第一条命令显示城市表。第二条返回 JSON，试着在 `data.cities` 里找到「杭州」。已接入 MCP 的宿主可用空参数 `{}` 调用 `boss_cities`，获取同一份列表。
+
+接入 Agent 前，还可以离线检查命令目录和默认平台。
 
 ```bash
 boss schema --format native

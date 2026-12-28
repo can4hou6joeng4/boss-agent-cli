@@ -5,16 +5,20 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import urllib.parse
+from copy import copy
 from importlib.metadata import metadata
 from pathlib import Path
 from unittest.mock import Mock
 
 import click
 import yaml
-from click.testing import CliRunner
 
+from boss_agent_cli import display
 from boss_agent_cli.main import cli
+from boss_agent_cli.mcp_args import invocation_plan
+from boss_agent_cli.schema.tool_catalog import build_tool_catalog
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,24 +104,56 @@ def test_readme_mcp_configs_are_copyable_json():
 		}, path
 
 
-def test_readme_local_quickstart_runs_without_login_or_network(tmp_path: Path, monkeypatch):
+def test_readme_local_quickstart_runs_without_login_or_network(tmp_path: Path, monkeypatch, capsys):
 	network = Mock(side_effect=AssertionError("local quickstart attempted a network call"))
 	monkeypatch.setattr(socket.socket, "connect", network)
 	monkeypatch.setattr(socket.socket, "connect_ex", network)
 	monkeypatch.setattr(socket, "getaddrinfo", network)
+	# 模拟交互终端，让 --json 必须显式切换输出。固定列宽，避免窄屏把城市名拆行。
+	monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+	monkeypatch.setattr(display, "console", copy(display.console))
+	display.console.width = 100
+	examples = {}
 	for path, heading in (("README.md", "## 🚀 快速开始"), ("README.en.md", "## 🚀 Quickstart")):
 		quickstart = read(path).split(heading + "\n", 1)[1].split("\n## ", 1)[0]
-		blocks = [block for block in _fenced_blocks(quickstart, "bash") if "boss schema" in block]
-		assert len(blocks) == 1, path
-		commands = [shlex.split(line) for line in blocks[0].splitlines() if line.strip()]
-		assert commands == [["boss", "schema", "--format", "native"], ["boss", "--json", "platforms"]], path
-		for command in commands:
-			result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), *command[1:]])
-			assert result.exit_code == 0, result.output
-			envelope = json.loads(result.stdout)
-			assert set(envelope) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
-			assert envelope["ok"] is True
-		network.assert_not_called()
+		for token in ("杭州", "`data.cities`", "`boss_cities`", "`{}`", "`data.commands`", "`data.default`", "`zhipin`"):
+			assert token in quickstart, (path, token)
+		examples[path] = {
+			tuple(shlex.split(line, comments=True))
+			for block in _fenced_blocks(quickstart, "bash")
+			for line in block.splitlines()
+			if line.lstrip().startswith("boss ")
+		}
+
+	def run(*args: str):
+		# 只执行已知的离线示例，允许文档调整顺序或增加其他命令。
+		for path, commands in examples.items():
+			assert ("boss", *args) in commands, path
+		status = cli.main(args=["--data-dir", str(tmp_path), *args], prog_name="boss", standalone_mode=False)
+		assert status in (None, 0)
+		return capsys.readouterr()
+
+	def run_json(*args: str, command: str):
+		envelope = json.loads(run(*args).out)
+		assert set(envelope) == {"ok", "schema_version", "command", "data", "pagination", "error", "hints"}
+		assert envelope["ok"] is True
+		assert envelope["command"] == command
+		return envelope["data"]
+
+	table = run("cities")
+	assert table.out == ""
+	data = run_json("--json", "cities", command="cities")
+	assert "杭州" in data["cities"]
+	assert data["count"] == len(data["cities"])
+	for city in data["cities"]:
+		assert city in table.err
+	assert "cities" in run_json("schema", "--format", "native", command="schema")["commands"]
+	assert run_json("--json", "platforms", command="platforms")["default"] == "zhipin"
+
+	city_tool = next(tool for tool in build_tool_catalog() if tool.name == "boss_cities")
+	assert not city_tool.input_schema.get("required")
+	assert invocation_plan(city_tool.name, {}).render() == ["cities"]
+	network.assert_not_called()
 
 
 def test_platform_risk_docs_exist_and_cover_sensitive_boundaries():
