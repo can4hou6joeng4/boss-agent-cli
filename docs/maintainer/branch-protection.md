@@ -126,7 +126,7 @@ git diff --check master...HEAD
 ```
 
 `scripts/quality_baseline.py` covers ruff (`src/boss_agent_cli`, `tests`,
-`scripts`), the full offline pytest suite, and mypy. Changes to packaging,
+`scripts`, `mcp-server`), the full offline pytest suite, and mypy. Changes to packaging,
 Docker, release automation, or platform-specific launchers require their own
 focused verification in addition to this baseline.
 

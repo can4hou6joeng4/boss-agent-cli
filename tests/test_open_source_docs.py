@@ -566,6 +566,7 @@ def test_maintainer_docs_cover_open_source_governance():
 	assert "## Workflow rules" in branch
 	assert "CHECKOUTS_THAT_PUSH" in branch
 	assert "enable-cache: false" in branch
+	assert "`scripts/quality_baseline.py` covers ruff (`src/boss_agent_cli`, `tests`,\n`scripts`, `mcp-server`)" in branch
 
 	assert "uv run pytest tests/ -q" in release
 	assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in release
