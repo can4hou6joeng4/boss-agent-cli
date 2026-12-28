@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +12,7 @@ from boss_agent_cli.api import cdp_risk_lock
 from boss_agent_cli.api.client import AccountRiskError, PlatformRiskError
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.auth.token_store import TokenStore
+from boss_agent_cli.services.bounded_subprocess import BoundedProcessResult
 
 
 def _risk_error() -> AccountRiskError:
@@ -104,11 +104,12 @@ def test_both_locations_failing_keeps_in_memory_lock(tmp_path, monkeypatch) -> N
 
 
 def _machine_id(monkeypatch, *, system: str, stdout: str) -> str:
+	result = BoundedProcessResult(returncode=0, stdout=stdout.encode("utf-8"), stderr=b"")
 	with patch("boss_agent_cli.auth.token_store.platform.system", return_value=system), patch(
 		"boss_agent_cli.auth.token_store.shutil.which", return_value="/usr/bin/tool"
 	), patch(
-		"boss_agent_cli.auth.token_store.subprocess.run",
-		return_value=SimpleNamespace(stdout=stdout, returncode=0),
+		"boss_agent_cli.auth.token_store.run_bounded",
+		return_value=result,
 	):
 		return TokenStore(Path(_machine_id.tmp))._get_machine_id()
 
@@ -143,3 +144,29 @@ def test_reg_malformed_output_falls_back(machine_id) -> None:
 
 	assert value
 	assert value not in {"MachineGuid", "REG_SZ"}
+
+
+def test_machine_id_query_timeout_falls_back(machine_id) -> None:
+	timeout_result = BoundedProcessResult(returncode=-1, stdout=b"", stderr=b"", timed_out=True)
+	with patch("boss_agent_cli.auth.token_store.platform.system", return_value="Darwin"), patch(
+		"boss_agent_cli.auth.token_store.shutil.which", return_value="/usr/bin/ioreg"
+	), patch(
+		"boss_agent_cli.auth.token_store.run_bounded",
+		return_value=timeout_result,
+	):
+		value = TokenStore(Path(_machine_id.tmp))._get_machine_id()
+
+	assert len(value) == 64
+
+
+def test_machine_id_query_truncated_falls_back(machine_id) -> None:
+	truncated_result = BoundedProcessResult(returncode=0, stdout=b"", stderr=b"", output_truncated=True)
+	with patch("boss_agent_cli.auth.token_store.platform.system", return_value="Windows"), patch(
+		"boss_agent_cli.auth.token_store.shutil.which", return_value="/usr/bin/reg"
+	), patch(
+		"boss_agent_cli.auth.token_store.run_bounded",
+		return_value=truncated_result,
+	):
+		value = TokenStore(Path(_machine_id.tmp))._get_machine_id()
+
+	assert len(value) == 64
