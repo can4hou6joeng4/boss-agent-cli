@@ -7,6 +7,7 @@
 ### Fixed
 
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
+- `hr location` 在发送响应返回认证业务码 7 / 37 或 HTTP 401 时保留 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，避免登录态失败被误判为已证明未发送；响应显式标注 `request_sent=false` 时仍按未发出处理。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
