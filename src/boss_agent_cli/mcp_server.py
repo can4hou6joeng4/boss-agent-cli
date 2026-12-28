@@ -1024,26 +1024,212 @@ def _run_boss(*args: str, may_write: bool = True) -> dict[str, Any]:
 			"参数提示由 --help 给出，输入未进入 CLI"
 		)
 		return estimate_error
+	# Keep subprocess.run as the default synchronous path so embedders/mocks that
+	# patch it keep the same call contract. Real runs use Popen below because
+	# run(timeout=...) only kills the direct child and leaves descendants holding
+	# inherited stdout/stderr pipes alive.
+	run_impl = subprocess.run
+	if getattr(run_impl, "__module__", "") != "subprocess" or getattr(run_impl, "__name__", "") != "run":
+		try:
+			result = run_impl(
+				cmd,
+				capture_output=True,
+				text=True,
+				timeout=timeout,
+				stdin=subprocess.DEVNULL,
+				env=_boss_child_env(),
+			)
+		except subprocess.TimeoutExpired:
+			return _cli_failure(
+				args,
+				"WORKFLOW_TIMEOUT",
+				"底层 CLI 超时",
+				outcome_unknown=may_write,
+				recovery_action=_write_interrupt_recovery(args) if may_write else _read_interrupt_recovery(args),
+			)
+		except OSError as exc:
+			return _spawn_failure(args, exc)
+		return _parse_cli_output(args, result.stdout, result.stderr, returncode=result.returncode, may_write=may_write)
+
+	process: subprocess.Popen[bytes] | None = None
+	output: tuple[bytes, bytes] = (b"", b"")
+	timed_out = False
 	try:
-		result = subprocess.run(
+		process = subprocess.Popen(
 			cmd,
-			capture_output=True,
-			text=True,
-			timeout=timeout,
 			stdin=subprocess.DEVNULL,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.PIPE,
 			env=_boss_child_env(),
+			start_new_session=os.name != "nt",
+			**(
+				{"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+				if os.name == "nt"
+				else {}
+			),
 		)
-	except subprocess.TimeoutExpired:
-		return _cli_failure(
-			args,
-			"WORKFLOW_TIMEOUT",
-			"底层 CLI 超时",
-			outcome_unknown=may_write,
-			recovery_action=_write_interrupt_recovery(args) if may_write else _read_interrupt_recovery(args),
-		)
+		try:
+			output = process.communicate(timeout=timeout)
+		except subprocess.TimeoutExpired as exc:
+			timed_out = True
+			output = _stop_sync_cli_process(process, exc, timeout=timeout)
 	except OSError as exc:
 		return _spawn_failure(args, exc)
-	return _parse_cli_output(args, result.stdout, result.stderr, returncode=result.returncode, may_write=may_write)
+	if timed_out:
+		return _interrupted_failure(args, "WORKFLOW_TIMEOUT", output[0], may_write=may_write)
+	assert process is not None
+	stdout, stderr = output
+	return _parse_cli_output(
+		args,
+		stdout.decode("utf-8", errors="replace"),
+		stderr.decode("utf-8", errors="replace"),
+		returncode=process.returncode,
+		may_write=may_write,
+	)
+
+
+def _terminate_sync_process_tree(process: subprocess.Popen[bytes]) -> None:
+	"""Best-effort cleanup for descendants that still hold the inherited pipes.
+
+	POSIX children are started in their own session, so the process-group leader
+	id is the child pid. Windows falls back to ``taskkill /T /F`` because orphaned
+	grandchildren cannot be enumerated reliably after the parent exits (same
+	known limitation documented by ``evals/run_eval.py`` and ``ai local pull``).
+	"""
+	if os.name == "nt":
+		try:
+			subprocess.run(
+				["taskkill", "/PID", str(process.pid), "/T", "/F"],
+				stdin=subprocess.DEVNULL,
+				stdout=subprocess.DEVNULL,
+				stderr=subprocess.DEVNULL,
+				timeout=10,
+				check=False,
+			)
+		except (OSError, subprocess.SubprocessError):
+			pass
+		try:
+			process.kill()
+		except OSError:
+			pass
+		return
+	try:
+		os.killpg(process.pid, signal.SIGKILL)
+	except OSError:
+		pass
+
+
+def _signal_sync_cli(process: subprocess.Popen[bytes], sig: int) -> None:
+	try:
+		process.send_signal(sig)
+	except (OSError, ValueError):
+		pass
+
+
+def _stop_sync_cli_process(
+	process: subprocess.Popen[bytes],
+	timeout_exc: subprocess.TimeoutExpired,
+	*,
+	timeout: float,
+) -> tuple[bytes, bytes]:
+	"""Gracefully interrupt then kill the CLI tree within bounded grace periods."""
+	output = _partial_sync_output(process, timeout_exc)
+	if process.returncode is None:
+		_signal_sync_cli(process, _cli_interrupt_signal())
+	output = _wait_sync_child_grace(process, output, _CHECKPOINT_GRACE_SECONDS)
+	if process.poll() is None:
+		try:
+			process.terminate()
+		except OSError:
+			pass
+	output = _wait_sync_child_grace(process, output, _TERMINATE_GRACE_SECONDS)
+	_terminate_sync_process_tree(process)
+	output = _wait_sync_child_grace(process, output, _TERMINATE_GRACE_SECONDS)
+	_close_sync_pipes(process)
+	return output
+
+
+def _wait_sync_child_grace(
+	process: subprocess.Popen[bytes],
+	output: tuple[bytes, bytes],
+	grace: float,
+) -> tuple[bytes, bytes]:
+	"""Wait for the direct child; pipe EOF is handled after tree cleanup."""
+	if process.poll() is not None:
+		return output
+	try:
+		process.wait(timeout=grace)
+	except subprocess.TimeoutExpired:
+		pass
+	return output
+
+
+def _close_sync_pipes(process: subprocess.Popen[bytes]) -> None:
+	for pipe in (process.stdin, process.stdout, process.stderr):
+		try:
+			if pipe is not None:
+				pipe.close()
+		except OSError:
+			pass
+
+
+def _cleanup_sync_cli_process(
+	process: subprocess.Popen[bytes],
+	*,
+	interrupt_signal: int | None = None,
+) -> None:
+	if interrupt_signal is not None:
+		_signal_sync_cli(process, interrupt_signal)
+		try:
+			process.wait(timeout=_CHECKPOINT_GRACE_SECONDS)
+			return
+		except subprocess.TimeoutExpired:
+			pass
+	if process.poll() is None:
+		try:
+			process.terminate()
+		except OSError:
+			pass
+		try:
+			process.wait(timeout=_TERMINATE_GRACE_SECONDS)
+			return
+		except subprocess.TimeoutExpired:
+			pass
+	_terminate_sync_process_tree(process)
+	try:
+		process.wait(timeout=_TERMINATE_GRACE_SECONDS)
+	except subprocess.TimeoutExpired:
+		pass
+	for pipe in (process.stdin, process.stdout, process.stderr):
+		try:
+			if pipe is not None:
+				pipe.close()
+		except OSError:
+			pass
+
+
+def _partial_sync_output(
+	process: subprocess.Popen[bytes],
+	timeout_exc: subprocess.TimeoutExpired,
+) -> tuple[bytes, bytes]:
+	stdout = timeout_exc.stdout
+	if stdout is None:
+		stdout = timeout_exc.output
+	stdout = stdout or b""
+	stderr = timeout_exc.stderr or b""
+	if isinstance(stdout, str):
+		stdout = stdout.encode("utf-8", errors="replace")
+	if isinstance(stderr, str):
+		stderr = stderr.encode("utf-8", errors="replace")
+	return stdout, stderr
+
+
+def _merge_partial_output(
+	before: tuple[bytes, bytes],
+	after: tuple[bytes, bytes],
+) -> tuple[bytes, bytes]:
+	"""Merge chunks already returned by TimeoutExpired with a later communicate."""
+	return before[0] or after[0], before[1] or after[1]
 
 
 async def _stop_cli_process(
