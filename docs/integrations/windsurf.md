@@ -1,6 +1,6 @@
 # Windsurf Integration Example
 
-Applies to the current `boss-agent-cli` open-capability CLI contract as of August 10, 2026.
+Applies to the current `boss-agent-cli` open-capability CLI contract.
 
 Windsurf is Codeium's agentic IDE. Cascade is the primary agent surface and supports both MCP servers and project-level `.windsurfrules`. This guide covers two options: native MCP integration (recommended) and rules-file integration (fallback).
 
