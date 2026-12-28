@@ -6,11 +6,14 @@
 
 ### Fixed
 
+- 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - 离线评测的 `detail_shortlist` 场景改为严格验证 `search -> detail -> shortlist.add` 调用与信封顺序、唯一岗位身份匹配以及 `data.action == "add"`，并补齐错序、重复、缺失和跨岗位回归。
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
 
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
+- `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 
 ## [4.2.21] - 2026-12-27
 

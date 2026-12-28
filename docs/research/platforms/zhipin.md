@@ -115,7 +115,7 @@ git diff --check
 
 ```bash
 uv run pytest tests/test_platform_base.py tests/test_commands.py -q
-uv run ruff check src/ tests/
+uv run ruff check src/ tests/ scripts/ mcp-server/
 uv run mypy src/boss_agent_cli
 ```
 
