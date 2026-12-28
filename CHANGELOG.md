@@ -11,6 +11,7 @@
 - 本地模型导入现在拒绝 `models/` 或 `models/<name>` 为符号链接/非目录，并校验目标目录解析后仍位于模型目录内，避免沿链接把模型文件写穿到数据目录之外。
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
 - 采集通道的页面内请求与职位监听响应现在校验重定向后的最终地址，拒绝明文 HTTP、非 BOSS 域与子串伪装域名，避免非官方响应被当作平台数据。
+- `boss_clean`、`boss_watch_run` 等本地 MCP 工具在同步 CLI 超时后会先发送中断信号并排空管道，保留 CLI 在宽限期写出的 checkpoint（即使之前有大量诊断输出也能提取尾部信封）；随后回收整个子进程树，避免后代进程占用管道导致挂起或遗留进程。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
