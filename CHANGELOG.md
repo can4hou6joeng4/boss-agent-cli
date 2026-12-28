@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- 浏览器 fetch 的最终 URL 校验现在拒绝空 userinfo（如 `https://@www.zhipin.com`），避免被规范化后误判为可信平台地址。
 - 登记浏览器重定向 Node 回归测试新增的 external-tool 跳过容量，保持 skip 治理基线与现有测试一致。
 
 ## [4.2.23] - 2026-12-28

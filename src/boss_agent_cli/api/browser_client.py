@@ -231,9 +231,13 @@ _FETCH_SCRIPT = r"""
 					// rate-limit signal (the response may be attacker-controlled).
 					let secureFinalUrl = false;
 					try {
-						const finalUrl = new URL(resp.url || '');
+						const rawFinalUrl = String(resp.url || '');
+						const authorityMatch = rawFinalUrl.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i);
+						const hasRawUserinfo = authorityMatch !== null && authorityMatch[1].includes('@');
+						const finalUrl = new URL(rawFinalUrl);
 						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
 						secureFinalUrl = finalUrl.protocol === 'https:'
+							&& !hasRawUserinfo
 							&& !finalUrl.username && !finalUrl.password
 							&& (!finalUrl.port || finalUrl.port === '443')
 							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
