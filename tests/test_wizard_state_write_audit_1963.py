@@ -105,6 +105,75 @@ def test_other_failure_reports_local_state_write_failed(tmp_path) -> None:
 	assert caught.value.details["original_code"] == "NETWORK_ERROR"
 
 
+def test_write_failed_error_preserves_original_write_evidence(tmp_path) -> None:
+	"""断点写失败叠加时保留原始写结果证据，避免误判已发出/未发出。"""
+	with WorkflowStore(tmp_path) as store:
+		runner = WorkflowRunner(store, {})
+		original = WorkflowActionError(
+			"LOCAL_STATE_WRITE_FAILED",
+			"平台已确认成功，本地写失败",
+			details={
+				"security_id": "sec-1",
+				"job_id": "job-1",
+				"greeted": True,
+				"request_sent": True,
+				"recorded": False,
+				"outcome_unknown": False,
+				"sent": "not-a-bool",
+			},
+			replay_safe=False,
+		)
+		combined = runner._write_failed_error(original.to_dict(), OSError("disk full"))
+
+	assert combined.code == "LOCAL_STATE_WRITE_FAILED"
+	assert combined.replay_safe is False
+	assert combined.details is not None
+	assert combined.details["greeted"] is True
+	assert combined.details["request_sent"] is True
+	assert combined.details["recorded"] is False
+	assert combined.details["outcome_unknown"] is False
+	assert "sent" not in combined.details
+
+
+def test_write_failed_error_preserves_risk_code_and_details(tmp_path) -> None:
+	"""风控码与断点写失败叠加时，仍须保留原码、恢复指引和已知写结果证据。"""
+	with WorkflowStore(tmp_path) as store:
+		runner = WorkflowRunner(store, {})
+		combined = runner._write_failed_error(
+			{
+				"code": "ACCOUNT_RISK",
+				"message": "账号存在风险",
+				"recoverable": False,
+				"replay_safe": False,
+				"recovery_action": "停止自动化访问",
+				"details": {"request_sent": False, "sent": True},
+			},
+			OSError("disk full"),
+		)
+
+	assert combined.code == "ACCOUNT_RISK"
+	assert combined.recoverable is False
+	assert combined.replay_safe is False
+	assert combined.recovery_action == "停止自动化访问"
+	assert combined.details == {"request_sent": False, "sent": True}
+
+
+def test_write_failed_error_preserves_top_level_request_sent_false(tmp_path) -> None:
+	"""未发出证据即使只在 error_data 顶层，也要带入合成错误。"""
+	with WorkflowStore(tmp_path) as store:
+		runner = WorkflowRunner(store, {})
+		combined = runner._write_failed_error(
+			{
+				"code": "LOCAL_STATE_WRITE_FAILED",
+				"message": "本地写失败",
+				"request_sent": False,
+			},
+			OSError("disk full"),
+		)
+
+	assert combined.details["request_sent"] is False
+
+
 def test_completed_run_state_write_failure_is_not_silent(tmp_path) -> None:
 	holder: list[object] = []
 

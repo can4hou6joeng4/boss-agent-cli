@@ -1257,31 +1257,50 @@ class WorkflowRunner:
 		"""把「原始失败 + 断点写失败」合成一条不可重试的终止错误。
 
 		``LOCAL_STATE_WRITE_FAILED`` 覆盖已确认成功、已证明未发出与结果未知三类
-		路径；这里只传播原始错误里明确给出的 ``outcome_unknown`` 布尔证据，不凭空
-		推断结果未知。
+		路径；这里传播原始错误里明确给出的写结果证据，不凭空推断结果未知。
 		"""
 		code = error_data.get("code")
 		message = error_data.get("message")
 		detail = f"本地断点写入失败：{exc}"
+		original_details = error_data.get("details")
+		evidence: dict[str, Any] = {}
+		# 保留原始错误的写结果证据，避免断点写失败叠加时丢失已确认成功、
+		# 未发出或结果未知的区分依据（只接受严格类型，防止伪造/漂移）。
+		for key in ("sent", "applied", "greeted", "request_sent", "recorded", "collected"):
+			value = None
+			present = False
+			if isinstance(original_details, Mapping) and key in original_details:
+				value = original_details[key]
+				present = True
+			elif key in error_data:
+				value = error_data[key]
+				present = True
+			if not present:
+				continue
+			if key in {"sent", "applied", "greeted", "request_sent", "recorded"}:
+				if type(value) is bool:
+					evidence[key] = value
+			elif key == "collected" and (value is None or type(value) is bool):
+				evidence[key] = value
+		if isinstance(original_details, Mapping) and type(original_details.get("outcome_unknown")) is bool:
+			evidence["outcome_unknown"] = original_details["outcome_unknown"]
+		elif type(error_data.get("outcome_unknown")) is bool:
+			evidence["outcome_unknown"] = error_data["outcome_unknown"]
 		already_closed = error_data.get("recoverable") is False and error_data.get("replay_safe") is False
 		no_effect = error_data.get("replay_safe") is False
 		if isinstance(code, str) and (code in _RISK_CODES or (already_closed and no_effect)):
-			# 风控是硬边界：原码与停止指引优先，只把写失败附在消息里。
+			# 风控是硬边界：原码、停止指引与已知结果证据优先，只把写失败附在消息里。
 			recovery = error_data.get("recovery_action")
 			return WorkflowActionError(
 				code,
 				f"原始失败：{message if isinstance(message, str) and message else '未知失败'}；本地断点写入失败：{detail}",
 				recoverable=False,
 				recovery_action=recovery if isinstance(recovery, str) and recovery else None,
+				details=evidence or None,
 				replay_safe=False,
 			)
 		recoverable, recovery = error_contract_for_code("LOCAL_STATE_WRITE_FAILED")
-		details: dict[str, Any] = {"original_code": code, "original_message": message}
-		original_details = error_data.get("details")
-		if isinstance(original_details, Mapping) and type(original_details.get("outcome_unknown")) is bool:
-			details["outcome_unknown"] = original_details["outcome_unknown"]
-		elif type(error_data.get("outcome_unknown")) is bool:
-			details["outcome_unknown"] = error_data["outcome_unknown"]
+		details = {"original_code": code, "original_message": message, **evidence}
 		return WorkflowActionError(
 			"LOCAL_STATE_WRITE_FAILED",
 			f"{detail}；原始失败：{code if isinstance(code, str) else '未知'}",
