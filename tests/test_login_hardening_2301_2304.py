@@ -75,7 +75,7 @@ def test_login_via_browser_rechecks_late_risk_after_stoken_extraction(mock_sleep
 	browser = MagicMock()
 	browser.new_context.return_value = context
 
-	def _extract_with_late_risk(_page):
+	def _extract_with_late_risk(_page, *, origin=None):
 		# 监听器在 evaluate 期间收到一条 403 以外的 /wapi/ 风控响应（code 36）。
 		handler = next(call.args[1] for call in page.on.call_args_list if call.args and call.args[0] == "response")
 		handler(_RiskResponse())
@@ -88,7 +88,7 @@ def test_login_via_browser_rechecks_late_risk_after_stoken_extraction(mock_sleep
 		with pytest.raises(AccountRiskError):
 			login_via_browser(timeout=2, platform="zhipin")
 
-	extract.assert_called_once_with(page)
+	extract.assert_called_once_with(page, origin="https://www.zhipin.com")
 	browser.close.assert_called_once()
 
 
