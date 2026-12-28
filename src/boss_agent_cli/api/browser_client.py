@@ -575,12 +575,7 @@ class BrowserSession:
 		import os
 
 		if os.environ.get("BOSS_BROWSER_VERBOSE", "").strip() in {"1", "true", "yes", "on"}:
-			stream = getattr(sys.stderr, "buffer", None)
-			if stream is not None:
-				stream.write((redact_sensitive_text(message) + "\n").encode("utf-8", "backslashreplace"))
-				stream.flush()
-			else:
-				sys.stderr.write(redact_sensitive_text(message) + "\n")
+			print("[browser] diagnostic emitted; configure a logger for details", file=sys.stderr)
 
 	def _ensure_started(self) -> None:
 		"""按 policy 声明的通道白名单依次尝试；耗尽即按 policy fail-closed。

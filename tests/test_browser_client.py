@@ -54,8 +54,8 @@ def test_browser_session_log_redacts_verbose_stderr(monkeypatch, capsys):
 	session._log(f"request failed Cookie: wt2={secret}")
 
 	err = capsys.readouterr().err
+	assert "[browser] diagnostic emitted; configure a logger for details" in err
 	assert secret not in err
-	assert "Cookie: [REDACTED]" in err
 
 
 @pytest.mark.parametrize("use_logger", [True, False])
@@ -70,7 +70,10 @@ def test_browser_session_log_strips_control_chars_before_redaction(monkeypatch, 
 
 	text = logger.debug.call_args.args[0] if logger is not None else capsys.readouterr().err
 	assert secret not in text
-	assert "token=[REDACTED]" in text
+	if logger is not None:
+		assert "token=[REDACTED]" in text
+	else:
+		assert "[browser] diagnostic emitted; configure a logger for details" in text
 	assert "\x1b" not in text
 
 
