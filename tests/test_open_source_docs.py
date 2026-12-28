@@ -945,6 +945,25 @@ def test_contributing_clarifies_verification_and_tab_indentation():
 	assert "# Python files intentionally use tabs" in pyproject
 
 
+def test_contributing_command_surface_lists_mcp_entrypoints():
+	for path in ("CONTRIBUTING.md", "CONTRIBUTING.en.md"):
+		command_rows = [
+			line
+			for line in read(path).splitlines()
+			if line.startswith("|") and "`commands/`" in line and "`mcp_args.py`" in line
+		]
+		assert len(command_rows) == 1, path
+		for entrypoint in ("mcp_server.py", "mcp-server/server.py"):
+			assert f"`{entrypoint}`" in command_rows[0], (path, entrypoint)
+
+
+def test_mcp_readmes_document_full_ruff_scope():
+	for path in ("mcp-server/README.md", "mcp-server/README.en.md"):
+		content = read(path)
+		assert "`uv run ruff check src/ tests/ scripts/ mcp-server/`" in content, path
+		assert "`uv run ruff check src/ tests/`" not in content, path
+
+
 def _bilingual_pairs() -> list[tuple[str, str]]:
 	pairs: list[tuple[str, str]] = []
 	for zh_path in sorted((ROOT / "docs").glob("*.md")):

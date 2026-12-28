@@ -233,4 +233,4 @@ uv sync --all-extras
 uv run pytest tests/test_mcp_server.py -v
 ```
 
-Style rule: tabs for indentation, and `uv run ruff check src/ tests/` must pass.
+Style rule: tabs for indentation, and `uv run ruff check src/ tests/ scripts/ mcp-server/` must pass.
