@@ -192,14 +192,17 @@ def _has_explicit_failure_code(response: Any) -> bool:
 	请求但没能处理完，无法证明卡片没有发出。此前 `{"code": 500}` 被当成明确
 	失败：释放预约 + 「重试」，跟随就会重发一次可能已生效的地点卡
 	（Issue #3450，与 #3446 的写响应升级、#3279 的保留 pending 同口径）。
-	限流（HTTP 429 / 业务码 9）和无法确认送达结果的响应同样保守保留预约。
+	限流（HTTP 429 / 业务码 9）、认证业务码 7 / 37 与 HTTP 401 同样不能证明
+	写请求未发出，需要保守保留预约；负数与异常超大业务码也不属于明确业务失败。
 	"""
 	if not isinstance(response, dict):
 		return False
 	if not _response_status_is_normal(response):
 		return False
 	code = _parse_response_number(response.get("code"))
-	if code is None or code in (0, 9, 429):
+	if code is None or code <= 0:
+		return False
+	if code > 99999 or code in (7, 9, 37, 401, 429):
 		return False
 	return not 500 <= code < 600
 
@@ -437,12 +440,13 @@ def location_cmd(ctx: click.Context, friend_id: int, yes: bool, dry_run: bool) -
 			# 状态异常、响应无明确业务失败码，或已派发写请求的网络错误没有
 			# request_sent=False 证据时，无法判定送达结果：保留 pending，下一次
 			# 调用由重复发送守卫拦住，不能边提示核对边删预约。
+			provably_unsent = response_provably_unsent(result)
 			if (
 				not result_status_normal
-				or not _has_explicit_failure_code(result)
+				or (not _has_explicit_failure_code(result) and not provably_unsent)
 				or (
 					code in {"NETWORK_ERROR", "INTERNAL_ERROR"}
-					and not response_provably_unsent(result)
+					and not provably_unsent
 				)
 			):
 				_fail(
