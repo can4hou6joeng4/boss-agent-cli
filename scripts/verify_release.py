@@ -235,11 +235,14 @@ def check_git(
 	return result
 
 
-def check_member(name: str, version: str, *, sdist: bool, link: bool = False) -> None:
+def check_member(name: str, version: str, *, sdist: bool, link: bool = False, directory: bool = False) -> None:
 	path = PurePosixPath(name)
 	parts = path.parts
-	if link or path.is_absolute() or ".." in parts or "\\" in name or re.match(r"^[A-Za-z]:", name):
+	canonical = path.as_posix()
+	if link or path.is_absolute() or ".." in parts or "\\" in name or re.match(r"^[A-Za-z]:", canonical):
 		raise VerificationError(f"不允许的归档路径：{name}")
+	if name != canonical and not (directory and name == f"{canonical}/"):
+		raise VerificationError(f"不允许的非规范归档路径：{name}")
 	if sdist:
 		if not parts or parts[0] != f"boss_agent_cli-{version}":
 			raise VerificationError("源码包根目录与版本不一致")
@@ -327,13 +330,14 @@ def _sdist_member_paths(names: list[str], *, version: str) -> set[str]:
 
 
 def _duplicate_members(names: list[str]) -> list[str]:
-	"""列出归档内重复的成员名；重复项会让校验与安装看到不同内容。"""
+	"""列出归一化后重复的成员名；重复项会让校验与安装看到不同内容。"""
 	seen: set[str] = set()
 	duplicates: list[str] = []
 	for name in names:
-		if name in seen and name not in duplicates:
-			duplicates.append(name)
-		seen.add(name)
+		normalized = PurePosixPath(name).as_posix()
+		if normalized in seen and normalized not in duplicates:
+			duplicates.append(normalized)
+		seen.add(normalized)
 	return duplicates
 
 
@@ -428,10 +432,19 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		wheel_duplicates = _duplicate_members([item.filename for item in wheel_members])
 		if wheel_duplicates:
 			raise VerificationError(f"wheel 含重复成员：{', '.join(wheel_duplicates[:5])}")
+		bad_member = archive.testzip()
+		if bad_member is not None:
+			raise VerificationError(f"wheel ZIP CRC 校验失败：{bad_member}")
 		for member in wheel_members:
-			check_member(member.filename, version, sdist=False, link=stat.S_ISLNK(member.external_attr >> 16))
+			check_member(
+				member.filename,
+				version,
+				sdist=False,
+				link=stat.S_ISLNK(member.external_attr >> 16),
+				directory=member.is_dir(),
+			)
 			check_wheel_layout(member.filename, version)
-		member_names.extend(item.filename for item in wheel_members)
+		member_names.extend(item.filename for item in wheel_members if not item.is_dir())
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:
 			raise VerificationError("wheel 缺少唯一的版本元数据")
@@ -444,9 +457,19 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		if sdist_duplicates:
 			raise VerificationError(f"源码包含重复成员：{', '.join(sdist_duplicates[:5])}")
 		for member in members:
-			check_member(member.name, version, sdist=True, link=not (member.isfile() or member.isdir()))
-		member_names.extend(item.name for item in members)
-		metadata_members = [m for m in members if m.name == f"boss_agent_cli-{version}/PKG-INFO"]
+			if member.type == tarfile.GNUTYPE_SPARSE or (member.isfile() and member.name.endswith("/")):
+				raise VerificationError(f"源码包包含不允许的成员类型或路径：{member.name}")
+			check_member(
+				member.name,
+				version,
+				sdist=True,
+				link=not (member.isfile() or member.isdir()),
+				directory=member.isdir(),
+			)
+		member_names.extend(item.name for item in members if item.isfile())
+		metadata_members = [
+			m for m in members if m.name == f"boss_agent_cli-{version}/PKG-INFO" and m.isfile()
+		]
 		if len(metadata_members) != 1 or metadata_members[0].size > 1024 * 1024:
 			raise VerificationError("源码包缺少唯一或合理大小的元数据")
 		stream = archive.extractfile(metadata_members[0])
@@ -454,7 +477,7 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			raise VerificationError("源码包元数据不是普通文件")
 		with stream:
 			check_metadata(stream.read(), version)
-	sdist_member_names = [item.name for item in members]
+	sdist_member_names = [item.name for item in members if item.isfile()]
 	wheel_member_names = [item.filename for item in wheel_members]
 	wheel_completeness = None
 	sdist_completeness = None

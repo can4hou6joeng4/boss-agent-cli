@@ -57,8 +57,12 @@ def make_artifacts(directory, *, version=VERSION, package_version=None, member=N
 		archive.addfile(info, io.BytesIO(raw))
 		for name in sdist_members:
 			member_info = tarfile.TarInfo(name)
-			member_info.size = len(b"placeholder")
-			archive.addfile(member_info, io.BytesIO(b"placeholder"))
+			if name.endswith("/"):
+				member_info.type = tarfile.DIRTYPE
+				archive.addfile(member_info)
+			else:
+				member_info.size = len(b"placeholder")
+				archive.addfile(member_info, io.BytesIO(b"placeholder"))
 	return wheel
 
 
@@ -142,6 +146,9 @@ def test_bad_artifacts_are_rejected(verifier, tmp_path, kind):
 		"/absolute",
 		"C:\\outside",
 		"C:/outside",
+		"./C:/outside",
+		"boss_agent_cli//private.py",
+		"boss_agent_cli/./private.py",
 		"boss_agent_cli/bridge/client.py",
 		"extension/manifest.json",
 		"CLAUDE.md",
@@ -394,6 +401,16 @@ def test_duplicate_wheel_member_is_rejected(verifier, tmp_path):
 		verifier.check_artifacts(tmp_path, VERSION)
 
 
+@pytest.mark.parametrize(
+	"alias",
+	["./boss_agent_cli/__init__.py", "boss_agent_cli//__init__.py", "boss_agent_cli/./__init__.py"],
+)
+def test_noncanonical_wheel_member_alias_is_rejected(verifier, tmp_path, alias):
+	make_artifacts(tmp_path, member=alias)
+	with pytest.raises(verifier.VerificationError, match="非规范归档路径"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
 def test_duplicate_sdist_member_is_rejected(verifier, tmp_path):
 	make_artifacts(tmp_path, sdist_members=[f"boss_agent_cli-{VERSION}/README.md"])
 	sdist = tmp_path / f"boss_agent_cli-{VERSION}.tar.gz"
@@ -409,6 +426,69 @@ def test_duplicate_sdist_member_is_rejected(verifier, tmp_path):
 		info.size = len(b"shadowed")
 		archive.addfile(info, io.BytesIO(b"shadowed"))
 	with pytest.raises(verifier.VerificationError, match="重复成员"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_noncanonical_sdist_member_alias_is_rejected(verifier, tmp_path):
+	make_artifacts(tmp_path, sdist_members=[f"boss_agent_cli-{VERSION}/./README.md"])
+	with pytest.raises(verifier.VerificationError, match="非规范归档路径"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_sdist_directory_members_are_not_tracked_files(verifier, tmp_path, monkeypatch):
+	make_artifacts(tmp_path, sdist_members=[f"boss_agent_cli-{VERSION}/src/"])
+	monkeypatch.setattr(verifier, "tracked_files", lambda root, *, timeout: set())
+	result = verifier.check_artifacts(tmp_path, VERSION, root=tmp_path)
+	assert result["sdist_completeness"]["sdist_file_count"] == 1
+
+
+def test_sdist_directory_cannot_satisfy_tracked_file(verifier, tmp_path, monkeypatch):
+	make_artifacts(tmp_path, sdist_members=[f"boss_agent_cli-{VERSION}/README.md/"])
+	monkeypatch.setattr(verifier, "tracked_files", lambda root, *, timeout: {"README.md"})
+	with pytest.raises(verifier.VerificationError, match="README.md"):
+		verifier.check_artifacts(tmp_path, VERSION, root=tmp_path)
+
+
+def test_sdist_rejects_sparse_member(verifier, tmp_path):
+	make_artifacts(tmp_path)
+	sdist = tmp_path / f"boss_agent_cli-{VERSION}.tar.gz"
+	with tarfile.open(sdist) as source:
+		members = [(item, source.extractfile(item).read() if item.isfile() else None) for item in source.getmembers()]
+	with tarfile.open(sdist, "w:gz") as archive:
+		for item, data in members:
+			archive.addfile(item, io.BytesIO(data) if data is not None else None)
+		item = tarfile.TarInfo(f"boss_agent_cli-{VERSION}/sparse.bin")
+		item.type = tarfile.GNUTYPE_SPARSE
+		item.size = 0
+		archive.addfile(item, io.BytesIO())
+	with pytest.raises(verifier.VerificationError, match="类型或路径"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_sdist_rejects_regular_file_with_trailing_slash(verifier, tmp_path):
+	make_artifacts(tmp_path)
+	sdist = tmp_path / f"boss_agent_cli-{VERSION}.tar.gz"
+	with tarfile.open(sdist) as source:
+		members = [(item, source.extractfile(item).read() if item.isfile() else None) for item in source.getmembers()]
+	with tarfile.open(sdist, "w:gz") as archive:
+		for item, data in members:
+			archive.addfile(item, io.BytesIO(data) if data is not None else None)
+		item = tarfile.TarInfo(f"boss_agent_cli-{VERSION}/smuggled/")
+		item.type = tarfile.REGTYPE
+		item.size = len(b"payload")
+		archive.addfile(item, io.BytesIO(b"payload"))
+	with pytest.raises(verifier.VerificationError, match="类型或路径"):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_wheel_crc_detects_non_metadata_corruption(verifier, tmp_path):
+	wheel = make_artifacts(tmp_path, member="boss_agent_cli/__init__.py")
+	with zipfile.ZipFile(wheel) as archive:
+		info = archive.getinfo("boss_agent_cli/__init__.py")
+	with wheel.open("r+b") as stream:
+		stream.seek(info.header_offset + 30 + len(info.filename.encode()))
+		stream.write(b"X")
+	with pytest.raises(verifier.VerificationError, match="CRC"):
 		verifier.check_artifacts(tmp_path, VERSION)
 
 
