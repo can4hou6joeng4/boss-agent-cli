@@ -6,6 +6,7 @@
 
 ### Fixed
 
+- 贡献者 SVG 生成器在头像响应缺少 `Content-Type` 时按空类型处理并拒绝渲染，不再回退为 `image/png` 绕过头像 MIME 白名单。
 - 通用 PII 脱敏现在覆盖 POSIX / Windows 路径段中的邮箱地址；`Logger` 的所有级别统一在脱敏后剥离 ESC / OSC / CSI 等终端控制字符，防止路径或外部字段泄漏并注入 stderr。
 - 贡献者 SVG 生成器转义登录名、显示名与主页链接，并仅允许 PNG / JPEG / WebP / GIF 头像 data URI，避免恶意 GitHub 资料或响应头注入标记与脚本。
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。

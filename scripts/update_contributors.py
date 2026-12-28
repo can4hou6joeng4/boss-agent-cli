@@ -33,7 +33,7 @@ def fetch(url, raw=False):
 		req.add_header("Authorization", f"Bearer {token}")
 	with urllib.request.urlopen(req, timeout=30) as r:
 		data = r.read()
-		return (data, r.headers.get("Content-Type", "image/png")) if raw else json.loads(data)
+		return (data, r.headers.get("Content-Type", "")) if raw else json.loads(data)
 
 
 def layout(svg):
