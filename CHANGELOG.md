@@ -8,6 +8,10 @@
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
 
+### Fixed
+
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
+
 ## [4.2.21] - 2026-12-27
 
 [4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)
