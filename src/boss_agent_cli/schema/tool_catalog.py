@@ -597,10 +597,6 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 				"required": [],
 				"not": {
 					"required": ["pending_claims"],
-					"properties": {
-						"all": {"const": True},
-						"days": {"type": "integer"},
-					},
 					"anyOf": [
 						{"properties": {"all": {"const": True}}, "required": ["all"]},
 						{"required": ["days"]},

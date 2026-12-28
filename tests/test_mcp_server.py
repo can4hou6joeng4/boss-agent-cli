@@ -483,6 +483,7 @@ def test_call_tool_reports_missing_conditional_argument(monkeypatch, tool_name, 
 		("boss_wizard", {}),
 		("boss_clean", {"pending_claims": "a" * 32, "all": True}),
 		("boss_clean", {"pending_claims": "a" * 32, "days": 7}),
+		("boss_clean", {"pending_claims": "a" * 32, "all": False, "days": 7}),
 	],
 )
 def test_call_tool_rejects_schema_condition_failures_before_cli(monkeypatch, tool_name, arguments):
@@ -509,6 +510,40 @@ def test_call_tool_rejects_schema_condition_failures_before_cli(monkeypatch, too
 	assert payload["ok"] is False
 	assert payload["error"]["code"] == "INVALID_PARAM"
 	assert "条件约束" in payload["error"]["message"]
+
+
+@pytest.mark.parametrize(
+	("arguments", "expected_args"),
+	[
+		({"pending_claims": "a" * 32}, ("clean", "--pending-claims", "a" * 32)),
+		({"all": True}, ("clean", "--all")),
+		({"days": 7}, ("clean", "--days", "7")),
+	],
+)
+def test_call_tool_allows_valid_clean_argument_combinations(monkeypatch, arguments, expected_args):
+	"""定向清理单独使用与 all/days 单独使用都必须到达 CLI 映射层。"""
+	from types import SimpleNamespace
+
+	from boss_agent_cli import mcp_server
+	from mcp.types import CallToolRequestParams
+
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+
+	seen: list[tuple[str, ...]] = []
+
+	async def fake_run(*args, **kwargs):
+		seen.append(args)
+		return {"ok": True, "error": None}
+
+	monkeypatch.setattr(mcp_server, "_run_boss_async", fake_run)
+
+	result = asyncio.run(
+		mcp_server.call_tool(None, CallToolRequestParams(name="boss_clean", arguments=arguments))
+	)
+
+	assert result.is_error is False
+	assert seen == [expected_args]
 
 
 @pytest.mark.parametrize(
