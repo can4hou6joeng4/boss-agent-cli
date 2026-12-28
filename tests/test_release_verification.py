@@ -533,6 +533,38 @@ def test_command_timeout_kills_process_group(verifier, monkeypatch, tmp_path):
 	with pytest.raises(verifier.VerificationError, match="超时"):
 		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
 	kill.assert_called_once_with(process.pid, verifier.signal.SIGKILL)
+	assert process.communicate.call_args.kwargs["timeout"] == verifier._TIMEOUT_CLEANUP_GRACE_SECONDS
+
+
+def test_command_timeout_survives_killpg_permission_error(verifier, monkeypatch, tmp_path):
+	process = MagicMock()
+	process.__enter__.return_value = process
+	process.pid = 999999
+	process.communicate.side_effect = [subprocess.TimeoutExpired("uv", 1), ("", "")]
+	monkeypatch.setattr(verifier.subprocess, "Popen", lambda *a, **kw: process)
+	kill = MagicMock(side_effect=PermissionError("not permitted"))
+	monkeypatch.setattr(verifier, "os", SimpleNamespace(name="posix", killpg=kill))
+	with pytest.raises(verifier.VerificationError, match="超时"):
+		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
+	kill.assert_called_once_with(process.pid, verifier.signal.SIGKILL)
+
+
+def test_command_timeout_bounds_second_communicate(verifier, monkeypatch, tmp_path):
+	process = MagicMock()
+	process.__enter__.return_value = process
+	process.pid = 999999
+	process.returncode = None
+	process.communicate.side_effect = [
+		subprocess.TimeoutExpired("uv", 1),
+		subprocess.TimeoutExpired("uv", verifier._TIMEOUT_CLEANUP_GRACE_SECONDS),
+	]
+	monkeypatch.setattr(verifier.subprocess, "Popen", lambda *a, **kw: process)
+	kill = MagicMock()
+	monkeypatch.setattr(verifier, "os", SimpleNamespace(name="posix", killpg=kill))
+	with pytest.raises(verifier.VerificationError, match="超时"):
+		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
+	assert process.communicate.call_args.kwargs["timeout"] == verifier._TIMEOUT_CLEANUP_GRACE_SECONDS
+	assert process.wait.call_args.kwargs["timeout"] == verifier._TIMEOUT_CLEANUP_GRACE_SECONDS
 
 
 def test_offline_report_never_installs(verifier, monkeypatch, tmp_path):
@@ -704,6 +736,20 @@ def test_windows_timeout_terminates_process_tree(verifier, monkeypatch, tmp_path
 		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
 	assert kill_tree.call_args.args[0] == ["taskkill", "/PID", "123", "/T", "/F"]
 	process.kill.assert_called_once()
+
+
+def test_windows_timeout_ignores_taskkill_and_kill_errors(verifier, monkeypatch, tmp_path):
+	process = MagicMock()
+	process.__enter__.return_value = process
+	process.pid = 123
+	process.communicate.side_effect = [subprocess.TimeoutExpired("uv", 1), ("", "")]
+	process.kill.side_effect = OSError("already exited")
+	monkeypatch.setattr(verifier.subprocess, "Popen", lambda *a, **kw: process)
+	monkeypatch.setattr(verifier, "os", SimpleNamespace(name="nt"))
+	kill_tree = MagicMock(side_effect=OSError("taskkill missing"))
+	monkeypatch.setattr(verifier.subprocess, "run", kill_tree)
+	with pytest.raises(verifier.VerificationError, match="超时"):
+		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
 
 
 @pytest.mark.parametrize("output", ['{"ok": true}', "invalid"])
