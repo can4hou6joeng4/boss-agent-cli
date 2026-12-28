@@ -18,6 +18,7 @@ MAX_CONTROL_FILE_SIZE = 1024 * 1024
 MAX_MEMBER_SIZE = 128 * 1024 * 1024
 MAX_TOTAL_SIZE = 512 * 1024 * 1024
 MAX_MEMBER_COUNT = 10_000
+MAX_COMPRESSION_RATIO = 1_000
 _TAG_PART = re.compile(r"^[A-Za-z0-9_]+$")
 _BUILD_TAG = re.compile(r"^[0-9][A-Za-z0-9]*$")
 _SIZE = re.compile(r"^(?:0|[1-9][0-9]*)$")
@@ -143,6 +144,8 @@ def _validate_wheel_control_files(
 			raise _failure(f"wheel 含非普通文件成员：{name}")
 		if info.file_size > MAX_MEMBER_SIZE or total_size + info.file_size > MAX_TOTAL_SIZE:
 			raise _failure(f"wheel 解压大小超限：{name}")
+		if info.file_size > max(1, info.compress_size) * MAX_COMPRESSION_RATIO:
+			raise _failure(f"wheel 压缩比异常：{name}")
 		total_size += info.file_size
 		files[name] = info
 	control_prefix = f"{dist_info}/"
@@ -219,6 +222,14 @@ def _validate_record(
 		if path not in files:
 			raise _failure(f"RECORD 引用不存在的成员：{path}")
 		if path in allowed_sidecars and not digest and not size:
+			try:
+				with archive.open(files[path]) as stream:
+					for _ in iter(lambda: stream.read(1024 * 1024), b""):
+						pass
+			except zipfile.BadZipFile as exc:
+				raise _failure(f"wheel ZIP CRC 校验失败：{path}") from exc
+			except (OSError, RuntimeError, EOFError) as exc:
+				raise _failure(f"wheel 成员读取失败：{path}") from exc
 			continue
 		if not digest or "=" not in digest or not _SIZE.fullmatch(size):
 			raise _failure(f"RECORD 哈希或大小无效：{path}")
