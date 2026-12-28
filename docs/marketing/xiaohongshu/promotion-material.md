@@ -87,7 +87,7 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 - `docs/assets/logo.png`：项目官方 PNG 标志。
 - `demo/showcase/boss-agent-cli-showcase.mp4`：48 秒发布会动画。
 - `demo/demo-zh.gif`：终端交互演示，历史素材；其中旧命令数量与旧错误恢复文案不要直接当当前事实使用。
-- `demo/launch-film-30s-20261018/out/boss-launch-30s.mp4`：30 秒竖屏发布片。
+- `demo/launch-film-30s-20261018/out/boss-launch-30s.mp4`：30 秒竖屏发布片；该文件为未纳入 Git 跟踪的本地历史素材，不可作为仓库公开链接直接引用。
 
 ## 不要沿用的旧口径
 

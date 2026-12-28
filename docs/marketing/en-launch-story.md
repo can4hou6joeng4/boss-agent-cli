@@ -1,6 +1,6 @@
 # Blog Draft: A Risk-Aware Job-Search Toolkit for AI Agents
 
-> Verified on 2026-12-19. Use README and `boss schema` as the capability source of truth.
+> Verified on 2026-12-28. Use README and `boss schema` as the capability source of truth.
 
 > English blog draft for Hacker News (Show HN) / Reddit r/ClaudeAI / Dev.to / LinkedIn. Trim per channel before posting.
 

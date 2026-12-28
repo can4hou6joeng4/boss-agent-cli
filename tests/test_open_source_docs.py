@@ -502,11 +502,25 @@ def test_marketing_docs_describe_actual_ci_and_output_exceptions():
 	for path in ("docs/marketing/zh-launch-story.md", "docs/marketing/en-launch-story.md"):
 		content = read(path)
 		assert "CodeQL" in content, path
+		assert "2026-12-28" in content, path
 	assert "CodeQL / GitGuardian 外部状态" in read("docs/marketing/awesome-submissions.md")
 
 	pack = read("docs/marketing/promotion-pack.md")
 	assert "机器模式输出七键 JSON 信封" in pack
 	assert "`stats` / `export` 的 HTML 与 `digest` 的 Markdown 直出" in pack
+
+	readme = read("README.md")
+	readme_en = read("README.en.md")
+	commands = read("docs/commands.md")
+	commands_en = read("docs/commands.en.md")
+	assert "机器模式输出" in readme
+	assert "显式 `--json` 仍返回信封" in readme
+	assert "machine mode emits" in readme_en
+	assert "explicit `--json` still returns an envelope" in readme_en
+	assert "机器模式下" in commands
+	assert "默认直出是文档化的面向人工例外" in commands
+	assert "in machine mode" in commands_en
+	assert "documented exception" in commands_en
 
 
 def test_codeowners_paths_exist():

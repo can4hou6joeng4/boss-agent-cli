@@ -1,6 +1,6 @@
 # 把求职流程接进 AI Agent：boss-agent-cli 开源实践
 
-> 核验日期：2026-12-19。当前能力以 README 和 `boss schema` 为准。
+> 核验日期：2026-12-28。当前能力以 README 和 `boss schema` 为准。
 
 > 双休、五险一金、年终奖——这些福利条件你还在一个个手动翻看 BOSS 直聘？
 
