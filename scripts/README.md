@@ -71,6 +71,10 @@ uv run python scripts/verify_release.py --pypi-version 3.0.0 --python 3.11.15 --
 - 子进程失败时 `steps[].error` 带上 stderr 的有界尾部（末尾 12 行、单行 300 字符）；凭据先抹成 `[REDACTED]` 再截断（URL userinfo、无 scheme 的 `user:pass@host`、`token=` / `password=` 等键值与 Bearer 令牌）：刚发布后 PyPI 索引尚未传播与真实依赖冲突都表现为安装失败，只有 uv 自己的诊断能区分两者（Issue #1107）。
 - `_release_probe.py` 是安装验证使用的子进程探针，不是 `boss` 顶层命令。工具不代替 `quality_baseline.py`、smoke dry-run 或 fixture eval，也不会修改 GitHub/PyPI。
 
+## wheel_validation.py
+
+`verify_release.py` 与 `package_portable.py` 共用的 wheel 归档校验模块：按 PEP 427 检查文件名 tags、`WHEEL`/`RECORD` 控制文件、成员路径、CRC、大小和强哈希；仅作为内部库调用，不单独执行发布或联网操作。
+
 ## build_accepted_dist.sh
 
 从当前 `HEAD` 的 `git archive` 内容按目标 tag 的构建约束和 `SOURCE_DATE_EPOCH` 构建 wheel 与 sdist，再用 `release_receipt.py` 核对回执中的 SHA-256；不发布、不调用 GitHub/PyPI。发布 tag 前在新目录运行，与验收回执配套使用。

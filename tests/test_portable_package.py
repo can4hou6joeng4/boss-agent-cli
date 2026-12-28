@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import base64
+import csv
+import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -50,12 +54,27 @@ def _portable_project(tmp_path: Path, version: str = "1.13.1") -> Path:
 
 def _wheel(tmp_path: Path, version: str = "1.13.1") -> Path:
 	wheel = tmp_path / f"boss_agent_cli-{version}-py3-none-any.whl"
-	with zipfile.ZipFile(wheel, "w") as archive:
-		archive.writestr("boss_agent_cli/__init__.py", b"")
-		archive.writestr(
-			f"boss_agent_cli-{version}.dist-info/METADATA",
-			f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n\n",
+	dist_info = f"boss_agent_cli-{version}.dist-info"
+	files = {
+		"boss_agent_cli/__init__.py": b"",
+		f"{dist_info}/METADATA": f"Metadata-Version: 2.3\nName: boss-agent-cli\nVersion: {version}\n\n".encode(),
+		f"{dist_info}/WHEEL": b"Wheel-Version: 1.0\nGenerator: test fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+	}
+	rows = [
+		(
+			name,
+			"sha256=" + base64.urlsafe_b64encode(hashlib.sha256(payload).digest()).decode().rstrip("="),
+			str(len(payload)),
 		)
+		for name, payload in files.items()
+	]
+	rows.append((f"{dist_info}/RECORD", "", ""))
+	output = io.StringIO(newline="")
+	csv.writer(output, lineterminator="\n").writerows(rows)
+	files[f"{dist_info}/RECORD"] = output.getvalue().encode()
+	with zipfile.ZipFile(wheel, "w") as archive:
+		for name, payload in files.items():
+			archive.writestr(name, payload)
 	return wheel
 
 
@@ -132,6 +151,7 @@ def test_validated_wheel_rejects_malformed_archives(tmp_path: Path, kind: str) -
 	else:
 		with zipfile.ZipFile(wheel, "w") as archive:
 			archive.writestr("boss_agent_cli/__init__.py", b"")
+			archive.writestr("boss_agent_cli-1.13.1.dist-info/WHEEL", b"Wheel-Version: 1.0\nGenerator: test fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
 			if kind == "unsafe-path":
 				archive.writestr("../outside.py", b"unsafe")
 			if kind == "duplicate-member":
