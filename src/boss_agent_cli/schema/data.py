@@ -1080,7 +1080,7 @@ SCHEMA_DATA = {
 				"--pending-claims": {
 					"type": "string",
 					"default": None,
-					"description": "释放失败信封中的 claim_reference；仅清除对应的本次 greet/apply 预约与本次输出，不连带清理默认缓存；须单独使用，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+					"description": "释放失败信封中的 claim_reference；仅清除对应的本次 greet/apply 预约，不连带清理默认缓存；须单独使用，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 				},
 				"--pending-recruiter-greet": {
 					"type": "array",
@@ -1088,13 +1088,13 @@ SCHEMA_DATA = {
 					"minItems": 2,
 					"maxItems": 2,
 					"default": None,
-					"description": "招聘者招呼释放失败信封中的 geek_id 与 job_id；仅清除该候选人的本次 pending 预约，已发送记录不变；须单独使用，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+					"description": "招聘者招呼释放失败信封中的 geek_id 与 job_id；仅清除该候选人的本次 pending 预约，已发送记录不变；须单独使用，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 				},
 				"--pending-recruiter-location": {
 					"type": "integer",
 					"minimum": 1,
 					"default": None,
-					"description": "招聘者工作地点释放失败信封中的 friend_id；仅清除该会话的 pending 预约，已发送记录不变；须单独使用，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+					"description": "招聘者工作地点释放失败信封中的 friend_id；仅清除该会话的 pending 预约，已发送记录不变；须单独使用，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 				},
 			},
 		},

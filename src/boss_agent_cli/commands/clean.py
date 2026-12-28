@@ -55,7 +55,7 @@ from boss_agent_cli.display import (
 	"pending_claims",
 	default=None,
 	metavar="REFERENCE",
-	help="按释放失败信封中的 claim_reference 清除该次 greet/apply 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+	help="按释放失败信封中的 claim_reference 清除该次 greet/apply 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 )
 @click.option(
 	"--pending-recruiter-greet",
@@ -63,7 +63,7 @@ from boss_agent_cli.display import (
 	nargs=2,
 	default=None,
 	metavar="GEEK_ID JOB_ID",
-	help="按招聘者招呼信封中的 geek_id/job_id 清除该次 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+	help="按招聘者招呼信封中的 geek_id/job_id 清除该次 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 )
 @click.option(
 	"--pending-recruiter-location",
@@ -71,7 +71,7 @@ from boss_agent_cli.display import (
 	type=click.IntRange(min=1),
 	default=None,
 	metavar="friend_id",
-	help="按招聘者工作地点信封中的 friend_id 清除该会话的 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+	help="按招聘者工作地点信封中的 friend_id 清除该会话的 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 )
 @click.pass_context
 def clean_cmd(
@@ -134,7 +134,7 @@ def clean_cmd(
 			ctx,
 			"clean",
 			code="INVALID_PARAM",
-			message="预约清理只能单独执行，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+			message="预约清理只能单独执行，不能与 --all / --privacy / --risk-lock / 显式 --days 同时使用",
 			recovery_action="去掉其他清理选项，只保留一个 --pending-* 目标后重试",
 		)
 		return
