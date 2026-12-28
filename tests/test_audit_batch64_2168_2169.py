@@ -84,21 +84,27 @@ def test_failure_reason_without_secrets_keeps_type_and_text() -> None:
 	assert text == "RuntimeError: navigation failed"
 
 
-def test_seed_cookie_failure_does_not_leak_values_into_auth_error(tmp_path: Path) -> None:
-	"""注入失败 → CrawlSessionAuthError 的文本不得包含真实 Cookie 值。"""
+def test_seed_navigation_failure_does_not_leak_values_into_auth_error(tmp_path: Path) -> None:
+	"""首页导航失败写入 navigation_error 时不得包含真实 Cookie 值。"""
 	session = _session(tmp_path)
-	session._page = _SeedFailingPage()
+
+	class _LeakingNavigationPage(_SeedFailingPage):
+		def get(self, url: str) -> None:
+			raise RuntimeError(f"proxy rejected header cookie={SECRET}")
+
+	session._page = _LeakingNavigationPage()
 
 	seed = session._seed_session_cookies()
 
-	assert seed.failures and SECRET not in seed.failures[0]
-	assert "[REDACTED]" in seed.failures[0]
+	assert seed.navigation_error
+	assert SECRET not in seed.navigation_error
+	assert "[REDACTED]" in seed.navigation_error
 	with pytest.raises(CrawlSessionAuthError) as excinfo:
 		session._raise_if_seed_auth_failure(seed)
 	message = str(excinfo.value)
 	assert SECRET not in message
 	assert "[REDACTED]" in message
-	assert "ValueError" in message
+	assert "RuntimeError" in message
 
 
 def test_seed_navigation_failure_does_not_leak_values(tmp_path: Path) -> None:

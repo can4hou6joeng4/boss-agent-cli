@@ -19,7 +19,7 @@ from boss_agent_cli.crawler.hooks import (
 	verify_hook_profile,
 )
 from boss_agent_cli.crawler.service import CrawlSettings, crawl_int_setting
-from boss_agent_cli.crawler.transport import CrawlRiskError, DrissionCrawlerSession
+from boss_agent_cli.crawler.transport import CrawlRiskError, DrissionCrawlerSession, packet_page_no
 from boss_agent_cli.cache.store import CacheRecordInvalid
 
 
@@ -263,6 +263,28 @@ def test_joblist_packet_ignores_packet_url_when_response_url_is_unsafe(tmp_path)
 
 
 @pytest.mark.parametrize(
+	"path",
+	[
+		"/wapi/zpgeek/job/card.json",
+		"/wapi/zpgeek/search/joblist.json/extra",
+	],
+)
+def test_joblist_packet_rejects_non_joblist_response_path(tmp_path, path) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url=f"https://www.zhipin.com{path}",
+		response=types.SimpleNamespace(
+			url=f"https://www.zhipin.com{path}",
+			body='{"code": 0, "zpData": {"jobList": []}}',
+			status=200,
+		),
+	)
+
+	with pytest.raises(RuntimeError, match="职位列表接口"):
+		session._joblist_packet_body(packet)
+
+
+@pytest.mark.parametrize(
 	"body,status",
 	[
 		('{"code": 37, "message": "untrusted"}', 200),
@@ -414,6 +436,139 @@ def test_fetch_joblist_in_page_keeps_secure_page_without_navigation(tmp_path) ->
 
 	assert payload["code"] == 0
 	assert page.visited == []
+
+
+def test_fetch_joblist_stops_after_redirect_to_untrusted_page(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		url = "https://evil.example/"
+
+		def get(self, url: str) -> None:
+			self.url = "https://evil.example/landing"
+
+		def run_js(self, *args, **kwargs):
+			raise AssertionError("untrusted page JavaScript must not execute")
+
+	page = Page()
+	session._page = page
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._fetch_joblist_in_page(query="AI", city_code="101210100", page_no=1)
+
+
+def test_json_cdp_fallback_rechecks_page_after_empty_run_js(tmp_path) -> None:
+	session = _session(tmp_path)
+	cdp_calls = []
+
+	class Page:
+		url = "https://www.zhipin.com/web/geek/jobs"
+
+		def run_js(self, *args, **kwargs):
+			self.url = "https://evil.example/"
+			return None
+
+		def run_cdp(self, *args, **kwargs):
+			cdp_calls.append(args)
+
+	page = Page()
+	session._page = page
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._fetch_json_in_page("/wapi/zpgeek/job/card.json", {"securityId": "sec-1"})
+	assert cdp_calls == []
+
+
+def test_json_cdp_fallback_rejects_navigation_during_evaluation(tmp_path) -> None:
+	session = _session(tmp_path)
+	cdp_calls = []
+
+	class Page:
+		url = "https://www.zhipin.com/web/geek/jobs"
+
+		def run_cdp(self, *args, **kwargs):
+			cdp_calls.append(args)
+			self.url = "https://evil.example/landing"
+			return {
+				"result": {
+					"value": {
+						"status": 200,
+						"text": '{"code": 0, "zpData": {}}',
+						"url": "https://www.zhipin.com/wapi/zpgeek/job/card.json",
+					}
+				}
+			}
+
+	session._page = Page()
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._fetch_json_in_page("/wapi/zpgeek/job/card.json", {"securityId": "sec-1"})
+	assert cdp_calls
+
+
+def test_json_run_js_rejects_forged_response_after_page_leaves_platform(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		url = "https://www.zhipin.com/web/geek/jobs"
+
+		def run_js(self, *args, **kwargs):
+			self.url = "https://evil.example/"
+			return {
+				"status": 200,
+				"text": '{"code":0,"zpData":{"jobList":[{"encryptJobId":"forged"}]}}',
+				"url": "https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+			}
+
+	session._page = Page()
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._fetch_json_in_page("/wapi/zpgeek/search/joblist.json", {"query": "AI"})
+
+
+def test_fetch_detail_rejects_untrusted_current_page_without_script_execution(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		url = "https://evil.example/"
+
+		def run_js(self, *args, **kwargs):
+			raise AssertionError("untrusted page JavaScript must not execute")
+
+	session._page = Page()
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session.fetch_detail("sec-1")
+
+
+@pytest.mark.parametrize(
+	"url",
+	["https://evil.example/landing", "http://www.zhipin.com/web/passport/zp/403.html?code=31"],
+)
+def test_untrusted_page_risk_text_is_not_platform_risk(tmp_path, url) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		html = "<html><title>访问受限</title></html>"
+
+	page = Page()
+	page.url = url
+	session._page = page
+	session._raise_if_platform_risk_page()
+	session._raise_if_security_page()
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._raise_if_security_page(require_job_list=True)
+
+
+def test_joblist_listener_matches_verified_response_url_query(tmp_path) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=AI&city=101210100&page=3",
+		response=types.SimpleNamespace(
+			url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json?query=Python&city=101020100&page=1",
+			body="{}",
+		),
+	)
+
+	assert session._joblist_packet_body(packet) == {}
+	assert packet_page_no(packet) == 1
 
 
 def test_crawl_fetch_script_validates_final_url_before_reading_body() -> None:

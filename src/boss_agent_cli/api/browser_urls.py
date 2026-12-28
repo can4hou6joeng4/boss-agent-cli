@@ -123,4 +123,15 @@ def is_secure_zhipin_url(url: str) -> bool:
 		return False
 	if parsed.username is not None or parsed.password is not None:
 		return False
-	return _is_platform_url(url, _ZHIPIN_HOST)
+	try:
+		port = parsed.port
+		host = (parsed.hostname or "").lower()
+	except ValueError:
+		return False
+	if port not in (None, 443):
+		return False
+	if host.endswith("."):
+		host = host[:-1]
+	if host.endswith("."):
+		return False
+	return host == _ZHIPIN_HOST or host.endswith(f".{_ZHIPIN_HOST}")
