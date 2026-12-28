@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
+
+### Changed
+
+- `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
+
 ## [4.2.21] - 2026-12-27
 
 [4.2.21 发行说明 / Release notes](docs/releases/4.2.21.md)

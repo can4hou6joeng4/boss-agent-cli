@@ -13,6 +13,7 @@ from typing import Any
 
 import click
 
+from click.core import ParameterSource
 from rich.table import Table
 
 from boss_agent_cli import display
@@ -32,7 +33,10 @@ from boss_agent_cli.display import (
 @click.option("--dry-run", is_flag=True, default=False, help="仅预览将清理的内容，不实际删除")
 @click.option(
 	"--all", "clean_all", is_flag=True, default=False,
-	help="清理全部缓存（包括未过期的搜索缓存、打招呼/投递记录、招聘者打招呼记录、职位描述缓存和工作地点发送记录）",
+	help=(
+		"清理全部缓存并删除防重记录（包括未过期的搜索缓存、打招呼/投递记录、招聘者打招呼记录、"
+		"职位描述缓存和工作地点发送记录）；之后可能重复招呼或发送，不能用于清理单个预约"
+	),
 )
 @click.option("--privacy", is_flag=True, default=False, help="清理本地敏感数据（登录会话、简历、聊天快照和导出文件）")
 # 负数会让 cutoff 落到未来（time.time() - days * 86400），目录里所有文件都算「过期」，
@@ -51,7 +55,7 @@ from boss_agent_cli.display import (
 	"pending_claims",
 	default=None,
 	metavar="REFERENCE",
-	help="按释放失败信封中的 claim_reference 清除该次 greet/apply 预约；不清除其他预约",
+	help="按释放失败信封中的 claim_reference 清除该次 greet/apply 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
 )
 @click.option(
 	"--pending-recruiter-greet",
@@ -59,7 +63,7 @@ from boss_agent_cli.display import (
 	nargs=2,
 	default=None,
 	metavar="GEEK_ID JOB_ID",
-	help="按招聘者招呼信封中的 geek_id/job_id 清除该次 pending 预约；不清除已发送记录",
+	help="按招聘者招呼信封中的 geek_id/job_id 清除该次 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
 )
 @click.option(
 	"--pending-recruiter-location",
@@ -67,7 +71,7 @@ from boss_agent_cli.display import (
 	type=click.IntRange(min=1),
 	default=None,
 	metavar="friend_id",
-	help="按招聘者工作地点信封中的 friend_id 清除该会话的 pending 预约；不清除已发送记录",
+	help="按招聘者工作地点信封中的 friend_id 清除该会话的 pending 预约；仅清理该预约，不能与 --all / --privacy / --risk-lock / --days 同时使用",
 )
 @click.pass_context
 def clean_cmd(
@@ -115,6 +119,25 @@ def clean_cmd(
 				recovery_action="按信封选择对应的清理选项后重试",
 			)
 			return
+	targeted_cleanup = (
+		pending_claims is not None
+		or pending_recruiter_greet is not None
+		or pending_recruiter_location is not None
+	)
+	if targeted_cleanup and (
+		clean_all
+		or privacy
+		or risk_lock
+		or ctx.get_parameter_source("days") == ParameterSource.COMMANDLINE
+	):
+		handle_error_output(
+			ctx,
+			"clean",
+			code="INVALID_PARAM",
+			message="预约清理只能单独执行，不能与 --all / --privacy / --risk-lock / --days 同时使用",
+			recovery_action="去掉其他清理选项，只保留一个 --pending-* 目标后重试",
+		)
+		return
 	data_dir = ctx.obj["data_dir"]
 	results: list[dict[str, Any]] = []
 	total_freed = 0
@@ -198,134 +221,132 @@ def clean_cmd(
 				)
 				return
 
-		# 1) 搜索缓存
-		current_target = "搜索缓存"
-		freed, count = _clean_search_cache(data_dir, dry_run=dry_run, clean_all=clean_all)
-		results.append(_clean_result("搜索缓存", freed, count))
-		total_freed += freed
+		if targeted_cleanup:
+			# 定向清理只碰指定预约，不做任何默认的过期缓存 / 历史文件清理；
+			# 否则一次释放失败恢复也会悄悄清掉搜索、聊天或采集记录。
+			if pending_recruiter_greet is not None:
+				current_target = "招聘者招呼预约"
+				freed, count = _clean_pending_recruiter_greet(
+					data_dir, pending_recruiter_greet[0], pending_recruiter_greet[1], dry_run=dry_run
+				)
+				results.append(_clean_result("招聘者招呼预约", freed, count))
+				total_freed += freed
+			if pending_recruiter_location is not None:
+				current_target = "招聘者工作地点预约"
+				freed, count = _clean_pending_recruiter_location(
+					data_dir, pending_recruiter_location, dry_run=dry_run
+				)
+				results.append(_clean_result(current_target, freed, count))
+				total_freed += freed
+			if pending_claims is not None:
+				# 仅清除释放失败信封指定的预约。每次预约的随机标识独立，旧指引
+				# 不能删除新建预约；其他在途 / 结果未知预约与 sent 行始终保留。
+				current_target = "未完成的动作预约"
+				freed, count = _clean_pending_action_claims(data_dir, pending_claims, dry_run=dry_run)
+				results.append(_clean_result("未完成的动作预约", freed, count))
+				total_freed += freed
+		else:
+			# 1) 搜索缓存
+			current_target = "搜索缓存"
+			freed, count = _clean_search_cache(data_dir, dry_run=dry_run, clean_all=clean_all)
+			results.append(_clean_result("搜索缓存", freed, count))
+			total_freed += freed
 
-		# 2) 索引缓存
-		current_target = "索引缓存"
-		freed, count, skipped = _clean_index_cache(data_dir, dry_run=dry_run)
-		results.append(_clean_result("索引缓存", freed, count, skipped))
-		total_freed += freed
+			# 2) 索引缓存
+			current_target = "索引缓存"
+			freed, count, skipped = _clean_index_cache(data_dir, dry_run=dry_run)
+			results.append(_clean_result("索引缓存", freed, count, skipped))
+			total_freed += freed
 
-		# 3) 聊天快照
-		current_target = "聊天快照"
-		# --privacy --dry-run 时这两个目录由第 5 步整目录统计：预览不删除文件，
-		# 这里再按 --days 统计一次会与实际释放量不一致（Issue #2639）。
-		freed, count, skipped = 0, 0, 0
-		if not (privacy and dry_run):
-			freed, count, skipped = _clean_dir(data_dir / "chat-history", days=days, dry_run=dry_run)
-		results.append(_clean_result("聊天快照", freed, count, skipped))
-		total_freed += freed
+			# 3) 聊天快照
+			current_target = "聊天快照"
+			# --privacy --dry-run 时这两个目录由第 5 步整目录统计：预览不删除文件，
+			# 这里再按 --days 统计一次会与实际释放量不一致（Issue #2639）。
+			freed, count, skipped = 0, 0, 0
+			if not (privacy and dry_run):
+				freed, count, skipped = _clean_dir(data_dir / "chat-history", days=days, dry_run=dry_run)
+			results.append(_clean_result("聊天快照", freed, count, skipped))
+			total_freed += freed
 
-		# 4) 导出文件
-		current_target = "导出文件"
-		freed, count, skipped = 0, 0, 0
-		if not (privacy and dry_run):
-			freed, count, skipped = _clean_dir(data_dir / "chat-export", days=days, dry_run=dry_run)
-		results.append(_clean_result("导出文件", freed, count, skipped))
-		total_freed += freed
+			# 4) 导出文件
+			current_target = "导出文件"
+			freed, count, skipped = 0, 0, 0
+			if not (privacy and dry_run):
+				freed, count, skipped = _clean_dir(data_dir / "chat-export", days=days, dry_run=dry_run)
+			results.append(_clean_result("导出文件", freed, count, skipped))
+			total_freed += freed
 
-		# 5) 隐私清理：显式 opt-in，避免误删登录态和本地简历
-		if privacy:
-			crawl_target = privacy_targets[-1]
-			targets = privacy_targets[:-1]
-			completed: list[dict[str, Any]] = []
-			for index, (target, path) in enumerate(targets):
-				current_target = target
+			# 5) 隐私清理：显式 opt-in，避免误删登录态和本地简历
+			if privacy:
+				crawl_target = privacy_targets[-1]
+				targets = privacy_targets[:-1]
+				completed: list[dict[str, Any]] = []
+				for index, (target, path) in enumerate(targets):
+					current_target = target
+					try:
+						freed, count, skipped = _clean_path(path, dry_run=dry_run, root=data_dir)
+					except OSError as exc:
+						_emit_privacy_failure(
+							ctx,
+							dry_run=dry_run,
+							results=list(results),
+							completed=completed,
+							failed=[{"target": target, "path": str(path), "reason": str(exc)}],
+							remaining=[name for name, _ in targets[index + 1:]] + [crawl_target[0]],
+							message=f"隐私清理在删除{target}时失败: {exc}",
+							risk_lock_info=risk_lock_info,
+						)
+						return
+					entry = _clean_result(target, freed, count, skipped)
+					results.append(entry)
+					completed.append(entry)
+					total_freed += freed
+				current_target = crawl_target[0]
 				try:
-					freed, count, skipped = _clean_path(path, dry_run=dry_run, root=data_dir)
-				except OSError as exc:
+					freed, count, skipped = _clean_crawl_data(data_dir, dry_run=dry_run)
+				except (OSError, sqlite3.DatabaseError, CacheDatabaseInvalid) as exc:
 					_emit_privacy_failure(
 						ctx,
 						dry_run=dry_run,
 						results=list(results),
 						completed=completed,
-						failed=[{"target": target, "path": str(path), "reason": str(exc)}],
-						remaining=[name for name, _ in targets[index + 1:]] + [crawl_target[0]],
-						message=f"隐私清理在删除{target}时失败: {exc}",
+						failed=[{"target": crawl_target[0], "path": str(crawl_target[1]), "reason": str(exc)}],
+						remaining=[],
+						message=f"隐私清理在删除{crawl_target[0]}时失败: {exc}",
 						risk_lock_info=risk_lock_info,
 					)
 					return
-				entry = _clean_result(target, freed, count, skipped)
+				entry = _clean_result(crawl_target[0], freed, count, skipped)
 				results.append(entry)
 				completed.append(entry)
 				total_freed += freed
-			current_target = crawl_target[0]
-			try:
-				freed, count, skipped = _clean_crawl_data(data_dir, dry_run=dry_run)
-			except (OSError, sqlite3.DatabaseError, CacheDatabaseInvalid) as exc:
-				_emit_privacy_failure(
-					ctx,
-					dry_run=dry_run,
-					results=list(results),
-					completed=completed,
-					failed=[{"target": crawl_target[0], "path": str(crawl_target[1]), "reason": str(exc)}],
-					remaining=[],
-					message=f"隐私清理在删除{crawl_target[0]}时失败: {exc}",
-					risk_lock_info=risk_lock_info,
-				)
-				return
-			entry = _clean_result(crawl_target[0], freed, count, skipped)
-			results.append(entry)
-			completed.append(entry)
-			total_freed += freed
 
-		# 6) 全量清理额外项
-		if clean_all:
-			current_target = "打招呼记录"
-			freed, count = _clean_greet_records(data_dir, dry_run=dry_run)
-			results.append(_clean_result("打招呼记录", freed, count))
-			total_freed += freed
+			# 6) 全量清理额外项；会删除所有防重记录，因此不能和定向恢复混用。
+			if clean_all:
+				current_target = "打招呼记录"
+				freed, count = _clean_greet_records(data_dir, dry_run=dry_run)
+				results.append(_clean_result("打招呼记录", freed, count))
+				total_freed += freed
 
-			current_target = "招聘者打招呼记录"
-			freed, count = _clean_recruiter_greet_records(data_dir, dry_run=dry_run)
-			results.append(_clean_result("招聘者打招呼记录", freed, count))
-			total_freed += freed
+				current_target = "招聘者打招呼记录"
+				freed, count = _clean_recruiter_greet_records(data_dir, dry_run=dry_run)
+				results.append(_clean_result("招聘者打招呼记录", freed, count))
+				total_freed += freed
 
-			current_target = "投递记录"
-			freed, count = _clean_apply_records(data_dir, dry_run=dry_run)
-			results.append(_clean_result("投递记录", freed, count))
-			total_freed += freed
+				current_target = "投递记录"
+				freed, count = _clean_apply_records(data_dir, dry_run=dry_run)
+				results.append(_clean_result("投递记录", freed, count))
+				total_freed += freed
 
-			current_target = "工作地点发送记录"
-			freed, count = _clean_location_records(data_dir, dry_run=dry_run)
-			results.append(_clean_result("工作地点发送记录", freed, count))
-			total_freed += freed
+				current_target = "工作地点发送记录"
+				freed, count = _clean_location_records(data_dir, dry_run=dry_run)
+				results.append(_clean_result("工作地点发送记录", freed, count))
+				total_freed += freed
 
-			current_target = "职位描述缓存"
-			freed, count = _clean_job_desc_cache(data_dir, dry_run=dry_run)
-			results.append(_clean_result("职位描述缓存", freed, count))
-			total_freed += freed
-
-		# 7) 招聘者招呼的定向预约清理：表键是 (geek_id, job_id)，没有 claim_reference。
-		# 只删 pending；已发出 / 已拒绝的记录与候选人侧其他动作都保留。
-		if pending_recruiter_greet is not None:
-			current_target = "招聘者招呼预约"
-			freed, count = _clean_pending_recruiter_greet(
-				data_dir, pending_recruiter_greet[0], pending_recruiter_greet[1], dry_run=dry_run
-			)
-			results.append(_clean_result("招聘者招呼预约", freed, count))
-			total_freed += freed
-
-		# 8) 招聘者工作地点的定向预约清理：按会话 ID 删除，只碰 pending。
-		if pending_recruiter_location is not None:
-			current_target = "招聘者工作地点预约"
-			freed, count = _clean_pending_recruiter_location(
-				data_dir, pending_recruiter_location, dry_run=dry_run
-			)
-			results.append(_clean_result(current_target, freed, count))
-			total_freed += freed
-
-		# 9) 仅清除释放失败信封指定的预约。每次预约的随机标识独立，旧指引
-		# 不能删除新建预约；其他在途 / 结果未知预约与 sent 行始终保留。
-		if pending_claims is not None:
-			current_target = "未完成的动作预约"
-			freed, count = _clean_pending_action_claims(data_dir, pending_claims, dry_run=dry_run)
-			results.append(_clean_result("未完成的动作预约", freed, count))
-			total_freed += freed
+				current_target = "职位描述缓存"
+				freed, count = _clean_job_desc_cache(data_dir, dry_run=dry_run)
+				results.append(_clean_result("职位描述缓存", freed, count))
+				total_freed += freed
 
 	except CacheDatabaseInvalid as exc:
 		# 缓存库损坏是确定性本地失败；已完成项照样带回（Issue #1831）。
@@ -408,7 +429,8 @@ def clean_cmd(
 			))
 		if pending_recruiter_location is not None:
 			clean_args.extend(("--pending-recruiter-location", str(pending_recruiter_location)))
-		clean_args.extend(("--days", str(days)))
+		if not targeted_cleanup:
+			clean_args.extend(("--days", str(days)))
 		if risk_lock:
 			clean_args.append("--risk-lock")
 		clean_action = f"{hint_prefix} {' '.join(clean_args)}"

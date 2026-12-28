@@ -116,6 +116,12 @@ _EXCLUSIVE_SAMPLE_KEYS: dict[str, set[str]] = {
 	"boss_crawl_shortlist": {"all"},
 }
 
+#: schema 允许任一目标单独出现，但不能同时给出的参数组：按全部 properties
+#: 生成样例时会同时带上，解析测试只保留每组第一项。
+_EITHER_OF_SAMPLE_KEYS: dict[str, list[tuple[str, ...]]] = {
+	"boss_clean": [("pending_claims", "all", "days")],
+}
+
 #: schema 用 ``if/then`` 固定输出路径配套的 format：按 properties 生成样例时
 #: 必须覆盖 enum 首项，否则样例本身就不满足 schema（Issue #3326）。
 _CONDITIONAL_SAMPLE_VALUES: dict[str, dict[str, Any]] = {
@@ -131,6 +137,10 @@ def _sample_arguments(tool, *, action: str | None = None) -> dict[str, Any]:
 	arguments.update(_CONDITIONAL_SAMPLE_VALUES.get(tool.name, {}))
 	for key in _EXCLUSIVE_SAMPLE_KEYS.get(tool.name, ()):
 		arguments.pop(key, None)
+	for group in _EITHER_OF_SAMPLE_KEYS.get(tool.name, ()):
+		present = [key for key in group if key in arguments]
+		for key in present[1:]:
+			arguments.pop(key, None)
 	if action is not None:
 		arguments["action"] = action
 	scoped = _ACTION_SCOPED_KEYS.get(tool.name)
