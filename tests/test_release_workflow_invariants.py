@@ -293,6 +293,7 @@ def test_checklist_verifies_the_accepted_batch_before_and_after_tagging():
 		'test -z "$remote_tag"',
 		'bash scripts/build_accepted_dist.sh "$tag" "$accepted_dir"',
 		f"{verify} {gates}",
+		'uv run python scripts/release_receipt.py "$tag" --artifacts "$accepted_dir"',
 		'git tag -a "$tag" -m "$tag" "$head"',
 		'test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$head"',
 		f'{verify} --tag "$tag" {gates}',
@@ -311,9 +312,10 @@ def test_checklist_verifies_the_accepted_batch_before_and_after_tagging():
 		("exists", "lookup"),
 		("build", "lookup build"),
 		("preflight", "lookup build preflight"),
-		("target", "lookup build preflight tag"),
-		("tag-check", "lookup build preflight tag tag-check"),
-		("none", "lookup build preflight tag tag-check push"),
+		("receipt", "lookup build preflight receipt"),
+		("target", "lookup build preflight receipt tag"),
+		("tag-check", "lookup build preflight receipt tag tag-check"),
+		("none", "lookup build preflight receipt tag tag-check push"),
 	],
 )
 def test_checklist_stops_before_push_on_failure(tmp_path, fault, expected):
@@ -327,7 +329,9 @@ step() { echo "$1" >&2; test "$fault" != "$1"; }
 mkdir() { :; }
 bash() { step build; }
 uv() {
-	if [[ "$*" == *" --tag "* ]]; then step tag-check; else step preflight; fi
+	if [[ "$*" == *"release_receipt.py"* ]]; then step receipt
+	elif [[ "$*" == *" --tag "* ]]; then step tag-check
+	else step preflight; fi
 }
 git() {
 	case "$1" in
