@@ -224,6 +224,30 @@ _FETCH_SCRIPT = r"""
 
 					started = true;
 					const resp = await fetch(fetchUrl, options);
+					// Validate the final URL before classifying HTTP status codes. A redirect
+					// to an external origin must never turn its 403/429 into a BOSS risk or
+					// rate-limit signal (the response may be attacker-controlled).
+					let secureFinalUrl = false;
+					try {
+						const finalUrl = new URL(resp.url || '');
+						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
+						secureFinalUrl = finalUrl.protocol === 'https:'
+							&& !finalUrl.username && !finalUrl.password
+							&& (!finalUrl.port || finalUrl.port === '443')
+							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
+					} catch (_) {
+						secureFinalUrl = false;
+					}
+					if (!secureFinalUrl) {
+						const body = await resp.text();
+						const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+						const contentType = resp.headers.get('Content-Type') || '';
+						const isHtml = /html/i.test(contentType) || /^\s*(?:<!doctype html|<html)/i.test(body);
+						return {code: -1, message: 'browser response ended at an unsafe URL', zpData: {},
+							__cli_security_response__: {url: resp.url, content_type: isHtml ? 'text/html' : contentType,
+								title, restricted: /访问受限|安全验证|安全校验|风险验证/.test(body)},
+							__cli_unsafe_final_url__: true};
+					}
 					if (resp.status === 403) {
 						controller.abort();
 						return {code: 36, message: 'HTTP 403 forbidden; workflow stopped', zpData: {}, __cli_platform_code__: null,
@@ -235,27 +259,6 @@ _FETCH_SCRIPT = r"""
 							__cli_rate_limit__: {retry_after: resp.headers.get('Retry-After') || ''}};
 					}
 					const body = await resp.text();
-					// Keep following redirects so the existing risk-page classification can
-					// inspect the final response, but never accept ordinary JSON from an
-					// HTTP or non-BOSS final URL.
-					let secureFinalUrl = false;
-					try {
-						const finalUrl = new URL(resp.url || '');
-						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
-						secureFinalUrl = finalUrl.protocol === 'https:'
-							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
-					} catch (_) {
-						secureFinalUrl = false;
-					}
-					if (!secureFinalUrl) {
-						const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
-						const contentType = resp.headers.get('Content-Type') || '';
-						const isHtml = /html/i.test(contentType) || /^\s*(?:<!doctype html|<html)/i.test(body);
-						return {code: -1, message: 'browser response ended at an unsafe URL', zpData: {},
-							__cli_security_response__: {url: resp.url, content_type: isHtml ? 'text/html' : contentType,
-								title, restricted: /访问受限|安全验证|安全校验|风险验证/.test(body)},
-							__cli_unsafe_final_url__: true};
-					}
 					try {
 						const result = JSON.parse(body);
 						// __cli_* 是页面脚本与 CLI 之间的传输标记，不是平台字段。
