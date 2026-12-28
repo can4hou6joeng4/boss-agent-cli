@@ -23,8 +23,9 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from boss_agent_cli.services.json_files import read_bytes_if_regular, write_json_atomic
 from boss_agent_cli.ai.service import mask_secret_like
 from boss_agent_cli.services.private_files import (
-	DIRECTORY_MODE,
+	ensure_private_directory,
 	load_or_create_private_salt,
+	normalize_private_path,
 	tighten_private_directory,
 	tighten_private_file,
 	write_private_bytes,
@@ -289,12 +290,13 @@ class AIConfigStore:
 	"""Manages AI service configuration with encrypted API key storage."""
 
 	def __init__(self, data_dir: Path):
+		data_dir = normalize_private_path(data_dir)
 		self._data_dir = data_dir
 		self._ai_dir = data_dir / "ai"
 		# 密钥是 Fernet 密文，但加密密钥只由机器 ID 与 auth/salt 派生，不涉及用户
 		# 口令：同机其他用户能读密文与 salt 就能解密。ai/ 与 auth/ 按 0700 创建，
 		# 历史安装的宽松权限在打开时一并收紧（与 AuthManager 的 TokenStore 同口径）。
-		self._ai_dir.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+		ensure_private_directory(self._ai_dir)
 		tighten_private_directory(self._ai_dir)
 		self._key_path = self._ai_dir / "api_key.enc"
 		self._config_path = self._ai_dir / "config.json"

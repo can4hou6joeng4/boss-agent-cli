@@ -23,8 +23,10 @@ from boss_agent_cli.services.bounded_subprocess import (
 from boss_agent_cli.services.file_lock import exclusive_file_lock
 from boss_agent_cli.services.json_files import read_bytes_if_regular
 from boss_agent_cli.services.private_files import (
-	chmod_best_effort,
+	ensure_private_directory,
 	load_or_create_private_salt,
+	normalize_private_path,
+	tighten_private_directory,
 	tighten_private_file,
 	write_private_bytes,
 )
@@ -48,13 +50,15 @@ class RefreshLockBusy(Exception):
 
 class TokenStore:
 	def __init__(self, auth_dir: Path):
+		auth_dir = normalize_private_path(auth_dir)
 		self._auth_dir = auth_dir
-		self._auth_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+		ensure_private_directory(self._auth_dir)
 		# 历史安装的目录 / 文件可能是 0755 / 0644：打开时一并收紧。
-		chmod_best_effort(self._auth_dir, 0o700)
-		self._session_path = auth_dir / "session.enc"
-		self._salt_path = auth_dir / "salt"
-		self._lock_path = auth_dir / "refresh.lock"
+		# tighten_private_directory 使用 lstat，不跟随符号链接（Issue #2892）。
+		tighten_private_directory(self._auth_dir)
+		self._session_path = self._auth_dir / "session.enc"
+		self._salt_path = self._auth_dir / "salt"
+		self._lock_path = self._auth_dir / "refresh.lock"
 		for path in (self._salt_path, self._session_path):
 			# 只收紧普通文件：符号链接不能跟随（Issue #2206）。
 			tighten_private_file(path)

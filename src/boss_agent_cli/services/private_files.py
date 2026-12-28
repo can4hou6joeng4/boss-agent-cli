@@ -75,7 +75,8 @@ def tighten_private_directory(path: Path) -> None:
 	- 只读目录（如用户手动 ``chmod 0500`` 的数据目录）是显式选择，收紧会
 	  替用户恢复写权限并掩盖原本该报的本地 IO 错误。
 
-	新建目录由调用方用 ``mkdir(mode=DIRECTORY_MODE)`` 直接创建。
+	新建目录由 ``ensure_private_directory`` / ``_mkdir_private_tree`` 统一创建，
+	不直接调用 ``Path.mkdir``，避免符号链接或宽松 umask 漏过。
 	"""
 	try:
 		mode = path.lstat().st_mode
@@ -130,7 +131,7 @@ def _normalized_private_path(path: Path) -> Path:
 	``home/gone/..`` 里的 ``gone`` 尚不存在时，词法折叠与真实解析一致；若路径
 	经过符号链接再 ``..``，两者落点不同，此时不能凭词法猜用户意图。
 	"""
-	if not any(part == ".." for part in path.parts):
+	if ".." not in path.parts and "." not in path.parts:
 		return path
 	lexical = Path(os.path.abspath(os.path.normpath(str(path))))
 	try:
@@ -140,6 +141,16 @@ def _normalized_private_path(path: Path) -> Path:
 	if not safe:
 		raise OSError(errno.EINVAL, "私有路径中的 .. 跨越符号链接，无法安全写入", str(path))
 	return lexical
+
+
+def normalize_private_path(path: Path) -> Path:
+	"""对受管路径做与私有写入一致的词法规范化。
+
+	``..`` 只允许在不经过符号链接时折叠；相对路径保留相对语义，``.`` 等
+	词法噪声同样被折叠。其他路径原样返回，调用方可把返回值用于后续成员
+	路径构造，避免「目录创建时折叠、文件读写时仍走悬空父层」。
+	"""
+	return _normalized_private_path(path)
 
 
 def _mkdir_private_tree(path: Path) -> None:
@@ -155,6 +166,16 @@ def _mkdir_private_tree(path: Path) -> None:
 	normalized.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
 	for directory in reversed(created):
 		_tighten_created_directory(directory)
+
+
+def ensure_private_directory(path: Path) -> None:
+	"""创建本程序自管目录，并把本次新建的每一级收紧为 0700。
+
+	这是 ``_mkdir_private_tree`` 的公开入口：包括中间父目录在内的每一级都
+	只创建一次，随后只收紧本次新建的普通目录；不跟随符号链接，也不改动
+	已存在的目录（保留显式只读 / 共享设置，Issue #2892 / #3213 / #3356）。
+	"""
+	_mkdir_private_tree(path)
 
 
 def _read_salt(salt_path: Path) -> bytes | None:
@@ -291,21 +312,6 @@ def load_or_create_private_salt(auth_dir: Path) -> bytes:
 	if raw is None:
 		raise RuntimeError("登录态 salt 尚未创建，且等待跨进程锁超时；请稍后重试")
 	return _validated_salt(raw, salt_path)
-
-
-def ensure_private_directory(path: Path) -> None:
-	"""创建本程序自管的数据目录（含缺失父链），并把本次新建的每一级收紧到 0700。
-
-	与裸 ``Path.mkdir(parents=True)`` 的区别：``pathlib`` 递归创建父目录时不给
-	中间层传 mode，宽松 umask 下会落成 0777 / 0757，让同机其他用户可枚举
-	（简历这类目录的文件名本身就含候选人信息）。本函数复用 ``_mkdir_private_tree``
-	的口径，只收紧本次新建的目录，不动调用方已存在的祖先或目标目录。
-
-	刻意**不**对已存在的目标目录再 ``tighten_private_directory``：调用方可能有意
-	把目录锁成不可读 / 只写（如运维收紧、或测试用 0o300 模拟不可读目录），重新
-	放宽读权限会破坏这种显式选择，也与本函数「只管新建」的最小语义一致。
-	"""
-	_mkdir_private_tree(path)
 
 
 def write_private_bytes(path: Path, data: bytes) -> None:
