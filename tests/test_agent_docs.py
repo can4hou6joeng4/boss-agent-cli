@@ -453,6 +453,30 @@ def test_troubleshooting_documents_action_unconfirmed_evidence():
 			assert field in content, f"{path} 缺少 {field}"
 
 
+def test_troubleshooting_documents_risk_lock_recovery_contract():
+	"""风控锁排障说明不得回退到自动解锁或 --ignore-risk-lock 绕过检查。"""
+	stale_phrases = {
+		"docs/troubleshooting.md": ("自动删除锁并继续", "只跳过检查", "stoken 变化后锁会自动解除"),
+		"docs/troubleshooting.en.md": (
+			"the lock is removed and the request proceeds",
+			"skips the check only",
+			"the lock clears itself once the stoken changes",
+		),
+	}
+
+	for path, forbidden_phrases in stale_phrases.items():
+		content = _read(path)
+		normalized = re.sub(r"\s+", " ", content).lower()
+		match = re.search(r"^### .*ENVIRONMENT_RISK_LOCKED.*$", content, re.MULTILINE)
+		assert match, f"{path} 缺少 ENVIRONMENT_RISK_LOCKED 排障章节"
+		section_end = content.find("\n## ", match.end())
+		section = re.sub(r"\s+", " ", content[match.start() : section_end if section_end != -1 else None]).lower()
+
+		assert "boss clean --risk-lock" in section, f"{path} 缺少显式解锁步骤"
+		for phrase in forbidden_phrases:
+			assert phrase not in normalized, f"{path} 仍包含过时风控锁文案: {phrase}"
+
+
 def test_readme_documents_full_envelope_keys():
 	"""README 的能力条目必须描述完整的七键信封。
 
