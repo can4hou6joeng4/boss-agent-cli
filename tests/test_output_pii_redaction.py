@@ -8,8 +8,10 @@ details、自由文本与 Logger。这里锁定值形态规则，并覆盖误伤
 import json
 
 import pytest
+from click.testing import CliRunner
 
 from boss_agent_cli.cli_operation import identity_for_name
+from boss_agent_cli.main import cli
 from boss_agent_cli.output import (
 	Logger,
 	envelope_error,
@@ -30,6 +32,19 @@ from boss_agent_cli.output import (
 	ids=["key-value", "plus-tag-cjk", "fullwidth-colon", "mailto-uri"],
 )
 def test_email_addresses_in_free_text_are_redacted(text: str, expected: str) -> None:
+	assert redact_sensitive_text(text) == expected
+
+
+@pytest.mark.parametrize(
+	("text", "expected"),
+	[
+		("/tmp/alice@example.com", "/tmp/[REDACTED]"),
+		("file=/home/alice@example.com/resume.json", "file=/home/[REDACTED]/resume.json"),
+		("C:\\Users\\alice@example.com\\secret", "C:\\Users\\[REDACTED]\\secret"),
+	],
+	ids=["posix-directory", "posix-export-path", "windows-path"],
+)
+def test_email_addresses_in_path_segments_are_redacted(text: str, expected: str) -> None:
 	assert redact_sensitive_text(text) == expected
 
 
@@ -174,6 +189,33 @@ def test_envelope_error_details_redact_pii() -> None:
 	assert "a@b.com" not in wire
 	assert "13800138000" not in wire
 	assert "138-0013-8000" not in wire
+
+
+def test_envelope_error_message_redacts_email_in_posix_path() -> None:
+	"""错误文案里的 --data-dir / -o 路径不能把用户名中的邮箱带进 JSON。"""
+	wire = envelope_error(
+		"probe",
+		code="INVALID_PARAM",
+		message="必须是目录路径，'/tmp/alice@example.com' 已存在且不是目录",
+	)
+
+	assert "alice@example.com" not in wire
+	assert "/tmp/[REDACTED]" in json.loads(wire)["error"]["message"]
+
+
+def test_cli_error_envelope_redacts_email_in_data_dir_path(tmp_path) -> None:
+	"""真实 CLI 启动期参数错误同样在 stdout 信封里遮蔽路径邮箱。"""
+	occupied = tmp_path / "alice@example.com"
+	occupied.write_text("not a directory", encoding="utf-8")
+
+	result = CliRunner().invoke(cli, ["--data-dir", str(occupied), "status"])
+
+	assert result.exit_code == 1
+	payload = json.loads(result.output)
+	assert payload["ok"] is False
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert "alice@example.com" not in result.output
+	assert f"{tmp_path}/[REDACTED]" in payload["error"]["message"]
 
 
 def test_envelope_success_data_redacts_pii() -> None:
