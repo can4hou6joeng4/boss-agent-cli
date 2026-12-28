@@ -108,4 +108,4 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 .venv/bin/boss schema --format mcp-tools | jq '.data.tools | length'
 ```
 
-2026-12-28 的本地核验结果为 `schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令。
+2026-12-29 的本地核验结果为 `schema_version=2.0`、`top_level=39`、`recruiter=16`、`mcp_tools=92`、`platforms=["zhipin"]`。使用素材前重新运行上述命令。
