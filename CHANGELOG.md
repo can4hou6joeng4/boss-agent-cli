@@ -18,6 +18,7 @@
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - `WorkflowRunner` 在断点写失败叠加时保留原始错误中的 `sent` / `applied` / `greeted` / `request_sent` / `recorded` / `collected` 严格类型证据，避免 `LOCAL_STATE_WRITE_FAILED` 丢失已确认成功、未发出或结果未知的区分依据。
 - `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；只有明确非零业务码且状态明确正常（缺失或 2xx）时才释放预约。
+- `hr location` 仅在状态明确正常且业务码位于 1–99999（排除 9、429 与 5xx）时将其视为可确认失败码；负数、超大业务码、非数字及空值均按未确认处理并保留 pending 预约，只有具备明确未发送证据时才释放预约并允许重试。
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 - `ai local pull` 在 stderr 排空线程启动失败时会终止已启动的 `ollama pull` 进程、关闭管道并返回结构化 `LOCAL_MODEL_PULL_FAILED`。
@@ -26,6 +27,8 @@
 - `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
 - 发布清单在推 tag 前重新同步 `master`、确认合并提交一致、检查远端 tag，并用新目录重建和双次验收独立产物。
 - 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
+- `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。
+- 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 
 ### Changed
 
@@ -36,10 +39,6 @@
 - 发布工作流的五个 job 都设置了 `timeout-minutes`（`preflight` 30 分钟，其余发布与分发任务各 15 分钟），避免异常挂起长期占用 runner 或卡住发版。
 - 开发文档与增量检查脚本统一 Ruff 范围为 `src/ tests/ scripts/ mcp-server/`，并补齐 MCP 服务端文件的增量检查路径。
 - README 将离线测试规模统一为 `14,000+` / `1.4 万` 项，推广素材与文档索引的口径保持一致。
-
-### Fixed
-
-- 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 
 ## [4.2.21] - 2026-12-27
 
