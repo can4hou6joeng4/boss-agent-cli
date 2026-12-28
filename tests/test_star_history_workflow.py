@@ -31,7 +31,7 @@ def test_star_history_splits_read_and_write_tokens_across_jobs():
 	generation = workflow["jobs"]["generate"]
 	publish = workflow["jobs"]["publish"]
 	assert generation["permissions"] == {"contents": "read"}
-	assert publish["permissions"] == {"actions": "read"}
+	assert publish["permissions"] == {"actions": "read", "contents": "read"}
 	assert "mystarhistory.py" in str(generation)
 	fetch = next(step for step in generation["steps"] if step.get("name") == "Fetch stargazer timestamps")
 	assert fetch["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
@@ -39,6 +39,8 @@ def test_star_history_splits_read_and_write_tokens_across_jobs():
 	assert "env" not in generate
 	checkout = next(step for step in publish["steps"] if str(step.get("uses", "")).startswith("actions/checkout@"))
 	assert checkout["with"]["persist-credentials"] is False
+	assert "token" not in checkout["with"]
+	assert "STAR_HISTORY_TOKEN" not in str(checkout)
 	commit = next(step for step in publish["steps"] if step.get("name") == "Commit changed SVGs")
 	assert commit["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
 	assert "gh auth setup-git" in commit["run"]

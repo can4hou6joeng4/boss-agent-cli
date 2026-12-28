@@ -90,10 +90,10 @@ so a pull request that breaks one fails the required checks:
 - `star-history.yml` separates the pinned third-party chart generator from the
   write-capable publish job. `STAR_HISTORY_TOKEN` is available only to the
   trusted `gh api` step that fetches stargazer timestamps; the pinned generator
-  runs in a later step without that secret. The publish job uses the write token
-  only for checkout/push; its built-in token is limited to `actions: read` for
-  artifact download. It validates the exact two SVGs and never runs downloaded
-  third-party code.
+  runs in a later step without that secret. The publish job checks out with its
+  built-in token limited to `actions: read` and `contents: read`; the write token
+  is available only to the final commit/push step. It validates the exact two
+  SVGs and never runs downloaded third-party code.
 
 To pin a new action, resolve the tag and copy the SHA:
 

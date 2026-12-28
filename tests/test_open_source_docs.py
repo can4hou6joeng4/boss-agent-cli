@@ -974,7 +974,10 @@ def test_untrusted_star_history_generator_cannot_access_write_token():
 
 	assert workflow["permissions"] == {}
 	assert generation["permissions"] == {"contents": "read"}
-	assert publish["permissions"] == {"actions": "read"}
+	assert publish["permissions"] == {"actions": "read", "contents": "read"}
+	checkout = next(step for step in publish["steps"] if str(step.get("uses", "")).startswith("actions/checkout@"))
+	assert "token" not in checkout["with"]
+	assert "STAR_HISTORY_TOKEN" not in str(checkout)
 	fetch = next(step for step in generation["steps"] if step.get("name") == "Fetch stargazer timestamps")
 	generate = next(step for step in generation["steps"] if step.get("name") == "Generate light and dark SVGs without credentials")
 	assert fetch["env"]["GH_TOKEN"] == "${{ secrets.STAR_HISTORY_TOKEN }}"
