@@ -263,6 +263,28 @@ def test_joblist_packet_ignores_packet_url_when_response_url_is_unsafe(tmp_path)
 
 
 @pytest.mark.parametrize(
+	"path",
+	[
+		"/wapi/zpgeek/job/card.json",
+		"/wapi/zpgeek/search/joblist.json/extra",
+	],
+)
+def test_joblist_packet_rejects_non_joblist_response_path(tmp_path, path) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url=f"https://www.zhipin.com{path}",
+		response=types.SimpleNamespace(
+			url=f"https://www.zhipin.com{path}",
+			body='{"code": 0, "zpData": {"jobList": []}}',
+			status=200,
+		),
+	)
+
+	with pytest.raises(RuntimeError, match="职位列表接口"):
+		session._joblist_packet_body(packet)
+
+
+@pytest.mark.parametrize(
 	"body,status",
 	[
 		('{"code": 37, "message": "untrusted"}', 200),
@@ -455,6 +477,32 @@ def test_json_cdp_fallback_rechecks_page_after_empty_run_js(tmp_path) -> None:
 	with pytest.raises(RuntimeError, match="最终地址"):
 		session._fetch_json_in_page("/wapi/zpgeek/job/card.json", {"securityId": "sec-1"})
 	assert cdp_calls == []
+
+
+def test_json_cdp_fallback_rejects_navigation_during_evaluation(tmp_path) -> None:
+	session = _session(tmp_path)
+	cdp_calls = []
+
+	class Page:
+		url = "https://www.zhipin.com/web/geek/jobs"
+
+		def run_cdp(self, *args, **kwargs):
+			cdp_calls.append(args)
+			self.url = "https://evil.example/landing"
+			return {
+				"result": {
+					"value": {
+						"status": 200,
+						"text": '{"code": 0, "zpData": {}}',
+						"url": "https://www.zhipin.com/wapi/zpgeek/job/card.json",
+					}
+				}
+			}
+
+	session._page = Page()
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._fetch_json_in_page("/wapi/zpgeek/job/card.json", {"securityId": "sec-1"})
+	assert cdp_calls
 
 
 def test_json_run_js_rejects_forged_response_after_page_leaves_platform(tmp_path) -> None:

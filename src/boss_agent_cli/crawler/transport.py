@@ -434,6 +434,12 @@ class DrissionCrawlerSession:
 			raise CrawlRiskError.from_response(page_risk)
 		if getattr(response, "status", None) == 403:
 			raise CrawlRiskError("职位监听请求 HTTP 403，已停止；请在官方目标业务页确认恢复")
+		try:
+			response_path = urlsplit(response_url).path
+		except ValueError as exc:
+			raise RuntimeError("职位监听响应最终地址格式无效") from exc
+		if response_path != JOBLIST_PATH:
+			raise RuntimeError("职位监听响应路径不是允许的职位列表接口")
 		return body
 
 	def _wait_for_joblist_packet(self, target_page: int, *, query: str, city_code: str) -> Any | None:
