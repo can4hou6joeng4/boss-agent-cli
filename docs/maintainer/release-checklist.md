@@ -205,6 +205,8 @@ accepted_dir="$PWD/dist/accepted-$tag"
 test ! -e "$accepted_dir"
 bash scripts/build_accepted_dist.sh "$tag" "$accepted_dir"
 uv run python scripts/verify_release.py --artifacts "$accepted_dir" --require-clean --require-master --json
+# Recheck the independently accepted SHA-256 receipt before consuming the tag.
+uv run python scripts/release_receipt.py "$tag" --artifacts "$accepted_dir"
 git tag -a "$tag" -m "$tag" "$head"
 test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$head"
 uv run python scripts/verify_release.py --artifacts "$accepted_dir" --tag "$tag" --require-clean --require-master --json
