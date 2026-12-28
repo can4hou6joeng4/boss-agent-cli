@@ -43,7 +43,11 @@ from boss_agent_cli.display import (
 from boss_agent_cli.hooks import create_hook_bus
 from boss_agent_cli.output import LOG_LEVELS, is_local_io_error, Logger, set_exit_codes_mode
 from boss_agent_cli.platforms import list_platforms
-from boss_agent_cli.services.private_files import DIRECTORY_MODE, tighten_private_directory
+from boss_agent_cli.services.private_files import (
+	ensure_private_directory,
+	normalize_private_path,
+	tighten_private_directory,
+)
 
 
 def _command_path(ctx: click.Context | None) -> str:
@@ -90,7 +94,8 @@ def _resolve_data_dir(data_dir: str) -> Path:
 			param_hint="--data-dir",
 		) from exc
 	try:
-		resolved.mkdir(parents=True, exist_ok=True, mode=DIRECTORY_MODE)
+		resolved = normalize_private_path(resolved)
+		ensure_private_directory(resolved)
 	except FileExistsError as exc:
 		raise click.BadParameter(
 			f"必须是目录路径，{str(resolved)!r} 已存在且不是目录",

@@ -1,6 +1,7 @@
 """登录态文件的本地权限：只有当前用户可读。"""
 
 import os
+import stat
 
 import pytest
 
@@ -10,7 +11,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="Windows chmod 不表达
 
 
 def _mode(path) -> int:
-	return os.stat(path).st_mode & 0o777
+	return stat.S_IMODE(os.lstat(path).st_mode)
 
 
 def test_new_token_files_are_private(tmp_path, monkeypatch):
@@ -42,6 +43,52 @@ def test_existing_loose_permissions_are_tightened(tmp_path, monkeypatch):
 	assert _mode(auth_dir / "salt") == 0o600
 	assert _mode(auth_dir / "session.enc") == 0o600
 	assert reopened.load() == {"token": "saved"}
+
+
+def test_symlinked_auth_dir_does_not_chmod_external_target(tmp_path, monkeypatch):
+	"""显式把 auth 目录做成符号链接时，不得改动外部目录权限（Issue #2892 同口径）。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	target = tmp_path / "external-auth"
+	target.mkdir()
+	os.chmod(target, 0o755)
+	auth_dir = tmp_path / "auth"
+	auth_dir.symlink_to(target, target_is_directory=True)
+
+	TokenStore(auth_dir)
+
+	assert _mode(target) == 0o755
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022], ids=["umask000", "umask022"])
+def test_token_store_tightens_created_parent_chain(tmp_path, monkeypatch, mask):
+	"""TokenStore 首次落在嵌套路径时，中间父目录不能保持 0755。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	old_umask = os.umask(mask)
+	try:
+		auth_dir = tmp_path / "nested" / "data" / "auth"
+		TokenStore(auth_dir)
+	finally:
+		os.umask(old_umask)
+
+	assert _mode(tmp_path / "nested") == 0o700
+	assert _mode(tmp_path / "nested" / "data") == 0o700
+	assert _mode(auth_dir) == 0o700
+
+
+def test_token_store_through_symlinked_ancestor_keeps_source_permissions(tmp_path, monkeypatch):
+	"""经符号链接祖先创建 auth/ 时，不改外部既有祖先。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	external = tmp_path / "external"
+	external.mkdir()
+	os.chmod(external, 0o755)
+	alias = tmp_path / "alias"
+	alias.symlink_to(external, target_is_directory=True)
+
+	TokenStore(alias / "auth")
+
+	assert alias.is_symlink()
+	assert _mode(external) == 0o755
+	assert _mode(external / "auth") == 0o700
 
 
 def test_clear_keeps_private_salt(tmp_path, monkeypatch):

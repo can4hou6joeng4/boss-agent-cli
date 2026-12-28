@@ -45,6 +45,58 @@ def test_new_data_dir_is_private(tmp_path):
 	assert _mode(data_dir) == 0o700
 
 
+@pytest.mark.parametrize("mask", [0o000, 0o022], ids=["umask000", "umask022"])
+def test_new_data_dir_tightens_created_ancestors(tmp_path, set_umask, mask):
+	"""新建的数据目录链不能留下 0755 的中间层。"""
+	os.umask(mask)
+	data_dir = _resolve_data_dir(str(tmp_path / "jobs" / "nested" / "boss-data"))
+
+	assert _mode(tmp_path / "jobs") == 0o700
+	assert _mode(tmp_path / "jobs" / "nested") == 0o700
+	assert _mode(data_dir) == 0o700
+
+
+def test_symlinked_data_dir_does_not_chmod_external_target(tmp_path):
+	"""用户显式把 --data-dir 指向符号链接时不得改外部目录权限。"""
+	target = tmp_path / "external"
+	target.mkdir()
+	os.chmod(target, 0o755)
+	link = tmp_path / "data-link"
+	link.symlink_to(target, target_is_directory=True)
+
+	assert _resolve_data_dir(str(link)) == link
+	assert _mode(target) == 0o755
+
+
+def test_data_dir_through_symlinked_ancestor_keeps_source_permissions(tmp_path):
+	"""中间组件是符号链接时，只收紧目标下新建的目录，不改外部已有祖先。"""
+	external = tmp_path / "external"
+	external.mkdir()
+	os.chmod(external, 0o755)
+	alias = tmp_path / "alias"
+	alias.symlink_to(external, target_is_directory=True)
+
+	data_dir = _resolve_data_dir(str(alias / "jobs" / "boss-data"))
+
+	assert data_dir == alias / "jobs" / "boss-data"
+	assert alias.is_symlink()
+	assert _mode(external) == 0o755
+	assert _mode(external / "jobs") == 0o700
+	assert _mode(external / "jobs" / "boss-data") == 0o700
+
+
+def test_existing_ancestor_permissions_are_left_alone(tmp_path):
+	"""已存在的调用方祖先目录保持原样式，不能因为创建子目录被收紧。"""
+	parent = tmp_path / "parent"
+	parent.mkdir()
+	os.chmod(parent, 0o755)
+
+	data_dir = _resolve_data_dir(str(parent / "data"))
+
+	assert _mode(parent) == 0o755
+	assert _mode(data_dir) == 0o700
+
+
 def test_existing_loose_data_dir_is_tightened(tmp_path):
 	"""历史安装的 ~/.boss-agent 可能是 0755；启动时尽力收紧。"""
 	data_dir = tmp_path / "boss-data"
@@ -108,6 +160,48 @@ def test_ai_key_files_are_private(tmp_path, monkeypatch):
 	assert _mode(tmp_path / "auth") == 0o700
 	assert _mode(tmp_path / "auth" / "salt") == 0o600
 	assert store.get_api_key() == "sk-test-not-real"
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022], ids=["umask000", "umask022"])
+def test_ai_store_tightens_created_parent_chain(tmp_path, monkeypatch, set_umask, mask):
+	"""AIConfigStore 首次落在嵌套路径时，新建的每一级目录都必须私有。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	os.umask(mask)
+	AIConfigStore(tmp_path / "nested" / "data")
+
+	assert _mode(tmp_path / "nested") == 0o700
+	assert _mode(tmp_path / "nested" / "data") == 0o700
+	assert _mode(tmp_path / "nested" / "data" / "ai") == 0o700
+
+
+def test_ai_store_symlinked_ai_dir_does_not_chmod_external_target(tmp_path, monkeypatch):
+	"""AI 目录是符号链接时不得把外部目录改成 0700。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	target = tmp_path / "external-ai"
+	target.mkdir()
+	os.chmod(target, 0o755)
+	ai_dir = tmp_path / "ai"
+	ai_dir.symlink_to(target, target_is_directory=True)
+
+	AIConfigStore(tmp_path)
+
+	assert _mode(target) == 0o755
+
+
+def test_ai_store_through_symlinked_ancestor_keeps_legacy_ancestor(tmp_path, monkeypatch):
+	"""经符号链接祖先创建 ai/ 时，不改外部既有祖先，只收紧新建目录。"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	external = tmp_path / "external"
+	external.mkdir()
+	os.chmod(external, 0o755)
+	alias = tmp_path / "alias"
+	alias.symlink_to(external, target_is_directory=True)
+
+	AIConfigStore(alias)
+
+	assert alias.is_symlink()
+	assert _mode(external) == 0o755
+	assert _mode(external / "ai") == 0o700
 
 
 def test_existing_loose_ai_key_files_are_tightened(tmp_path, monkeypatch):
