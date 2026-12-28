@@ -141,6 +141,82 @@ def test_ai_local_pull_bounds_stderr_and_sets_timeout(monkeypatch) -> None:
 	assert popen.call_args.kwargs["stdin"] is subprocess.DEVNULL
 
 
+def _patch_ollama_thread_start_failure(monkeypatch):
+	from boss_agent_cli.commands import ai_local
+
+	process = MagicMock()
+	process.pid = 4321
+	process.wait.return_value = -9
+	reader = MagicMock()
+	reader.start.side_effect = RuntimeError("synthetic thread start failure")
+	terminate = MagicMock()
+	monkeypatch.setattr(ai_local, "_terminate_ollama_pull_process", terminate)
+	monkeypatch.setattr(ai_local.threading, "Thread", MagicMock(return_value=reader))
+	monkeypatch.setattr(ai_local.subprocess, "Popen", MagicMock(return_value=process))
+	return ai_local, process, reader, terminate
+
+
+def test_ai_local_pull_cleans_up_when_stderr_thread_start_fails(monkeypatch) -> None:
+	"""stderr 排空线程启动失败时应终止已启动的 ollama 进程并关闭管道。"""
+	ai_local, process, reader, terminate = _patch_ollama_thread_start_failure(monkeypatch)
+
+	with pytest.raises(OSError, match="could not start ollama stderr reader thread") as exc_info:
+		ai_local._run_ollama_pull("qwen3:14b")
+
+	assert isinstance(exc_info.value.__cause__, RuntimeError)
+	terminate.assert_called_once_with(process)
+	process.wait.assert_called_once_with()
+	process.stderr.close.assert_called_once_with()
+	reader.join.assert_not_called()
+	reader.is_alive.assert_not_called()
+
+
+def test_ai_local_pull_reports_thread_start_failure_as_structured_error(
+	tmp_path: Path, monkeypatch
+) -> None:
+	"""线程启动失败应返回 LOCAL_MODEL_PULL_FAILED 信封，而不是 traceback。"""
+	ai_local, process, _reader, terminate = _patch_ollama_thread_start_failure(monkeypatch)
+
+	result = _invoke(
+		CliRunner(), tmp_path, ["pull", "--model", "qwen3:14b", "--confirm-download"]
+	)
+
+	payload = json.loads(result.output)
+	assert result.exit_code == 1
+	assert payload["error"]["code"] == "LOCAL_MODEL_PULL_FAILED"
+	assert payload["error"]["recoverable"] is True
+	assert "stderr reader thread" in payload["error"]["message"]
+	terminate.assert_called_once_with(process)
+	process.stderr.close.assert_called_once_with()
+
+
+def test_ai_local_windows_terminate_uses_taskkill(monkeypatch) -> None:
+	from boss_agent_cli.commands import ai_local
+
+	monkeypatch.setattr(ai_local.os, "name", "nt")
+	calls: list[tuple[list[str], dict]] = []
+
+	def fake_run(cmd, **kwargs):
+		calls.append((cmd, kwargs))
+		return MagicMock(returncode=0)
+
+	monkeypatch.setattr(ai_local.subprocess, "run", fake_run)
+	process = MagicMock()
+	process.pid = 4321
+
+	ai_local._terminate_ollama_pull_process(process)
+
+	assert len(calls) == 1
+	cmd, kwargs = calls[0]
+	assert cmd == ["taskkill", "/PID", "4321", "/T", "/F"]
+	assert kwargs["stdin"] is ai_local.subprocess.DEVNULL
+	assert kwargs["stdout"] is ai_local.subprocess.DEVNULL
+	assert kwargs["stderr"] is ai_local.subprocess.DEVNULL
+	assert kwargs["timeout"] == 10
+	assert kwargs["check"] is False
+	process.kill.assert_called_once_with()
+
+
 def test_ai_local_pull_timeout_kills_process_and_returns_structured_error(tmp_path: Path) -> None:
 	from boss_agent_cli.commands import ai_local
 

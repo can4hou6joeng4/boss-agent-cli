@@ -16,16 +16,14 @@
 - 离线外部评测的错误证据现在绑定到同一个有效错误信封：同一错误码的可恢复性、`error.details` 安全标记和恢复指引不能跨信封拼接；`error_details` 严格区分 JSON 类型；写操作场景拒绝额外成功信封或错误命令，并要求确认类错误回显请求候选人与 `collected=false`。
 - 未批准的 `boss_hr_greet` / `boss_hr_collect` / `boss_hr_location` / `boss_hr_accept_resume` MCP 调用在超时、取消或输出不可解析时不再误报 `outcome_unknown=true` / `replay_safe=false`：CLI 确认门保证不会派发平台写入，动态判定按参数识别未批准状态，静态 `readOnlyHint` 仍为 `false`。
 - MCP 同步 CLI 在超时后会回收整个子进程树并关闭管道，避免后台后代继续占用输出管道或挂住调用。
+- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
+- 修正 4.2.21 英文发布说明中浏览器指南的仓库链接，并新增发布说明链接目标守卫，防止已 pin 的仓库内链接指向错误文件。
 
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
 - `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
-
-### Fixed
-
-- `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
 
 ## [4.2.21] - 2026-12-27
 
