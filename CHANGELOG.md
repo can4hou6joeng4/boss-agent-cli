@@ -127,7 +127,7 @@
 
 ## [4.2.17] - 2026-12-25
 
-[4.2.17 发行说明 / Release notes](docs/releases/4.2.17.md)
+> 未公开发布的候选记录；截至 2026-12-28 未找到对应 tag、GitHub Release 或 PyPI 版本。历史候选内容见 [4.2.17](docs/release-candidates/4.2.17.md)。
 
 ### Fixed
 
@@ -135,7 +135,7 @@
 
 ## [4.2.16] - 2026-12-26
 
-[4.2.16 发行说明 / Release notes](docs/releases/4.2.16.md)
+> 未公开发布的候选记录；截至 2026-12-28 未找到对应 tag、GitHub Release 或 PyPI 版本。历史候选内容见 [4.2.16](docs/release-candidates/4.2.16.md)。
 
 ### Added
 
@@ -152,7 +152,7 @@
 
 ## [4.2.15] - 2026-12-25
 
-[4.2.15 发行说明 / Release notes](docs/releases/4.2.15.md)
+> 未公开发布的候选记录；截至 2026-12-28 未找到对应 tag、GitHub Release 或 PyPI 版本。历史候选内容见 [4.2.15](docs/release-candidates/4.2.15.md)。
 
 ### Fixed
 

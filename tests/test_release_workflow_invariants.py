@@ -244,6 +244,15 @@ def test_docs_index_covers_every_release_note():
 		)
 
 
+def test_unpublished_release_candidates_are_not_install_instructions():
+	for version in ("4.2.15", "4.2.16", "4.2.17"):
+		path = ROOT / "docs" / "release-candidates" / f"{version}.md"
+		content = path.read_text(encoding="utf-8").lower()
+		assert "未发布" in content
+		assert "not a published release" in content
+		assert "uv tool install" not in content
+
+
 def _publish_blocks() -> tuple[str, str]:
 	checklist = (ROOT / "docs/maintainer/release-checklist.md").read_text(encoding="utf-8")
 	section = checklist.split("## 5. Publish\n", 1)[1].split("\n## ", 1)[0]
