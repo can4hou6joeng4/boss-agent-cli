@@ -11,7 +11,7 @@
 - 增量检查覆盖发布构建、回执与安装探针脚本；`--base` 无效时返回非零并给出可读错误，`git diff --check` 同时检查暂存区与相对基线的已提交改动。
 - 定向预约清理（`--pending-claims` / `--pending-recruiter-greet` / `--pending-recruiter-location`）现在只处理指定预约，不再顺带删除搜索缓存、索引缓存、过期聊天快照与导出文件，并拒绝与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 混用。
 - `WorkflowRunner` 在断点写失败叠加时保留原始错误中的 `sent` / `applied` / `greeted` / `request_sent` / `recorded` / `collected` 严格类型证据，避免 `LOCAL_STATE_WRITE_FAILED` 丢失已确认成功、未发出或结果未知的区分依据。
-- `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、认证业务码 7 / 37 / HTTP 401、负数或异常超大业务码、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；只有明确的合法非零业务码且状态明确正常（缺失或 2xx），或响应显式带有 `request_sent=false` 未发送证据时才释放预约。
+- `hr location` 发送响应出现内嵌 5xx、限流（HTTP 429 / 业务码 9）、认证业务码 7 / 37 / HTTP 401、负数或异常超大业务码、顶层 `status` / `status_code` 非 2xx 或无法确认的非零业务码 `code` 时保留本地 pending 预约并返回不可重试的 `LOCATION_RESULT_UNKNOWN`，引导用 `hr chatmsg <friend_id>` 核对而不自动重发；顶层状态非 2xx 时即使响应显式带有 `request_sent=false` 也保留预约，只有顶层状态缺失或为 2xx 时，明确的合法非零业务码或显式 `request_sent=false` 未发送证据才释放预约。
 - 机器 ID 查询（macOS `ioreg` / Windows `reg query`）改为有时长、输出字节与进程树回收三重上限；超时、超限或启动失败时安全回退到主机名指纹，不再阻塞登录态读取或全量缓冲外部输出。
 - 清理风控锁时先校验解析后的目录边界：`cache` 或祖先目录指向当前数据目录之外时保留外部锁，避免误删其他数据目录的阻断状态。
 
