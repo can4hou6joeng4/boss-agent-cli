@@ -434,7 +434,7 @@ def test_async_timeout_kills_descendant_holding_pipes(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX process-group semantics are platform-specific")
-@pytest.mark.parametrize("returncode", [0, -signal.SIGKILL])
+@pytest.mark.parametrize("returncode", [0, -getattr(signal, "SIGKILL", signal.SIGTERM)])
 def test_async_tree_cleanup_skips_reused_pid_after_root_exit(monkeypatch, returncode):
 	"""已退出的 root 不得把复用 PID 当作仍归属的进程组。"""
 	process = MagicMock()
