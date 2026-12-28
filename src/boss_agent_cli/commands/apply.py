@@ -137,6 +137,7 @@ def apply_cmd(ctx: click.Context, security_id: str, job_id: str, lid: str) -> No
 						"mode": "immediate_chat_apply",
 						"applied": True,
 						"recorded": False,
+						"outcome_unknown": False,
 					},
 					hints={"operator_actions": ["先在 BOSS 直聘官方页面核对投递状态；不要自动重发本次投递"]},
 				)
@@ -161,6 +162,7 @@ def apply_cmd(ctx: click.Context, security_id: str, job_id: str, lid: str) -> No
 						"lid": lid,
 						"request_sent": False,
 						"recorded": False,
+						"outcome_unknown": False,
 						"replay_safe": False,
 						"release_error": type(release_failed.cause).__name__,
 						"claim_reference": release_failed.claim_reference,

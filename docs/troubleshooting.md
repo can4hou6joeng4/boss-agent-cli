@@ -397,7 +397,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `GREET_RESULT_UNKNOWN` | 已预约发送，但结果未确认 | 用 `boss hr chat --job-id <id>` 核对会话，禁止自动重发；本地保留预约，必要时在官方页面处理 |
 | `LOCATION_ALREADY_SENT` | 同一候选人会话已发送过工作地点卡片，本地记录阻止重复发送 | 用 `boss hr chatmsg <friend_id>` 核对地点卡；不要删除本地记录来重发 |
 | `LOCATION_RESULT_UNKNOWN` | 工作地点发送结果未确认 | 保留本地预约，用 `boss hr chatmsg <friend_id>` 核对是否已发出；禁止自动重发 |
-| `LOCAL_STATE_WRITE_FAILED` | 平台操作已完成，但本地状态保存失败 | 先在官方页面核对本次操作是否已生效；不要自动重发，确认磁盘空间与缓存目录权限后再继续 |
+| `LOCAL_STATE_WRITE_FAILED` | 本地状态保存失败，平台动作结果需结合 `error.details` 判断：可能已确认成功、已证明未发出或平台明确拒绝，也可能结果未知 | 按 `error.details` 区分：`sent` / `applied` / `greeted` 为 `true` 时平台已确认成功，不要重发，确认磁盘空间与缓存目录权限后跟进；`request_sent` 为 `false` 时请求未发出或平台明确拒绝，按 `recovery_action` 的定向 `clean` 清理本地预约后再决定；`outcome_unknown=true` 或无法证明结果时先在官方页面核对，不要自动重发。`replay_safe` 始终为 `false` |
 | `LOCAL_IO_ERROR` | 本地文件读写失败（导出路径、`config.json`、缓存等） | 不要自动重试：确认目标路径是可写目录（而不是同名的已有文件）、权限与磁盘空间正常后再执行 |
 | `MODEL_REGISTRY_INVALID` | 本地模型登记表 `models/registry.json` 损坏（写一半被中断、手工编辑写坏） | 修正或删除该文件后重试；删除只会丢失已导入模型的登记，模型文件仍在磁盘上，重新执行 `boss ai local import` 即可重建 |
 | `AUTOMATION_BUSY` | 招聘自动化控制锁 `automation/.control-lock.sqlite3` 正被另一条 boss 命令占用（熔断、恢复或写状态时 `database is locked`），本次控制更新没有生效 | 等待占用锁的 boss 命令结束后重试；锁文件本身完好，不需要删除。`agent stats` 可先查看当前状态。这不是缓存库 `cache/boss_agent.db` 的问题 |

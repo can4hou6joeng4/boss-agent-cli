@@ -142,6 +142,21 @@ def test_every_bare_boss_command_in_recovery_labels_can_be_rebound():
 	assert missing == {}, f"这些命令没有改写条目，会指向默认数据目录：{missing}"
 
 
+def test_local_state_write_failed_labels_do_not_claim_platform_success():
+	"""LOCAL_STATE_WRITE_FAILED 覆盖三类结果，静态文案不能断言平台已完成。"""
+	assert "平台操作已完成" not in ERROR_LABELS["LOCAL_STATE_WRITE_FAILED"]
+	assert "平台动作结果需结合详情判断" in ERROR_LABELS["LOCAL_STATE_WRITE_FAILED"]
+	recovery = RECOVERY_LABELS["LOCAL_STATE_WRITE_FAILED"]
+	for field in ("sent", "applied", "greeted", "request_sent", "outcome_unknown"):
+		assert field in recovery
+
+
+def test_local_state_write_failed_dynamic_recovery_survives_static_label():
+	"""动作层给出带数据目录的定向清理命令时，TTY 不能退回通用静态文案。"""
+	dynamic = "先备份数据目录，用 boss --data-dir '/tmp/custom state' clean --pending-claims abc --dry-run 预览"
+	assert recovery_message("LOCAL_STATE_WRITE_FAILED", dynamic) == dynamic
+
+
 def test_empty_state_panel_rebinds_its_import_hint(monkeypatch):
 	"""空简历面板的导入命令也要带上本次运行的数据目录（Issue #1090）。"""
 	import io

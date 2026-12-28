@@ -554,6 +554,7 @@ def test_candidate_write_actions_mark_local_state_failure_as_not_retryable(tmp_p
 		"job_id": "job-1",
 		"applied": True,
 		"recorded": False,
+		"outcome_unknown": False,
 	}
 
 	monkeypatch.setattr(CacheStore, "record_greet", fail_record)
@@ -567,6 +568,7 @@ def test_candidate_write_actions_mark_local_state_failure_as_not_retryable(tmp_p
 		"job_id": "job-2",
 		"greeted": True,
 		"recorded": False,
+		"outcome_unknown": False,
 	}
 
 	# 平台动作各只发生一次，失败只来自本地记账。

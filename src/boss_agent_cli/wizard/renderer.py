@@ -108,7 +108,7 @@ ERROR_LABELS = {
 	"ENDPOINT_DEPRECATED": "平台接口已迁移，当前版本无法发送",
 	"EXCHANGE_NOT_AVAILABLE": "交换联系方式按钮尚未解锁",
 	"LOCAL_IO_ERROR": "本地文件读写失败",
-	"LOCAL_STATE_WRITE_FAILED": "平台操作已完成，但本地状态保存失败",
+	"LOCAL_STATE_WRITE_FAILED": "本地状态保存失败（平台动作结果需结合详情判断）",
 	"RESUME_FILE_INVALID": "本地简历文件损坏",
 	"RESUME_NOT_FOUND": "本地简历不存在",
 	"SAVED_SEARCH_INVALID": "本地预设或监控的参数已损坏",
@@ -151,7 +151,7 @@ RECOVERY_LABELS = {
 	"ENDPOINT_DEPRECATED": "停止重试：该平台端点已下线，请升级到最新版本并查看 error.details.tracking_issue。",
 	"EXCHANGE_NOT_AVAILABLE": "先回复候选人（boss hr reply）或请求附件简历，再重新执行交换。",
 	"LOCAL_IO_ERROR": "确认目标路径是可写目录、权限与磁盘空间正常后，再执行。",
-	"LOCAL_STATE_WRITE_FAILED": "先在官方页面核对操作是否已生效；不要自动重发，确认磁盘空间与缓存目录权限后再继续。",
+	"LOCAL_STATE_WRITE_FAILED": "先看 error.details：sent/applied/greeted=true 表示平台已确认成功，不要重发；request_sent=false 表示未发出或明确拒绝，按定向清理指引释放预约；outcome_unknown=true 时先在官方页面核对；不要自动重发，并确认磁盘空间与缓存目录权限。",
 	"RESUME_FILE_INVALID": "修正 resumes/ 下对应的 .json 内容，或执行 boss resume delete <名称> 后重新创建。",
 	"RESUME_NOT_FOUND": "先用 boss resume list 查看可用简历，再重新选择。",
 	"SAVED_SEARCH_INVALID": "执行 boss preset remove <名称>（watch 用 boss watch remove）后重新添加。",
@@ -178,7 +178,13 @@ _RISK_CODES = frozenset({"ACCOUNT_RISK", "ENVIRONMENT_RISK", "ENVIRONMENT_RISK_L
 #: 命令家族可能不同（例如 watch 失败却提示 preset remove），此时动态版本更准确。
 #: 熔断恢复还要保留动作层按运行角色生成的 --role recruiter（Issue #3063）。
 _DYNAMIC_RECOVERY_CODES = frozenset(
-	{"ACTION_UNCONFIRMED", "SAVED_SEARCH_INVALID", "CRAWL_BUSY", "CIRCUIT_BREAKER_OPEN"}
+	{
+		"ACTION_UNCONFIRMED",
+		"SAVED_SEARCH_INVALID",
+		"CRAWL_BUSY",
+		"CIRCUIT_BREAKER_OPEN",
+		"LOCAL_STATE_WRITE_FAILED",
+	}
 )
 _CONTEXT_AWARE_COMMAND = re.compile(r"""boss(?: --platform \S+)? --data-dir """)
 

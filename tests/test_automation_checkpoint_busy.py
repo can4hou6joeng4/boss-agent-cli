@@ -108,6 +108,8 @@ def test_agent_run_reports_state_write_failure_after_dispatch(tmp_path, monkeypa
 	error = payload["error"]
 	assert error["code"] == "LOCAL_STATE_WRITE_FAILED"
 	assert error["recoverable"] is False
+	assert error["details"]["outcome_unknown"] is True
+	assert error["details"]["replay_safe"] is False
 	assert "可能已发出" in error["message"]
 	assert "核对" in error["recovery_action"]
 	assert any("agent stats" in action for action in payload["hints"]["next_actions"])

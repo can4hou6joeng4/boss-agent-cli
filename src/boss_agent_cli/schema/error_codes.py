@@ -29,10 +29,11 @@ ERROR_CODES: dict[str, dict[str, Any]] = {
 		"outcome_unknown": True,
 	},
 	"LOCAL_STATE_WRITE_FAILED": {
-		"message": "平台操作已完成，但本地状态保存失败，禁止自动重发",
+		"message": "本地状态保存失败，本次平台操作结果需结合详情判断，禁止自动重发",
 		"recoverable": False,
-		"recovery_action": "先在官方页面核对本次操作是否已生效；不要自动重发，确认磁盘空间与缓存目录权限后再继续",
-		# 平台结果已确认成功，只是本地记账失败：禁止重发，但不是「结果未知」。
+		"recovery_action": "按 error.details 区分：平台已确认成功（sent/applied/greeted=true）时不要重发；已证明未发出或平台明确拒绝（request_sent=false）时按定向清理指引释放本地预约；outcome_unknown=true 或无法证明结果时先在官方页面核对，不要自动重发；同时确认磁盘空间与缓存目录权限",
+		# 本码覆盖三类路径（平台已成功/已证明未发出/结果未知），统一禁止自动重发；
+		# 具体路径在 details 中提供精确的 outcome_unknown / request_sent / sent 等证据。
 		"replay_safe": False,
 	},
 	"LOCAL_IO_ERROR": {

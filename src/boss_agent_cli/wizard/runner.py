@@ -1007,8 +1007,14 @@ class WorkflowRunner:
 						error=declared_marker,
 					)
 				except Exception as exc:
+					write_error: dict[str, Any] = {
+						"code": "LOCAL_STATE_WRITE_FAILED",
+						"message": f"步骤 {step_name} 的结果未能落盘",
+					}
+					if declared_marker is not None:
+						write_error["outcome_unknown"] = True
 					raise self._write_failed_error(
-						{"code": "LOCAL_STATE_WRITE_FAILED", "message": f"步骤 {step_name} 的结果未能落盘"},
+						write_error,
 						exc,
 					) from exc
 				if not step_persisted:
@@ -1039,8 +1045,14 @@ class WorkflowRunner:
 						last_result=result_data,
 					)
 				except Exception as exc:
+					write_error = {
+						"code": "LOCAL_STATE_WRITE_FAILED",
+						"message": f"run {run_id} 的状态未能落盘",
+					}
+					if declared_marker is not None:
+						write_error["outcome_unknown"] = True
 					raise self._write_failed_error(
-						{"code": "LOCAL_STATE_WRITE_FAILED", "message": f"run {run_id} 的状态未能落盘"},
+						write_error,
 						exc,
 					) from exc
 				if on_event:
@@ -1112,8 +1124,8 @@ class WorkflowRunner:
 				last_result=prior_results.get(plan.requested_steps[-1]) if plan.requested_steps else {},
 			)
 		except Exception as exc:
-			# 平台步骤都成功了，只是本地记账失败：按 LOCAL_STATE_WRITE_FAILED 上报，
-			# 让操作者核对页面而不是重跑整个 workflow（Issue #1963）。
+			# 平台步骤的结果已逐条落盘，只是 run 最终状态未写入：按
+			# LOCAL_STATE_WRITE_FAILED 上报，避免把可重试错误逃逸出去（Issue #1963）。
 			raise self._write_failed_error({"code": WorkflowStatus.COMPLETED.value}, exc) from exc
 		return self._store.get_for_result(run_id) or {}
 
@@ -1242,7 +1254,12 @@ class WorkflowRunner:
 			raise self._write_failed_error(error_data, exc) from exc
 
 	def _write_failed_error(self, error_data: dict[str, Any], exc: Exception) -> WorkflowActionError:
-		"""把「原始失败 + 断点写失败」合成一条不可重试的终止错误。"""
+		"""把「原始失败 + 断点写失败」合成一条不可重试的终止错误。
+
+		``LOCAL_STATE_WRITE_FAILED`` 覆盖已确认成功、已证明未发出与结果未知三类
+		路径；这里只传播原始错误里明确给出的 ``outcome_unknown`` 布尔证据，不凭空
+		推断结果未知。
+		"""
 		code = error_data.get("code")
 		message = error_data.get("message")
 		detail = f"本地断点写入失败：{exc}"
@@ -1259,12 +1276,18 @@ class WorkflowRunner:
 				replay_safe=False,
 			)
 		recoverable, recovery = error_contract_for_code("LOCAL_STATE_WRITE_FAILED")
+		details: dict[str, Any] = {"original_code": code, "original_message": message}
+		original_details = error_data.get("details")
+		if isinstance(original_details, Mapping) and type(original_details.get("outcome_unknown")) is bool:
+			details["outcome_unknown"] = original_details["outcome_unknown"]
+		elif type(error_data.get("outcome_unknown")) is bool:
+			details["outcome_unknown"] = error_data["outcome_unknown"]
 		return WorkflowActionError(
 			"LOCAL_STATE_WRITE_FAILED",
 			f"{detail}；原始失败：{code if isinstance(code, str) else '未知'}",
 			recoverable=recoverable,
 			recovery_action=recovery,
-			details={"original_code": code, "original_message": message},
+			details=details,
 			replay_safe=False,
 		)
 

@@ -1462,7 +1462,7 @@ def _raise_local_state_write_failed(message: str, details: dict[str, Any]) -> No
 		message,
 		recoverable=bool(contract["recoverable"]),
 		recovery_action=str(contract["recovery_action"]),
-		details=details,
+		details={**details, "outcome_unknown": False},
 		replay_safe=False,
 	)
 
@@ -1479,7 +1479,13 @@ def _raise_candidate_release_failed(
 		f"本次{label}未产生平台记录，但本地预约未释放；清理本地预约后再重试",
 		recoverable=False,
 		recovery_action=candidate_release_recovery_action(reference, lambda command: _hint_command(context, command)),
-		details={"request_sent": False, "recorded": False, "claim_reference": reference, **details},
+		details={
+			"request_sent": False,
+			"recorded": False,
+			"outcome_unknown": False,
+			"claim_reference": reference,
+			**details,
+		},
 		replay_safe=False,
 		auto_retry=False,
 	)
