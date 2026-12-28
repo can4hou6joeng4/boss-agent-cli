@@ -14,7 +14,7 @@ uv run python scripts/quality_baseline.py --timeout 1200 --deadline 2700
 ```
 
 - `--timeout` 限制单步时长（默认 1200 秒），`--deadline` 限制整次运行（默认 2700 秒）；对应环境变量为 `BOSS_QUALITY_BASELINE_TIMEOUT` 与 `BOSS_QUALITY_BASELINE_DEADLINE`。总预算优先，剩余预算会裁剪后续步骤。
-- 超时会终止整棵子进程树（POSIX 进程组 `SIGKILL`，Windows `taskkill /T /F` 尽力清理，已知父进程先退出时可能残留孤立后代），并返回 `status: "timeout"`；总预算耗尽但尚未启动的步骤记为 `deadline_exceeded`，均使退出码为 1。
+- 超时会终止整个进程组（POSIX 进程组 `SIGKILL`，Windows `taskkill /T /F` 尽力清理），并通过可中断的读取线程与有限宽限关闭管道，避免脱离进程组的后代持管道阻塞调用方；已知父进程先退出时可能残留孤立后代。超时返回 `status: "timeout"`；总预算耗尽但尚未启动的步骤记为 `deadline_exceeded`，均使退出码为 1。
 - stdout/stderr 每个流只保留末尾 1 MiB，避免异常输出耗尽内存。
 
 ## check_changed.py

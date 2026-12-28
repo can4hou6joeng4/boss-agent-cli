@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 from unittest.mock import MagicMock
@@ -98,7 +99,7 @@ def test_run_baseline_uses_remaining_deadline_and_marks_skipped_steps(monkeypatc
 	calls: list[tuple[str, int | None]] = []
 	ticks = iter([0.0, 0.0, 2.5, 10.5, 10.5])
 
-	def fake_run_step(name, command, *, timeout_seconds=None):
+	def fake_run_step(name, command, *, timeout_seconds=None, deadline=None):
 		calls.append((name, timeout_seconds))
 		return module.StepResult(name, tuple(command), "ok", 0, "", "")
 
@@ -197,6 +198,72 @@ def test_bounded_run_reclaims_descendant_holding_pipe(tmp_path) -> None:
 		assert result[1] == "parent-exit\n"
 		assert result[3] is False
 	assert elapsed < 5
+
+	if os.name != "nt":
+		escaped_script = (
+			"import os, sys, time\n"
+			"child = os.fork()\n"
+			"if child == 0:\n"
+			"    os.setsid()\n"
+			"    time.sleep(30)\n"
+			"    os._exit(0)\n"
+			"print('parent-exit', flush=True)\n"
+			"sys.exit(0)\n"
+		)
+		escaped_started = module.time.monotonic()
+		escaped_result = module._run_bounded(
+			[sys.executable, "-c", escaped_script],
+			cwd=tmp_path,
+			env=os.environ.copy(),
+			timeout=10,
+		)
+		escaped_elapsed = module.time.monotonic() - escaped_started
+
+		assert escaped_result[0] == 0
+		assert escaped_result[1] == "parent-exit\n"
+		assert escaped_result[3] is False
+		assert escaped_elapsed < 4
+
+
+def test_bounded_run_honors_hard_deadline_during_cleanup(tmp_path) -> None:
+	module = _load_quality_module()
+	started = module.time.monotonic()
+
+	result = module._run_bounded(
+		[sys.executable, "-c", "import time; time.sleep(30)"],
+		cwd=tmp_path,
+		env=os.environ.copy(),
+		timeout=10,
+		deadline=started + 0.5,
+	)
+	elapsed = module.time.monotonic() - started
+
+	assert result[0] is None
+	assert result[3] is True
+	assert elapsed < 2
+
+
+def test_bounded_run_cleans_process_when_reader_thread_start_fails(tmp_path, monkeypatch) -> None:
+	module = _load_quality_module()
+	real_thread = threading.Thread
+	calls = {"n": 0}
+
+	class FailSecondThread(real_thread):
+		def start(self) -> None:
+			calls["n"] += 1
+			if calls["n"] == 2:
+				raise RuntimeError("simulated thread start failure")
+			super().start()
+
+	monkeypatch.setattr(module.threading, "Thread", FailSecondThread)
+
+	with pytest.raises(OSError, match="I/O threads"):
+		module._run_bounded(
+			[sys.executable, "-c", "import time; time.sleep(30)"],
+			cwd=tmp_path,
+			env=os.environ.copy(),
+			timeout=10,
+		)
 
 
 def test_bounded_run_caps_each_output_stream(tmp_path) -> None:
