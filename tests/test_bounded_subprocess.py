@@ -51,6 +51,31 @@ def test_run_bounded_times_out_and_terminates_process_tree() -> None:
 	assert elapsed < 5
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX 进程组与管道继承语义")
+def test_run_bounded_does_not_hang_when_detached_descendant_holds_pipe() -> None:
+	script = r"""
+import subprocess, sys, time
+subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(30)"],
+    start_new_session=True,
+    stdout=sys.stdout,
+    stderr=sys.stderr,
+)
+print("ready", flush=True)
+time.sleep(30)
+"""
+	started = time.monotonic()
+	result = bounded_subprocess.run_bounded(
+		[sys.executable, "-c", script],
+		timeout=0.5,
+		stdout_limit_bytes=64,
+	)
+	elapsed = time.monotonic() - started
+
+	assert result.timed_out is True
+	assert elapsed < 3
+
+
 def test_run_bounded_raises_structured_error_when_spawn_fails() -> None:
 	with pytest.raises(bounded_subprocess.BoundedSubprocessError):
 		bounded_subprocess.run_bounded(
