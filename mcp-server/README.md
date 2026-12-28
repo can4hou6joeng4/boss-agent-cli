@@ -85,6 +85,8 @@ MCP Server 内部调用 `boss` CLI 时会关闭子进程 stdin，避免子进程
 
 `tools/list` 为每个工具附带 MCP `ToolAnnotations`：静态只读工具（如 `boss_schema`、`boss_search`、`boss_resume_show`）标注 `readOnlyHint: true`，供宿主自动放行只读调用；带 `action` 维度（`boss_config` / `boss_hr_jobs` / `boss_wizard`）或本地输出参数（`boss_chat` / `boss_export` / `boss_digest` / `boss_stats`）的工具保持 `false`，避免把参数决定的写入藏进「只读」提示。`boss_hr_resume` 同样保持 `false`：`boss_view_geek` 端点声明 `effect: unknown`，重复查看会再次消耗查看额度（Issue #3443）。注解只是宿主提示，不替代工具自身的确认与错误契约；`destructiveHint` / `idempotentHint` / `openWorldHint` 保持规范默认值。`boss schema --format mcp-tools` 导出的每个工具带同一份 `annotations.readOnlyHint`，离线注册工具定义时也能按相同规则区分只读与写入。
 
+`tools/list` 同时为每个工具声明统一的七键 JSON 信封 `outputSchema`，每次 `tools/call` 都在原有 `content[0].text` 之外返回同一份 `structuredContent`。文本内容保持向后兼容；支持结构化输出的客户端可直接读取对象，不必再次解析文本。`structuredContent` 与文本 JSON 返回同一份信封；孤立代理在结构化通道中同样转为可编码的字面转义，并沿用严格 JSON 规则。
+
 ### 共享 workflow
 
 | 工具 | 说明 |

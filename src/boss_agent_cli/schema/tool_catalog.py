@@ -13,7 +13,7 @@ from boss_agent_cli.automation.models import EventStatus
 from boss_agent_cli.platforms import list_platforms, list_recruiter_platforms
 from boss_agent_cli.schema.availability import availability_note, inject_availability
 from boss_agent_cli.schema.data import SCHEMA_DATA
-from boss_agent_cli.schema.tool_policy import static_read_only
+from boss_agent_cli.schema.tool_policy import MCP_TOOL_OUTPUT_SCHEMA, static_read_only
 from boss_agent_cli.schema.usage_metadata import render_usage_section, usage_for
 
 
@@ -110,6 +110,7 @@ def native_crawl_mcp_tools(data: dict[str, Any]) -> list[dict[str, Any]]:
 			"name": tool.name,
 			"description": tool.description,
 			"inputSchema": tool.input_schema,
+			"outputSchema": MCP_TOOL_OUTPUT_SCHEMA,
 			"annotations": {"readOnlyHint": static_read_only(tool.name, tool.input_schema)},
 		}
 		for tool in build_tool_catalog(data)

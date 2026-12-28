@@ -5,7 +5,7 @@ from typing import Any
 
 from boss_agent_cli.output import SchemaParameterPaths, SchemaPath
 from boss_agent_cli.schema.tool_catalog import build_tool_catalog
-from boss_agent_cli.schema.tool_policy import static_read_only
+from boss_agent_cli.schema.tool_policy import MCP_TOOL_OUTPUT_SCHEMA, static_read_only
 
 
 #: OpenAI 与 Anthropic 的工具参数 schema 顶层只接受普通 object：带这些组合 /
@@ -67,6 +67,7 @@ def format_mcp_tools(data: dict[str, Any]) -> list[dict[str, Any]]:
 			"name": tool.name,
 			"description": tool.description,
 			"inputSchema": tool.input_schema,
+			"outputSchema": MCP_TOOL_OUTPUT_SCHEMA,
 			"annotations": {"readOnlyHint": static_read_only(tool.name, tool.input_schema)},
 		}
 		for tool in build_tool_catalog(data)

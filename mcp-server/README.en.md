@@ -61,6 +61,8 @@ The envelope's `hints.next_actions` contains follow-up CLI commands, which canno
 
 `tools/list` attaches MCP `ToolAnnotations` to every tool: statically read-only tools (such as `boss_schema`, `boss_search`, and `boss_resume_show`) carry `readOnlyHint: true` so hosts can auto-approve read-only calls. Tools whose writes depend on parameters stay `false`: action-driven tools (`boss_config` / `boss_hr_jobs` / `boss_wizard`) and tools with local output arguments (`boss_chat` / `boss_export` / `boss_digest` / `boss_stats`). `boss_hr_resume` stays `false` as well: the `boss_view_geek` endpoint declares `effect: unknown`, and a repeated view consumes view quota again (Issue #3443). Annotations are host hints only and do not replace the confirmation and error contracts; `destructiveHint` / `idempotentHint` / `openWorldHint` keep their specification defaults. Every tool exported by `boss schema --format mcp-tools` carries the same `annotations.readOnlyHint`, so registering tool definitions offline gets the same read/write distinction.
 
+`tools/list` also declares the same seven-key JSON envelope `outputSchema` for every tool, and every `tools/call` returns the same `structuredContent` alongside the existing `content[0].text`. Text output remains backward compatible; clients that support structured results can consume the object directly without parsing the text again. `structuredContent` carries the same envelope as the text JSON; lone surrogates are likewise escaped to encodable literals in the structured channel, and strict-JSON rules still apply.
+
 ### Shared workflow
 
 | Tool | Description |

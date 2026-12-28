@@ -12,6 +12,9 @@ import asyncio
 
 from boss_agent_cli import mcp_server
 from boss_agent_cli.mcp_tools import TOOLS
+from boss_agent_cli.schema.formats import format_mcp_tools
+from boss_agent_cli.schema.tool_catalog import build_schema_with_availability
+from boss_agent_cli.schema.tool_policy import MCP_TOOL_OUTPUT_SCHEMA
 
 
 _OUTPUT_ARGUMENT_KEYS = frozenset({"output", "output_file"})
@@ -84,8 +87,17 @@ def test_list_tools_returns_annotated_copies() -> None:
 	result = asyncio.run(mcp_server.list_tools(None))
 	assert len(result.tools) == len(TOOLS)
 	assert all(tool.annotations is not None for tool in result.tools)
+	assert all(tool.output_schema == MCP_TOOL_OUTPUT_SCHEMA for tool in result.tools)
 	# 返回副本而不是改动 TOOLS 本身：wrapper 与兼容导出仍按原对象取用。
 	assert all(tool.annotations is None for tool in TOOLS)
+	assert all(tool.output_schema == MCP_TOOL_OUTPUT_SCHEMA for tool in TOOLS)
+
+
+def test_mcp_tools_export_matches_runtime_output_schema() -> None:
+	exported = format_mcp_tools(build_schema_with_availability())
+	assert len(exported) == len(TOOLS)
+	assert all(tool["outputSchema"] == MCP_TOOL_OUTPUT_SCHEMA for tool in exported)
+	assert [tool["name"] for tool in exported] == [tool.name for tool in TOOLS]
 
 
 def test_other_hints_stay_at_spec_defaults() -> None:
