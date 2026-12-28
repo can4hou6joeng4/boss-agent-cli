@@ -112,7 +112,7 @@ Run the same checks before and after your changes.
 
 ```bash
 uv run pytest tests/ -q
-uv run ruff check src/ tests/
+uv run ruff check src/ tests/ scripts/ mcp-server/
 uv run mypy src/boss_agent_cli
 uv run boss --help
 uv run boss schema --format native
