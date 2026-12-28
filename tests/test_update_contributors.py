@@ -6,10 +6,13 @@ import importlib
 import sys
 import urllib.request
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
 
 
 def _module(monkeypatch):
@@ -21,6 +24,22 @@ def _module(monkeypatch):
 def _svg(avatar: str, name: str = "alice") -> str:
 	data = f"data:image/png;base64,{avatar}"
 	return f'<svg><image xlink:href="{data}" href="{data}" /><text>{name}</text></svg>\n'
+
+
+def _user(login: str = "alice", html_url: str = "https://github.com/alice") -> dict:
+	return {
+		"login": login,
+		"html_url": html_url,
+		"url": f"https://api.github.com/users/{login}",
+		"avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
+	}
+
+
+def _stub_fetch(module, monkeypatch, *, name: str, content_type: str, image: bytes = b"avatar"):
+	def fake_fetch(url, raw=False):
+		return (image, content_type) if raw else {"name": name}
+
+	monkeypatch.setattr(module, "fetch", fake_fetch)
 
 
 def test_import_makes_no_network_calls(monkeypatch):
@@ -69,3 +88,101 @@ def test_checked_in_svg_layout_ignores_only_embedded_images(monkeypatch):
 	assert "base64," not in stripped
 	assert stripped.count("<image ") == svg.count("<image ")
 	assert stripped.count("clip-path=") == svg.count("clip-path=")
+
+
+def test_render_escapes_contributor_fields_and_prevents_markup_injection(monkeypatch):
+	module = _module(monkeypatch)
+	login = 'alice"><script>alert(1)</script>&'
+	name = "Alice \" & <Admin> '"
+	html_url = 'https://github.com/alice" onmouseover="alert(1)'
+	_stub_fetch(module, monkeypatch, name=name, content_type="image/png")
+
+	svg, rows = module.render([_user(login=login, html_url=html_url)])
+	root = ElementTree.fromstring(svg)
+
+	assert rows == 1
+	assert "<script" not in svg
+	assert {element.tag.rsplit("}", 1)[-1] for element in root.iter()} == {
+		"svg",
+		"g",
+		"defs",
+		"clipPath",
+		"circle",
+		"a",
+		"image",
+		"text",
+	}
+	assert all(not attribute.lower().startswith("on") for element in root.iter() for attribute in element.attrib)
+
+	clip = root.find(f".//{{{SVG_NS}}}clipPath")
+	anchor = root.find(f".//{{{SVG_NS}}}a")
+	image = root.find(f".//{{{SVG_NS}}}image")
+	text = root.find(f".//{{{SVG_NS}}}text")
+	assert clip is not None and anchor is not None and image is not None and text is not None
+	assert clip.attrib["id"] == f"cp-{login}"
+	assert anchor.attrib["href"] == html_url
+	assert anchor.attrib[f"{{{XLINK_NS}}}href"] == html_url
+	assert anchor.attrib["title"] == name
+	assert image.attrib["clip-path"] == f"url(#cp-{login})"
+	assert image.attrib["href"] == image.attrib[f"{{{XLINK_NS}}}href"]
+	assert text.text == name
+
+
+@pytest.mark.parametrize(
+	("content_type", "expected"),
+	[
+		("image/png", "image/png"),
+		("IMAGE/WEBP; charset=binary", "image/webp"),
+		("image/jpeg; charset=utf-8", "image/jpeg"),
+		(" image/gif ; foo=bar", "image/gif"),
+	],
+)
+def test_render_allows_only_supported_avatar_mime_types(monkeypatch, content_type, expected):
+	module = _module(monkeypatch)
+	_stub_fetch(module, monkeypatch, name="alice", content_type=content_type, image=b"png-bytes")
+
+	svg, _ = module.render([_user()])
+	root = ElementTree.fromstring(svg)
+	image = root.find(f".//{{{SVG_NS}}}image")
+
+	assert image is not None
+	assert image.attrib["href"] == f"data:{expected};base64,cG5nLWJ5dGVz"
+	assert image.attrib[f"{{{XLINK_NS}}}href"] == image.attrib["href"]
+
+
+@pytest.mark.parametrize(
+	"content_type",
+	["", "   ", "text/html", "image/svg+xml", "image/svg+xml; charset=utf-8", "application/octet-stream"],
+)
+def test_render_rejects_unsupported_avatar_mime_types(monkeypatch, content_type):
+	module = _module(monkeypatch)
+	_stub_fetch(module, monkeypatch, name="alice", content_type=content_type)
+
+	with pytest.raises(ValueError, match="unsupported avatar Content-Type"):
+		module.render([_user()])
+
+
+def test_main_fails_closed_without_writing_svg_for_unsupported_avatar(monkeypatch):
+	module = _module(monkeypatch)
+	user = _user()
+
+	def fake_fetch(url, raw=False):
+		if raw:
+			return b"<svg/>", "image/svg+xml"
+		if "contributors" in url:
+			return [{**user, "type": "User"}]
+		return {"name": "alice"}
+
+	monkeypatch.setattr(module, "fetch", fake_fetch)
+	monkeypatch.setattr(
+		module,
+		"write_if_changed",
+		lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("不应写入 SVG")),
+	)
+
+	with pytest.raises(ValueError, match="unsupported avatar Content-Type"):
+		module.main()
+
+
+def test_checked_in_svg_is_well_formed_xml():
+	ElementTree.parse(ROOT / "CONTRIBUTORS.svg")
