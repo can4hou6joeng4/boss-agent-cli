@@ -93,7 +93,7 @@ uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
 git diff --check
 ```
 
-实现阶段再补充平台相关单元测试、`uv run ruff check src/ tests/`、
+实现阶段再补充平台相关单元测试、`uv run ruff check src/ tests/ scripts/ mcp-server/`、
 `uv run mypy src/boss_agent_cli` 和必要的 dry-run。
 
 ## 已交付调研

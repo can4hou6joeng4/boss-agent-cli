@@ -83,6 +83,22 @@ def test_getting_started_docs_exist_and_cover_happy_path():
 		assert "boss doctor" in content
 
 
+def test_developer_docs_use_complete_ruff_scope():
+	ruff_command = "uv run ruff check src/ tests/ scripts/ mcp-server/"
+	for path in (
+		"docs/getting-started.md",
+		"docs/getting-started.en.md",
+		"docs/research/platforms/zhipin.md",
+		"docs/research/platforms/README.md",
+	):
+		content = read(path)
+		assert ruff_command in content, path
+		assert "uv run ruff check src/ tests/" not in content.splitlines(), path
+
+	branch = read("docs/maintainer/branch-protection.md")
+	assert "ruff (`src/boss_agent_cli`, `tests`,\n`scripts`, `mcp-server`)" in branch
+
+
 def test_readme_and_contributing_link_getting_started_docs():
 	assert "docs/getting-started.md" in read("README.md")
 	assert "docs/getting-started.en.md" in read("README.en.md")
