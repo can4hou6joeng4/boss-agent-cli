@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
+import json
+import shutil
+import subprocess
 import sys
 import types
 
@@ -16,7 +19,7 @@ from boss_agent_cli.crawler.hooks import (
 	verify_hook_profile,
 )
 from boss_agent_cli.crawler.service import CrawlSettings, crawl_int_setting
-from boss_agent_cli.crawler.transport import DrissionCrawlerSession
+from boss_agent_cli.crawler.transport import CrawlRiskError, DrissionCrawlerSession
 from boss_agent_cli.cache.store import CacheRecordInvalid
 
 
@@ -124,9 +127,334 @@ def test_decode_fetch_response_reports_unparseable_transport(tmp_path) -> None:
 		session._decode_fetch_response('{"n": ' + "1" * 5000 + "}")
 
 
-def _json_string(value: str) -> str:
-	import json
+@pytest.mark.parametrize(
+	"url",
+	[
+		"http://www.zhipin.com/wapi/test",
+		"http://evil.example/wapi/test",
+		"https://evil-zhipin.com/wapi/test",
+		"https://zhipin.com.evil.example/wapi/test",
+		"https://user:pass@www.zhipin.com/wapi/test",
+	],
+)
+def test_decode_fetch_response_rejects_unsafe_final_url(tmp_path, url) -> None:
+	session = _session(tmp_path)
+	raw = {
+		"status": 200,
+		"text": '{"code": 0, "zpData": {"jobList": []}}',
+		"url": url,
+	}
 
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._decode_fetch_response(raw)
+
+
+@pytest.mark.parametrize(
+	"url",
+	[
+		"https://www.zhipin.com/wapi/test",
+		"https://jobs.zhipin.com/wapi/test",
+		"https://zhipin.com/wapi/test",
+	],
+)
+def test_decode_fetch_response_accepts_secure_zhipin_url(tmp_path, url) -> None:
+	session = _session(tmp_path)
+	raw = {
+		"status": 200,
+		"text": '{"code": 0, "zpData": {"jobList": []}}',
+		"url": url,
+	}
+
+	payload = session._decode_fetch_response(raw)
+
+	assert payload["zpData"] == {"jobList": []}
+
+
+def test_decode_fetch_response_rejects_missing_final_url(tmp_path) -> None:
+	session = _session(tmp_path)
+	raw = {"status": 200, "text": '{"code": 0, "zpData": {}}'}
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._decode_fetch_response(raw)
+
+
+@pytest.mark.parametrize(
+	"raw",
+	[
+		{"unsafe_final_url": True, "url": "https://evil.example/wapi/test"},
+		{"status": 200, "error": True, "unsafe_final_url": True, "url": "http://www.zhipin.com/wapi/test"},
+	],
+)
+def test_decode_fetch_response_rejects_unsafe_final_url_marker(tmp_path, raw) -> None:
+	session = _session(tmp_path)
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._decode_fetch_response(raw)
+
+
+def test_decode_fetch_response_keeps_timeout_semantics_for_interrupted_transport(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	with pytest.raises(TimeoutError):
+		session._decode_fetch_response({"status": 0, "error": True, "interrupted": True})
+
+
+def test_decode_fetch_response_accepts_official_https_risk_page(tmp_path) -> None:
+	session = _session(tmp_path)
+	raw = {
+		"status": 200,
+		"url": "https://www.zhipin.com/web/passport/zp/security.html",
+		"text": "<html><title>安全验证</title></html>",
+	}
+
+	with pytest.raises(CrawlRiskError):
+		session._decode_fetch_response(raw)
+
+
+@pytest.mark.parametrize(
+	"url",
+	[
+		"http://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+		"https://evil-zhipin.com/wapi/zpgeek/search/joblist.json",
+		"https://zhipin.com.evil.example/wapi/zpgeek/search/joblist.json",
+		"https://user:pass@www.zhipin.com/wapi/zpgeek/search/joblist.json",
+	],
+)
+def test_joblist_packet_rejects_unsafe_final_url(tmp_path, url) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url=url,
+		response=types.SimpleNamespace(
+			url=url,
+			body='{"code": 0, "zpData": {"jobList": []}}',
+			status=200,
+		),
+	)
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._joblist_packet_body(packet)
+
+
+def test_joblist_packet_falls_back_to_packet_url_when_response_url_missing(tmp_path) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+		response=types.SimpleNamespace(body='{"code": 0, "zpData": {"jobList": []}}'),
+	)
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._joblist_packet_body(packet)
+
+
+def test_joblist_packet_ignores_packet_url_when_response_url_is_unsafe(tmp_path) -> None:
+	session = _session(tmp_path)
+	packet = types.SimpleNamespace(
+		url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+		response=types.SimpleNamespace(
+			url="http://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+			body='{"code": 0, "zpData": {"jobList": []}}',
+			status=200,
+		),
+	)
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._joblist_packet_body(packet)
+
+
+@pytest.mark.parametrize(
+	"body,status",
+	[
+		('{"code": 37, "message": "untrusted"}', 200),
+		('{"code": 9, "message": "untrusted"}', 200),
+		('{"code": 0, "zpData": {}}', 403),
+		("", 429),
+	],
+)
+def test_decode_fetch_response_unsafe_url_has_no_risk_or_cooldown_side_effect(tmp_path, body, status) -> None:
+	session = _session(tmp_path)
+	cooldowns: list[float] = []
+	session._cooldown_callback = cooldowns.append
+	raw = {
+		"status": status,
+		"text": body,
+		"url": "http://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+		"retry_after": "30",
+	}
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._decode_fetch_response(raw)
+
+	assert cooldowns == []
+
+
+@pytest.mark.parametrize(
+	"body,status",
+	[
+		('{"code": 37, "message": "untrusted"}', 200),
+		("", 429),
+		('{"code": 0, "zpData": {}}', 403),
+	],
+)
+def test_joblist_packet_unsafe_url_has_no_risk_or_cooldown_side_effect(tmp_path, body, status) -> None:
+	session = _session(tmp_path)
+	cooldowns: list[float] = []
+	session._cooldown_callback = cooldowns.append
+	packet = types.SimpleNamespace(
+		url="https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+		response=types.SimpleNamespace(
+			url="https://evil.example/wapi/zpgeek/search/joblist.json",
+			body=body,
+			status=status,
+			headers={"Retry-After": "30"},
+		),
+	)
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._joblist_packet_body(packet)
+
+	assert cooldowns == []
+
+
+@pytest.mark.parametrize(
+	"url",
+	[
+		"https://www.zhipin.com/web/passport/zp/security.html",
+		"https://www.zhipin.com/web/passport/zp/403.html?code=31",
+	],
+)
+def test_decode_fetch_response_preserves_official_https_risk_pages(tmp_path, url) -> None:
+	session = _session(tmp_path)
+	raw = {
+		"status": 200,
+		"url": url,
+		"text": "<html><title>访问受限</title></html>",
+		"content_type": "text/html",
+	}
+
+	with pytest.raises(CrawlRiskError):
+		session._decode_fetch_response(raw)
+
+
+def test_decode_fetch_response_rejects_unsafe_final_url_risk_page(tmp_path) -> None:
+	session = _session(tmp_path)
+	raw = {
+		"status": 200,
+		"url": "http://www.zhipin.com/web/passport/zp/403.html?code=31",
+		"text": "<html><title>访问受限</title></html>",
+		"content_type": "text/html",
+		"unsafe_final_url": True,
+		"security_response": {
+			"url": "http://www.zhipin.com/web/passport/zp/403.html?code=31",
+			"content_type": "text/html",
+			"title": "访问受限",
+		},
+	}
+
+	with pytest.raises(RuntimeError, match="最终地址"):
+		session._decode_fetch_response(raw)
+
+
+def test_fetch_joblist_in_page_navigates_away_from_unsafe_page_url(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		url = "https://evil.example/?zhipin.com"
+
+		def __init__(self) -> None:
+			self.visited: list[str] = []
+
+		def get(self, url: str) -> None:
+			self.visited.append(url)
+			self.url = url
+
+		def run_js(self, *args, **kwargs):
+			return {
+				"status": 200,
+				"text": '{"code": 0, "zpData": {"jobList": []}}',
+				"url": "https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+			}
+
+	page = Page()
+	session._page = page
+	payload = session._fetch_joblist_in_page(query="AI", city_code="101210100", page_no=1)
+
+	assert payload["code"] == 0
+	assert page.visited == ["https://www.zhipin.com/web/geek/jobs?city=101210100&query=AI"]
+
+
+def test_fetch_joblist_in_page_keeps_secure_page_without_navigation(tmp_path) -> None:
+	session = _session(tmp_path)
+
+	class Page:
+		url = "https://www.zhipin.com/web/geek/jobs"
+
+		def __init__(self) -> None:
+			self.visited: list[str] = []
+
+		def get(self, url: str) -> None:
+			self.visited.append(url)
+
+		def run_js(self, *args, **kwargs):
+			return {
+				"status": 200,
+				"text": '{"code": 0, "zpData": {"jobList": []}}',
+				"url": "https://www.zhipin.com/wapi/zpgeek/search/joblist.json",
+			}
+
+	page = Page()
+	session._page = page
+
+	payload = session._fetch_joblist_in_page(query="AI", city_code="101210100", page_no=1)
+
+	assert payload["code"] == 0
+	assert page.visited == []
+
+
+def test_crawl_fetch_script_validates_final_url_before_reading_body() -> None:
+	from boss_agent_cli.crawler.transport import _CRAWL_FETCH_SCRIPT
+
+	assert _CRAWL_FETCH_SCRIPT.index("isSecureZhipinUrl(resp.url)") < _CRAWL_FETCH_SCRIPT.index(
+		"await resp.text()"
+	)
+
+
+@pytest.mark.parametrize(
+	"status,final_url",
+	[
+		(429, "https://www.zhipin.com/wapi/zpgeek/search/joblist.json"),
+		(200, "http://www.zhipin.com/wapi/zpgeek/search/joblist.json"),
+		(200, "https://evil.example/wapi/zpgeek/search/joblist.json"),
+	],
+)
+def test_crawl_fetch_script_returns_final_url_metadata(tmp_path, status, final_url) -> None:
+	from boss_agent_cli.crawler.transport import _CRAWL_FETCH_SCRIPT
+
+	node = shutil.which("node")
+	if node is None:
+		pytest.skip("此离线 JavaScript 回归需要 Node")
+	probe = f"""
+globalThis.fetch = async () => ({{
+	status: {status}, url: {json.dumps(final_url)},
+	headers: {{get: (name) => name.toLowerCase() === 'retry-after' ? '17' : 'application/json'}},
+	text: async () => '{{"code":0,"zpData":{{}}}}'
+}});
+const result = await ({_CRAWL_FETCH_SCRIPT})('/wapi/zpgeek/search/joblist.json', {{}}, 100);
+process.stdout.write(result);
+"""
+	path = tmp_path / f"crawl-fetch-{status}.mjs"
+	path.write_text(probe, encoding="utf-8")
+	result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=30, check=True)
+	response = json.loads(result.stdout)
+
+	assert response["url"] == final_url
+	if status == 429:
+		assert response["status"] == 429
+		assert response["content_type"] == "application/json"
+	else:
+		assert response["unsafe_final_url"] is True
+
+
+def _json_string(value: str) -> str:
 	return json.dumps(value)
 
 

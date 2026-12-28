@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, ContextManager, Protocol
 from urllib.parse import parse_qs, quote, urlsplit
 
+from boss_agent_cli.api.browser_urls import is_secure_zhipin_url
 from boss_agent_cli.api.zhipin_errors import normalize_risk_code, platform_risk_page_response
 from boss_agent_cli.api.request_budget import (
 	cancellable_sleep,
@@ -121,6 +122,22 @@ def _same_profile_directory(candidate: str, expected: Path) -> bool:
 
 _CRAWL_FETCH_SCRIPT = """
 async function (path, params, timeoutMs) {
+	const isSecureZhipinUrl = (rawUrl) => {
+		if (typeof rawUrl !== 'string' || !rawUrl) return false;
+		if (rawUrl.slice(0, 8).toLowerCase() !== 'https://') return false;
+		const rest = rawUrl.slice(8);
+		const authorityEnd = rest.search(/[/?#]/);
+		const authority = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd);
+		if (!authority || authority.includes('@')) return false;
+		try {
+			const parsed = new URL(rawUrl);
+			const host = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+			return parsed.protocol === 'https:' && parsed.username === '' && parsed.password === ''
+				&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
+		} catch (_) {
+			return false;
+		}
+	};
 	const controller = new AbortController();
 	let timer;
 	const deadline = new Promise((_, reject) => {
@@ -136,9 +153,21 @@ async function (path, params, timeoutMs) {
 				method: 'GET', credentials: 'include', signal: controller.signal,
 				headers: {'Accept': 'application/json, text/plain, */*'},
 			});
-			if (resp.status === 429) return JSON.stringify({status: 429, text: '',
+			if (resp.status === 429) return JSON.stringify({status: 429, text: '', url: resp.url,
+				content_type: resp.headers.get('Content-Type') || '',
 				retry_after: resp.headers.get('Retry-After') || ''});
+			const secureFinalUrl = isSecureZhipinUrl(resp.url);
 			const text = await resp.text();
+			if (!secureFinalUrl) {
+				const title = (text.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i) || [])[1] || '';
+				const contentType = resp.headers.get('Content-Type') || '';
+				const isHtml = /html/i.test(contentType) || /^\\s*(?:<!doctype html|<html)/i.test(text);
+				return JSON.stringify({status: resp.status, text, url: resp.url || '',
+					content_type: isHtml ? 'text/html' : contentType,
+					security_response: {url: resp.url || '', content_type: isHtml ? 'text/html' : contentType,
+						title, restricted: /访问受限|安全验证|安全校验|风险验证/.test(text)},
+					unsafe_final_url: true});
+			}
 			return JSON.stringify({status: resp.status, text, url: resp.url,
 				content_type: resp.headers.get('Content-Type') || '',
 				retry_after: resp.headers.get('Retry-After') || ''});
@@ -392,12 +421,14 @@ class DrissionCrawlerSession:
 	def _joblist_packet_body(self, packet: Any) -> Any:
 		"""解析监听包，并在按页码筛选之前执行统一的风险检查。"""
 		response = getattr(packet, "response", None)
+		response_url = getattr(response, "url", None)
+		if not isinstance(response_url, str) or not is_secure_zhipin_url(response_url):
+			raise RuntimeError("职位监听响应最终地址不是受信任的 HTTPS BOSS 地址")
 		body = self._normalize_response_body(getattr(response, "body", None))
 		if isinstance(body, dict):
 			self._raise_if_risk_response(body)
-		response_url = getattr(response, "url", None) or getattr(packet, "url", "")
 		page_risk = platform_risk_page_response(
-			url=response_url if isinstance(response_url, str) else "",
+			url=response_url,
 			body=body if isinstance(body, str) else "",
 		)
 		if page_risk is not None:
@@ -544,7 +575,7 @@ class DrissionCrawlerSession:
 		if self._page is None:
 			raise RuntimeError("Drission crawler session is not open")
 		url = str(getattr(self._page, "url", "") or "")
-		if "zhipin.com" not in url:
+		if not is_secure_zhipin_url(url):
 			with self._attempt("list-navigation"):
 				self._page.get(f"https://www.zhipin.com/web/geek/jobs?city={city_code}&query={quote(query)}")
 			# 导航回到列表第 1 页；显式页码请求不依赖可见页，但后续监听路径要知道位置。
@@ -588,24 +619,40 @@ class DrissionCrawlerSession:
 		if not isinstance(raw, dict):
 			raise RuntimeError(f"页面内请求返回类型异常：{type(raw).__name__}（async JS 未等待完成时常见为 None）")
 		status = int(raw.get("status") or 0)
+		if raw.get("interrupted"):
+			raise TimeoutError("页面内读取请求或响应体超时")
+		if raw.get("error") and not raw.get("unsafe_final_url"):
+			raise RuntimeError("页面内请求失败")
+		if status <= 0 and not raw.get("unsafe_final_url"):
+			raise RuntimeError("页面内请求失败")
+		final_url = raw.get("url")
+		unsafe_final_url = bool(raw.get("unsafe_final_url"))
+		if not isinstance(final_url, str) or not is_secure_zhipin_url(final_url):
+			if unsafe_final_url:
+				security = raw.get("security_response")
+				if isinstance(security, dict):
+					page_risk = platform_risk_page_response(
+						url=str(security.get("url") or ""),
+						content_type=str(security.get("content_type") or ""),
+						body=f"<title>{security.get('title', '')}</title>",
+					)
+					if page_risk is not None and is_secure_zhipin_url(str(security.get("url") or "")):
+						raise CrawlRiskError.from_response(page_risk)
+			raise RuntimeError("页面内请求最终地址不是受信任的 HTTPS BOSS 地址")
 		text = str(raw.get("text") or "")
 		try:
 			payload = json.loads(text)
 		except (ValueError, RecursionError):
 			payload = None
-		if isinstance(payload, dict):
-			self._raise_if_risk_response(payload)
 		page_risk = platform_risk_page_response(
-			url=str(raw.get("url") or ""), content_type=str(raw.get("content_type") or ""), body=text
+			url=final_url, content_type=str(raw.get("content_type") or ""), body=text
 		)
 		if page_risk is not None:
 			raise CrawlRiskError.from_response(page_risk)
+		if isinstance(payload, dict):
+			self._raise_if_risk_response(payload)
 		if status == 403:
 			raise CrawlRiskError("页面内请求 HTTP 403，已停止；请在官方页面核对后显式恢复")
-		if raw.get("interrupted"):
-			raise TimeoutError("页面内读取请求或响应体超时")
-		if raw.get("error") or status <= 0:
-			raise RuntimeError("页面内请求失败")
 		if status == 429 or isinstance(payload, dict) and payload.get("code") in (9, "9"):
 			self._record_rate_limit(raw.get("retry_after"))
 			return {"code": 9, "message": "请求频率受限", "zpData": {}}
