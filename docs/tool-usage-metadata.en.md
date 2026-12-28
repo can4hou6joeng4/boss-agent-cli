@@ -21,14 +21,14 @@ This document describes the optional `usage` metadata in the MCP tool catalog: g
 
 ## Serialization contract
 
-- **Purely additive**: tools without registered `usage` (all but 8 of the current 92 tools) keep byte-identical descriptions, parameter schemas, tool counts, seven-key envelopes, and `schema_version`.
+- **Purely additive**: tools without registered `usage` (all but 14 of the current 92 tools) keep byte-identical descriptions, parameter schemas, tool counts, seven-key envelopes, and `schema_version`.
 - **Append position**: for registered tools, one line `工具选择指引：【适用范围】…；【何时使用】…；【何时避免】…；【替代方案】…。` is appended to the end of the description, after the availability note (`[可用性: ...]`).
 - **One source for four tool-list surfaces**: the three tool-format exports (`openai-tools` / `anthropic-tools` / `mcp-tools`) and runtime MCP `tools/list` share one catalog; registered tools carry identical guidance on these four tool-list surfaces, with the guard test checking the exact guidance section appears once per format. OpenAI / Anthropic exports may append parameter-constraint notes after it.
 - **Native schema does not carry this batch of guidance**: native schema continues to describe the CLI command catalog and only embeds crawl tools; this batch of registered guidance is absent from native schema. The three tool-format exports and runtime `tools/list` append guidance to registered tool descriptions without adding a top-level `usage` field.
 
 ## Coverage
 
-Only high-value "confusable pairs" are registered; full coverage is not a goal. Currently 8 tools:
+Only high-value "confusable pairs" are registered; full coverage is not a goal. Currently 14 tools:
 
 | Tool | Confusable pair |
 |---|---|
@@ -40,6 +40,12 @@ Only high-value "confusable pairs" are registered; full coverage is not a goal. 
 | `boss_hr_greet` | approval-required first-contact write vs read-only recommendation cards |
 | `boss_wizard` | run / resume / stop write state vs read-only status; no self-resume after a risk stop |
 | `boss_ai_suggest` | record-only suggestions vs actually rewriting the resume |
+| `boss_hr_location` | approval-required location-card write vs read-only chat verification; no resend when unknown |
+| `boss_clean` | targeted pending-claims cleanup vs high-risk `all=true` deletion of deduplication records |
+| `boss_agent_run` | default dry_run preview vs explicit live; `resume` only for operator-confirmed recovery |
+| `boss_resume_delete` | irreversible local resume deletion vs read-only list/show |
+| `boss_hr_accept_resume` | approval-required accept-resume write vs read-only message verification and received-attachment download |
+| `boss_hr_request_resume` | platform write request vs read-only chat or viewing an existing online resume (may consume view quota); no automatic retry when unknown |
 
 When adding entries, tool names referenced in `alternatives` must exist (`tests/test_tool_usage_metadata.py` verifies this), and guidance must match `docs/capability-matrix.en.md` and actual command behavior — no guessing.
 

@@ -17,6 +17,7 @@
 
 ### Changed
 
+- 扩展高危工具 usage 元数据至 14 个工具：为 `boss_hr_location`、`boss_clean`、`boss_agent_run`、`boss_resume_delete`、`boss_hr_accept_resume` 与 `boss_hr_request_resume` 补充选择边界、操作者批准/演练要求及结果未知时的核对路径。
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
 - `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
