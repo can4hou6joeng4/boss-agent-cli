@@ -60,7 +60,13 @@ def test_display_and_schema_also_hit_contract() -> None:
 def test_readme_change_selects_docs_guard() -> None:
 	"""改 README / docs / llms.txt -> 文档守卫测试 + git diff --check。"""
 	module = _load_module()
-	for path in ("README.md", "docs/getting-started.md", "llms.txt", "CONTRIBUTING.md"):
+	for path in (
+		"README.md",
+		"docs/getting-started.md",
+		"llms.txt",
+		"CONTRIBUTING.md",
+		".github/PULL_REQUEST_TEMPLATE.md",
+	):
 		hits = module.match_rules([path])
 		assert "docs" in hits, path
 	labels = _selected_labels(module, ["README.md"])

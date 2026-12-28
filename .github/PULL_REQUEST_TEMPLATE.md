@@ -38,13 +38,30 @@ Closes #
 
 ## 测试 / Test Plan
 
-- [ ] `uv run pytest tests/ -q` 全部通过
+- [ ] 已运行 `uv run python scripts/check_changed.py --list-only` 查看改动面，并按 [CONTRIBUTING.md](../CONTRIBUTING.md) 的分层检查矩阵选择相关检查
 - [ ] `uv run ruff check src/ tests/ scripts/ mcp-server/` 无报错
 - [ ] `uv run mypy src/boss_agent_cli` 无报错
 - [ ] `uv run boss --help` 可加载
 - [ ] `uv run boss schema --format native` 返回合法 JSON 信封
 - [ ] 新增/修改的功能已有对应测试覆盖
 - [ ] 本地跑过涉及命令（如有可粘贴已脱敏输出）
+
+### 验证证据 / Verification Evidence
+
+<!--
+只填写实际执行过的命令与真实结果；未执行的检查写「未执行」并说明原因，不要勾选或宣称通过。
+每行一条：命令 | 结果（通过 / 失败 / 未执行） | 失败摘要或未执行原因
+-->
+
+| 实际执行命令 / Command | 结果 / Result | 失败摘要或未执行原因 / Failure or Not Run Reason |
+|---|---|---|
+| `uv run python scripts/check_changed.py --list-only` |  |  |
+|  |  |  |
+
+- [ ] 已在上方逐条列出实际执行的验证命令与结果；失败项已附摘要
+- [ ] 未执行的检查已明确标注「未执行」及原因，未勾选或宣称通过
+- [ ] 如涉及发版、回执或发布工作流：已附 `git diff --check`、定向测试与产物验证结果（或注明未执行及原因）
+- [ ] 如涉及 Cookie、CDP、patchright、请求频率或真实账号：已说明脱敏处理与风险边界验证情况
 
 ## 文档与契约 / Docs & Contracts
 

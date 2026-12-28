@@ -108,14 +108,27 @@ cd boss-agent-cli
 uv sync --all-extras
 ```
 
-修改代码前后使用同一组命令验证。
+修改代码后，先查看当前改动面会触发哪些分层检查，再按 [贡献指南](../CONTRIBUTING.md#分层检查矩阵) 选择最小相关集合执行：
 
 ```bash
-uv run pytest tests/ -q
+uv run python scripts/check_changed.py --list-only
+uv run python scripts/check_changed.py
+```
+
+需要单步定位或补跑完整门禁时，单独运行：
+
+```bash
 uv run ruff check src/ tests/ scripts/ mcp-server/
 uv run mypy src/boss_agent_cli
 uv run boss --help
 uv run boss schema --format native
+```
+
+跨多个改动面、需要完整证据或发布前，再跑一键门禁（ruff + 全量离线测试 + mypy）：
+
+```bash
+uv run python scripts/quality_baseline.py
+BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
 ```
 
 如果只改文档，至少运行：

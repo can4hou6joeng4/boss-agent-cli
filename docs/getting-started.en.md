@@ -108,14 +108,27 @@ cd boss-agent-cli
 uv sync --all-extras
 ```
 
-Run the same checks before and after your changes.
+After changing code, preview which layered checks apply to your diff, then run the smallest relevant set per the [Contributing Guide](../CONTRIBUTING.en.md#layered-check-matrix):
 
 ```bash
-uv run pytest tests/ -q
+uv run python scripts/check_changed.py --list-only
+uv run python scripts/check_changed.py
+```
+
+To narrow down a failure or fill in a full gate step by step, run:
+
+```bash
 uv run ruff check src/ tests/ scripts/ mcp-server/
 uv run mypy src/boss_agent_cli
 uv run boss --help
 uv run boss schema --format native
+```
+
+When a change spans several surfaces, when you need full evidence, or before a release, run the one-shot gate (ruff + the full offline test suite + mypy):
+
+```bash
+uv run python scripts/quality_baseline.py
+BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
 ```
 
 For documentation-only changes, run at least:

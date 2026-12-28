@@ -626,7 +626,16 @@ def test_contributing_links_maintainer_governance_docs():
 def test_pull_request_template_requires_quality_and_risk_checks():
 	template = read(".github/PULL_REQUEST_TEMPLATE.md")
 
-	assert "uv run pytest tests/ -q" in template
+	assert "scripts/check_changed.py --list-only" in template
+	assert "CONTRIBUTING.md" in template
+	assert "分层检查矩阵" in template
+	assert "`uv run pytest tests/ -q`" not in template
+	assert "全部通过" not in template
+	assert "## 测试 / Test Plan" in template
+	assert "### 验证证据 / Verification Evidence" in template
+	for field in ("实际执行命令", "结果", "失败摘要", "未执行"):
+		assert field in template, field
+	assert "未勾选或宣称通过" in template
 	assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in template
 	assert "uv run mypy src/boss_agent_cli" in template
 	assert "docs/platform-risk.md" in template
@@ -937,10 +946,29 @@ def test_contributing_clarifies_verification_and_tab_indentation():
 	for content in (zh, en):
 		assert "tab" in content.lower()
 		assert "indent-width" in content
-		assert "uv run pytest tests/ -q" in content
 		assert "uv run ruff check src/ tests/ scripts/ mcp-server/" in content
 		assert "uv run mypy src/boss_agent_cli" in content
 		assert "uv run boss schema --format native" in content
+
+	for path in ("CONTRIBUTING.md", "CONTRIBUTING.en.md"):
+		content = read(path)
+		assert "分层检查矩阵" in content or "Layered Check Matrix" in content, path
+		assert "scripts/check_changed.py --list-only" in content, path
+		assert "scripts/quality_baseline.py" in content, path
+		workflow = content.split("## 提交流程" if path.endswith("CONTRIBUTING.md") else "## Pull Request Workflow", 1)[1]
+		assert "uv run python scripts/check_changed.py" in workflow, path
+
+	zh_workflow = zh.split("## 提交流程", 1)[1]
+	assert "uv run python scripts/check_changed.py --list-only" in zh_workflow
+	assert "uv run python scripts/check_changed.py" in zh_workflow
+	assert "uv run mypy src/boss_agent_cli" in zh_workflow
+	assert "未勾选或写成通过" in zh_workflow
+
+	en_workflow = en.split("## Pull Request Workflow", 1)[1]
+	assert "uv run python scripts/check_changed.py --list-only" in en_workflow
+	assert "uv run python scripts/check_changed.py" in en_workflow
+	assert "uv run mypy src/boss_agent_cli" in en_workflow
+	assert "do not tick or claim a check that was not executed" in en_workflow
 
 	assert "# Python files intentionally use tabs" in pyproject
 
