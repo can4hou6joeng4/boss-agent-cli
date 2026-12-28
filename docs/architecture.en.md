@@ -50,7 +50,7 @@ All four share the same command implementations, the same `~/.boss-agent/` local
 
 ## Envelope Contract (Do Not Break)
 
-Every command writes exactly one JSON object to **stdout**, with exactly seven keys:
+In machine mode and for structured-result requests, every command writes exactly one JSON object to **stdout**, with exactly seven keys; `stats --format html`, `export --format html`, and `digest --format md` are document-output exceptions, and explicit `--json` returns to the envelope:
 
 ```json
 {"ok": true, "schema_version": "2.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}

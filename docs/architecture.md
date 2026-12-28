@@ -49,7 +49,7 @@ BOSS 直聘 平台
 
 ## 信封契约（不可破坏）
 
-每条命令向 **stdout** 只输出一个 JSON 对象，恰好七个键：
+机器模式与请求结构化结果时，每条命令向 **stdout** 输出一个 JSON 对象，恰好七个键；`stats --format html`、`export --format html`、`digest --format md` 为文档直出例外，显式 `--json` 回到信封：
 
 ```json
 {"ok": true, "schema_version": "2.0", "command": "search", "data": [], "pagination": null, "error": null, "hints": {"next_actions": []}}

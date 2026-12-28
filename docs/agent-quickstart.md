@@ -162,7 +162,7 @@ boss schema --format anthropic-tools  # Claude Tool Use API
 boss schema --format mcp-tools        # Model Context Protocol Tools
 ```
 
-三个工具格式均来自运行时共享的 92 个 MCP 工具目录，名称与输入参数保持一致；原生格式继续按 39 个顶层命令描述 CLI。
+三个工具格式均来自运行时共享的 92 个 MCP 工具目录，名称与普通输入参数保持一致；OpenAI / Anthropic 导出会把顶层条件约束（`anyOf` / `oneOf` / `allOf` / `not` / `if` / `then` / `else`）移入描述文本，`mcp-tools` 与运行时 `tools/list` 保留完整 `inputSchema`；原生格式继续按 39 个顶层命令描述 CLI。
 
 高价值「易混对」工具（只读查询 vs 写操作、需确认的写、record-only 建议等）的描述末尾附带可选的 `usage` 选择指引（【适用范围】/【何时使用】/【何时避免】/【替代方案】）；三种工具格式导出与运行时 `tools/list` 共用指引来源，native schema 不承载本批提示。其余工具描述不变，语义与覆盖范围见 [工具选择指引](tool-usage-metadata.md)。
 

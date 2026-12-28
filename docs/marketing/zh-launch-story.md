@@ -26,7 +26,7 @@
 - Playwright 录制适合演示，不适合长期维护
 - 命中平台风控时，继续换自动化通道重试是不该做的事
 
-所以我把适合 Agent 的部分收敛成 CLI：**每个命令只向 stdout 输出 JSON 信封，Agent 解析结构化结果；写操作必须由用户显式确认，结果未知时禁止自动重放**。
+所以我把适合 Agent 的部分收敛成 CLI：**机器模式向 stdout 输出七键 JSON 信封（`stats/export --format html`、`digest --format md` 为文档直出例外，显式 `--json` 回到信封），Agent 解析结构化结果；写操作按命令要求确认，结果未知时禁止自动重放**。
 
 ### 2. 项目速览
 
@@ -86,7 +86,7 @@ MCP 配置示例：
 
 - JSON 信封和 `boss schema` 是 Agent 契约源
 - zhipin（BOSS 直聘）为唯一注册平台，已覆盖求职者链路
-- CI 覆盖 Python 3.11 / 3.12 / 3.13 / 3.14、ruff、mypy、文档一致性和 CodeQL
+- CI 覆盖 Python 3.11 / 3.12 / 3.13 / 3.14、ruff、mypy 和文档一致性；CodeQL / 安全扫描状态在发布后按 GitHub 设置另行核对
 - 不引入遥测、埋点或云同步；采用度量只看 PyPI 下载量和 GitHub Insights
 
 ### 5. 链接

@@ -7,8 +7,8 @@
 - `promotion-material.md`：可复用的推广定位、卖点、证据、短句与旧口径清单。
 - `publish-copy.md`：小红书标题、正文、话题与发布提醒。
 - `content.json`：Kami 内容 IR，已通过 `--check-content` 校验。
-- `boss-agent-cli-xiaohongshu.html`：Kami 填好的 HTML 源文件，中文使用 TsangerJinKai02。
-- `boss-agent-cli-xiaohongshu.pdf`：8 页 PDF。
+- `boss-agent-cli-xiaohongshu.html`：Kami 填好的 HTML 源文件，中文使用 TsangerJinKai02；当前为本地未跟踪构建产物，重建前不得发布。
+- `boss-agent-cli-xiaohongshu.pdf`：8 页 PDF；当前为本地未跟踪构建产物，重建前不得发布。
 - `boss-agent-cli-xiaohongshu-visual/page-01.png` 至 `page-08.png`：1242×1660 的历史逐页 PNG，包含旧版本与旧计数，不可直接上传。
 - `preview.jpg`：8 张卡片的 4×2 总览图，便于快速检查整套节奏。
 - `assets/kaku-schema-cover.png`、`assets/kaku-schema-shot.png`：从本机 `Kaku.app` 捕获的真实终端截图裁切。

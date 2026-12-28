@@ -70,7 +70,7 @@ After connecting MCP, an agent can run a chain such as search -> detail -> local
 
 - `boss schema` currently exposes 39 top-level commands; `hr` has 16 first-level recruiter subcommands; MCP exposes 92 tools
 - `zhipin` (BOSS Zhipin) is the only registered platform and covers the main candidate workflow
-- CI covers Python 3.11 / 3.12 / 3.13 / 3.14, ruff, mypy, docs consistency, and CodeQL
+- CI covers Python 3.11 / 3.12 / 3.13 / 3.14, ruff, mypy, and docs consistency; verify CodeQL / security scanning separately in GitHub settings after release
 - No telemetry, analytics, or cloud sync; adoption is measured through PyPI downloads and GitHub Insights only
 
 ### Links

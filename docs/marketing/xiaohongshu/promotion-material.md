@@ -35,7 +35,7 @@
 ### 3. Agent 需要的是可执行契约
 
 - 当前运行时暴露 39 个顶层命令、16 个一级招聘者子命令、92 个 MCP 工具。
-- `boss schema` 是能力真源；stdout 只输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键 JSON 信封。
+- `boss schema` 是能力真源；机器模式在 stdout 输出 `{ok, schema_version, command, data, pagination, error, hints}` 七键 JSON 信封（`stats/export --format html`、`digest --format md` 为文档直出例外）。
 - 错误带 `code`、`recoverable`、`recovery_action`；`hints.next_actions` 给 Agent，`hints.operator_actions` 给真人。
 - 4.2.x 使用信封 2.0，宿主按 `schema_version` 选择解析器；写操作不因超时就盲目重放。
 
@@ -51,7 +51,7 @@
 
 登录态、搜索缓存、候选池、本地简历和 AI 配置默认保存在 `~/.boss-agent/`。登录态使用机器绑定密钥加密。项目不收集运行时遥测。平台操作会向 BOSS 直聘发送请求。使用云端 AI 时，提示词和相关上下文会发送至配置的服务商，也可配置本地 Ollama 或 vLLM。
 
-证据：`README.md`、`CLAUDE.md`、`src/boss_agent_cli/auth/token_store.py`。
+证据：`README.md`、`docs/maintainer/state-layout.md`、`src/boss_agent_cli/auth/token_store.py`。
 
 ## 可直接复用的短句
 
@@ -87,7 +87,7 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 - `docs/assets/logo.png`：项目官方 PNG 标志。
 - `demo/showcase/boss-agent-cli-showcase.mp4`：48 秒发布会动画。
 - `demo/demo-zh.gif`：终端交互演示，历史素材；其中旧命令数量与旧错误恢复文案不要直接当当前事实使用。
-- `demo/launch-film-30s-20261018/out/boss-launch-30s.mp4`：30 秒竖屏发布片。
+- 30 秒竖屏发布片为本机历史演示资产（未随仓库版本化），不作为公开可获取链接引用。
 
 ## 不要沿用的旧口径
 
@@ -98,7 +98,7 @@ uvx --from "boss-agent-cli[mcp]" boss-mcp
 | 34 个顶层命令 | 当前 39 个顶层命令 |
 | 默认低风险阻断、敏感动作全部回官网 | 历史设计；当前 `assisted` / `research` 对已实现能力权限一致，真正边界是平台风控与有界长流程 |
 | 多平台已支持 | 当前只注册 `zhipin`（BOSS 直聘）；平台抽象保留 |
-| 自动完成全链路求职 | 不要这样写；登录、扫码、确认等真人动作会明确交接，写操作有结果未知与禁止盲目重放语义 |
+| 自动完成全链路求职 | 不要声称自动完成全链路；登录、扫码、结果确认等动作有明确边界，写操作结果未知时禁止盲目重放 |
 
 ## 核验命令
 
