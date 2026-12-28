@@ -6,25 +6,23 @@ Use this checklist before publishing a release tag.
 
 ### 1. 一律问脚本，不凭记忆或 git 历史推断
 
-「这个版本发没发」「这个版本验收过没有」这类判断，只以下面三条脚本判据为准，不靠记忆、不靠翻
-`git log`、不靠 CHANGELOG 的 `[Unreleased]` 段落、也不靠上一次会话的印象。第一条纯本地判定，
-后两条要访问远端：
+将 `X.Y.Z` 换成目标版本，分别核对回执、远端标签和 PyPI 安装结果。第一条读取本地回执，
+后两条要访问远端。查询失败时先排查原因，不能据此认定版本尚未发布。
 
 ```bash
-# 回执是否已登记：退出码 0 并打印该版本的 SOURCE_DATE_EPOCH；未登记时打印
-# "Release receipt rejected: ..." 并以退出码 1 结束（标签语法非法同样退出码 1）。
-uv run python scripts/release_receipt.py v<version> --epoch
+# 回执格式有效时打印 SOURCE_DATE_EPOCH。回执缺失、无效或标签语法有误时退出码为 1。
+uv run python scripts/release_receipt.py vX.Y.Z --epoch
 
-# 远端 tag 是否已存在：有输出行即已发布；没有输出行即未发布，不要拿退出码判断。
-git ls-remote --tags origin 'v<version>'
+# 只有退出码为 0 时才能判断标签是否存在。有输出表示存在，无输出表示不存在。
+git ls-remote --tags --refs origin 'refs/tags/vX.Y.Z'
 
-# 已发布版本的可安装性证据：报告 JSON 的 ok 为 true 才算通过。
-uv run python scripts/verify_release.py --pypi-version <version> --json
+# 报告 JSON 的 ok 为 true 才能证明可安装。安装或探针失败也可能发生在已发布的版本上。
+uv run python scripts/verify_release.py --pypi-version X.Y.Z --json
 ```
 
-`release-receipts/<tag>.toml` 是独立验收的登记处，只由人工在验收通过后追加；`release_receipt.py`
-只读取和比对，不生成摘要、不执行发布。新增或变更回执时，回执 tag 必须与 `pyproject.toml` 推导的
-tag 一致，本地可先自测，避免演练门禁空转：
+`release-receipts/<tag>.toml` 只由人工在独立验收通过后追加。`release_receipt.py` 不生成回执，
+也不执行发布。新增或变更回执或构建约束（`.constraints`）时，文件名中的 tag 必须与
+`pyproject.toml` 推导的 tag 一致。可在发布分支本地自测。
 
 ```bash
 git diff --name-only --diff-filter=ACMR origin/master...HEAD > /tmp/changed.txt
@@ -40,17 +38,17 @@ uv run python scripts/check_receipt_tags.py --changed-files /tmp/changed.txt --p
 - **人在场（对话里说「发版」「发个版本」）**：按检查点逐段确认后再动手，不要一路跑到底。至少
   在这些位置停下等回复：确认范围（第 1 节）→ 本地验证结果（第 2、3 节）→ 产物验收与回执
   （第 4 节）→ 推 tag 前（第 5 节）。每次停下时报清当前小节、已通过的检查和下一步。
-- **明确指令的无人值守发版**：不反问、不把可判断的事推回给人，一路执行到发布或到硬情形为止。
+- **明确指令的无人值守发版**：自行完成可判断的步骤，遇到硬情形时停下。推 tag 前仍须确认授权明确覆盖本次版本和操作。
 
 无人值守通道只在下列**硬情形**停下，其余情况自行决策并继续：
 
 | 硬情形 | 为什么必须停 |
 | --- | --- |
-| 不在预期基线上（`HEAD` 不是 `origin/master` 的祖先、工作树不干净、`--require-clean` 失败） | 发布提交的来源不明，产物证据不成立 |
-| 版本已发布（远端已存在 `v<version>` tag，或 PyPI 已有该版本） | 不能靠重推 tag 或覆盖产物「修好」上一个版本 |
+| 发布前未在干净的 `master` 工作树上，或 `HEAD`、`origin/master` 与发布 PR 合并提交不一致 | 发布提交的来源不明，产物证据不成立 |
+| 远端已有 `v<version>` tag、PyPI 已有该版本，或查询失败导致状态不明 | 先核对各渠道的实际状态，避免重复发布 |
 | 跳号（本次版本号与 `pyproject.toml`、回执、既有版本序列不衔接） | 版本号选择是产品决策，不是脚本能推断的 |
 | 合并冲突（发布 PR squash 合并、`git pull --ff-only` 或 rebase 冲突） | 冲突解决会改变发布提交的内容 |
-| 产物已外发后才失败（PyPI 或 GHCR 上传成功后任一步失败） | 对外可见的部分已经产生，只能人工决定补救口径 |
+| 产物已外发后才失败（PyPI、GHCR 或 GitHub Release 已发布后任一步失败） | 对外可见的部分已经产生，只能人工决定补救口径 |
 | 同一个问题修了两轮仍失败 | 继续尝试只是掩盖问题，需要人重新判断根因 |
 
 停下的时候必须写清三件事，缺一不可：
@@ -63,8 +61,8 @@ uv run python scripts/check_receipt_tags.py --changed-files /tmp/changed.txt --p
 
 ### 3. 推 tag = 对外发布，授权按次生效
 
-`git push origin vX.Y.Z` 之后的每一步（tag 触发的工作流会发布到 PyPI、推 GHCR 版本镜像、建公开
-GitHub Release）都是对外动作，不可撤回：同名 PyPI 文件不会被静默替换，已发布的版本也不能改。
+`git push origin vX.Y.Z` 会触发工作流，推送 GHCR 版本镜像、创建公开 GitHub Release。
+稳定版还会发布到 PyPI、更新 GHCR `latest` 和 MCP Registry。同名 PyPI 文件无法覆盖。
 因此推 tag 的授权**只对当次生效**——与仓库 `AGENTS.md` 的一次性授权底线一致，以前说过「可以发版」
 不算数，上一个版本批过也不算数，无人值守通道的通用授权同样不覆盖这一次。每次推 tag 前都要拿到
 针对「这一个版本、这一次操作」的明确授权，并在回报中写明授权来自哪一次对话。
@@ -82,7 +80,7 @@ for feature batches and major versions for breaking changes.
 - Release-note writing discipline: `docs/releases/<version>.md` is written once on release day and is never edited while the batch is still accumulating; during development, changes land in the `CHANGELOG.md` `[Unreleased]` section and only move into a dated version section (with its release note) when the batch ships. This keeps CHANGELOG, release notes and GitHub Releases from drifting into three competing records.
 - The release has a single coherent theme.
 - Breaking changes are called out in `CHANGELOG.md`.
-- `docs/releases/<version>.md` exists and is Release-page ready: repository links are absolute and pinned to `v<version>`; `release.yml` validates the file before building.
+- `release.yml` checks that `docs/releases/<version>.md` exists and is non-empty. The preflight test suite rejects relative Markdown links and checks that repository file links point to `v<version>`. Confirm that the links resolve.
 - 破坏性变更（信封 / schema / 本地持久状态）的升级说明与迁移映射已随变更 PR 落地，本节只做核对与汇总：见 `docs/maintainer/upgrade-guide.md`（[English](upgrade-guide.en.md)）。缺映射表的变更不进入发版批次。
 - `pyproject.toml` `[project.urls]` keeps `Changelog` and `Releases` entries pointing at `CHANGELOG.md` and GitHub Releases.
 - CLI JSON envelope changes are documented.
@@ -177,23 +175,40 @@ session; do not defer tagging to a later batch. Never tag from a release worktre
 or a local pre-merge commit: it can have the same tree (and therefore the same
 version) as the squash merge commit, so artifact checks cannot tell them apart.
 
-Re-sync and confirm the tag target on `master` first:
+Sync `master` and compare the printed commit SHA with the release PR's squash merge commit.
 
 ```bash
+set -euo pipefail
 git fetch origin
 git switch master
 git pull --ff-only
-git log -1 --format='%H %s'   # must be "chore: 发布 X.Y.Z (#<PR>)"
+git log -1 --format='%H %s'
 ```
 
-Create the tag with an explicit ref so the current worktree cannot decide the
-target, then verify and push it:
+Run the following block only after confirming the merge commit and authorization
+to push this specific version. Replace `X.Y.Z` with the release version. Stop if
+the remote tag exists or the lookup fails. The build uses tracked files from
+`HEAD`, the pinned constraints and the receipt's epoch. It verifies both SHA-256
+digests in a new directory before creating the tag. If the push times out, check
+the remote tag and workflow status before taking any further action.
 
 ```bash
-git tag -a vX.Y.Z -m "vX.Y.Z" origin/master
-test "$(git rev-parse 'vX.Y.Z^{commit}')" = "$(git rev-parse origin/master)"
-uv run python scripts/verify_release.py --artifacts dist/release-check --tag vX.Y.Z --require-clean --require-master --json
-git push origin vX.Y.Z
+set -euo pipefail
+tag=vX.Y.Z
+test "$(git branch --show-current)" = master
+head=$(git rev-parse --verify HEAD)
+test "$head" = "$(git rev-parse --verify refs/remotes/origin/master)"
+remote_tag=$(git ls-remote --tags --refs origin "refs/tags/$tag")
+test -z "$remote_tag"
+mkdir -p "$PWD/dist"
+accepted_dir="$PWD/dist/accepted-$tag"
+test ! -e "$accepted_dir"
+bash scripts/build_accepted_dist.sh "$tag" "$accepted_dir"
+uv run python scripts/verify_release.py --artifacts "$accepted_dir" --require-clean --require-master --json
+git tag -a "$tag" -m "$tag" "$head"
+test "$(git rev-parse --verify "refs/tags/$tag^{commit}")" = "$head"
+uv run python scripts/verify_release.py --artifacts "$accepted_dir" --tag "$tag" --require-clean --require-master --json
+git push origin "refs/tags/$tag"
 ```
 
 The tag workflow runs the preflight gates and builds the accepted artifacts first.
@@ -205,16 +220,11 @@ uploaded, and a final explicit step publishes the draft; a rerun never exposes a
 prerelease with only one asset. The preflight handoff artifact uses
 `overwrite: true`, so retrying a run cannot fail on the fixed artifact name.
 
-PyPI publishing is idempotent across reruns:
-
-```bash
-uv publish --trusted-publishing automatic --check-url https://pypi.org/simple dist/*.whl dist/*.tar.gz
-```
-
-`--check-url` asks the simple index which files already exist and skips
-byte-identical uploads before publishing; after an upload error uv checks the index
-again. That makes a rerun after a partial upload continue with the missing files.
-A same-name file with different bytes is not silently replaced.
+The `publish-pypi` job runs `uv publish` with `--check-url https://pypi.org/simple`
+on the files downloaded from preflight and verified against the independent
+receipt. Keep publication in that job. The index check skips byte-identical files
+and repeats after an upload error, so a rerun can resume a partial upload.
+PyPI rejects a file with the same name and different contents.
 While the `PYPI_API_TOKEN` secret is configured, `UV_PUBLISH_TOKEN` makes `uv` use
 token authentication and no OIDC attestations are produced. After the PyPI trusted
 publisher is configured, remove that secret to switch to OIDC; until then keep it,
@@ -230,8 +240,9 @@ The workflow verifies the `mcp-publisher` Linux amd64 archive against the pinned
 SHA-256 for v1.8.21 before installation and derives the OCI image address from
 `${GITHUB_REPOSITORY,,}` rather than a hard-coded owner. Registry publication remains
 non-blocking because it is a discovery channel; if it fails, the job writes a
-recovery notice to the workflow summary. Confirm the GHCR package is public, then
-rerun the failed `registry` job without republishing the other channels.
+recovery notice to the workflow summary. The other three channels have already
+published the release. Confirm GHCR package visibility and obtain approval before
+rerunning only the failed `registry` job.
 
 The GitHub Release body comes from `docs/releases/<version>.md` via `body_path`
 while `generate_release_notes: true` keeps GitHub's generated PR list. The action
