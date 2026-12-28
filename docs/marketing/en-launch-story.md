@@ -1,6 +1,6 @@
 # Blog Draft: A Risk-Aware Job-Search Toolkit for AI Agents
 
-> Verified on 2026-12-28. Use README and `boss schema` as the capability source of truth.
+> Verified on 2026-12-28 against the 4.2.24 release. Re-check the release channels and run `boss schema` immediately before posting.
 
 > English blog draft for Hacker News (Show HN) / Reddit r/ClaudeAI / Dev.to / LinkedIn. Trim per channel before posting.
 
@@ -71,7 +71,7 @@ After connecting MCP, an agent can run a chain such as search -> detail -> local
 - `boss schema` currently exposes 39 top-level commands; `hr` has 16 first-level recruiter subcommands; MCP exposes 92 tools
 - `zhipin` (BOSS Zhipin) is the only registered platform and covers the main candidate workflow
 - CI covers Python 3.11 / 3.12 / 3.13 / 3.14, ruff, mypy, docs consistency, and CodeQL
-- No telemetry, analytics, or cloud sync; adoption is measured through PyPI downloads and GitHub Insights only
+- No telemetry, product analytics, or cloud sync is built in. Public PyPI download counts and GitHub Insights can offer limited, aggregate signals; they do not measure adoption precisely.
 
 ### Links
 

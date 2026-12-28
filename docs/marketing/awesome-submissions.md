@@ -1,6 +1,6 @@
 # Awesome List Submissions
 
-> **Historical snapshot (2026-08-27):** the submission records below began as a 2026-08-27 snapshot. Their copy has been refreshed to the current facts and must be re-checked before submitting anywhere.
+> **Historical snapshot (2026-08-27; last reviewed 2026-12-28):** the submission records retain older history, while the copy has been checked against current facts. Re-check the copy and each release channel before submitting anywhere.
 >
 > As of 2026-12-28, `boss schema` lists 39 top-level commands, 16 first-level recruiter subcommands, and 92 MCP tools. Look up the [latest stable release](https://github.com/can4hou6joeng4/boss-agent-cli/releases/latest) and verify the same version on each channel before submitting.
 
@@ -48,7 +48,7 @@
 - [boss-agent-cli](https://github.com/can4hou6joeng4/boss-agent-cli) - Let your AI agent organize a job search on BOSS Zhipin. 39 top-level CLI commands + 16 recruiter subcommands + 92 MCP tools covering search, detail, local shortlist, interview prep, AI resume coaching, and recruiter workflows with command-specific write triggers and confirmations.
 ```
 
-## 投稿前 Checklist（2026-08-27 快照；2026-12-28 复核，提交前按当前 README / PyPI / GHCR / MCP Registry / `boss schema` 再核）
+## 投稿前 Checklist（2026-08-27 快照，2026-12-28 最近复核；提交前按当前 README / PyPI / GHCR / MCP Registry / `boss schema` 再核）
 
 - [x] README 双语（中文 + 英文）
 - [x] MIT License
