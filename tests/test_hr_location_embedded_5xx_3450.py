@@ -23,6 +23,7 @@ import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.cache.store import CacheStore
+from boss_agent_cli.commands.recruiter.location import _has_explicit_failure_code
 from boss_agent_cli.main import cli
 from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
 
@@ -90,9 +91,19 @@ def _assert_unconfirmed(payload: dict[str, Any]) -> dict[str, Any]:
 		{"code": 500, "message": "服务暂时不可用"},
 		{"code": 502, "message": "网关错误"},
 		{"code": "500", "message": "服务暂时不可用"},
+		{"code": "502", "message": "网关错误"},
+		{"code": "error", "status": 502},
+		{"code": "error", "status_code": 503},
+		{"status": 502, "message": "网关错误"},
+		{"status_code": 503, "message": "网关错误"},
+		{"code": 1, "status": 502, "message": "发送失败"},
+		{"code": "7", "status_code": "503", "message": "发送失败"},
+		{"code": 0, "status": 502, "message": "网关错误"},
 	],
 )
-def test_embedded_5xx_keeps_pending_and_is_unconfirmed(tmp_path: Path, response: dict[str, Any]) -> None:
+def test_abnormal_status_keeps_pending_and_is_unconfirmed(
+	tmp_path: Path, response: dict[str, Any]
+) -> None:
 	platform = _platform(dict(response))
 	result = _invoke(tmp_path, platform)
 
@@ -107,7 +118,48 @@ def test_embedded_5xx_keeps_pending_and_is_unconfirmed(tmp_path: Path, response:
 
 @pytest.mark.parametrize(
 	"response",
-	[{"code": 1, "message": "发送失败"}, {"code": "7", "message": "发送失败"}],
+	[
+		{"code": "error"},
+		{"code": "发送失败"},
+		{"code": 429, "message": "请求频率过高"},
+		{"code": "429", "message": "请求频率过高"},
+		{"code": 9, "message": "请求频率过高"},
+		{"code": "9", "message": "请求频率过高"},
+		{"code": None},
+		{"code": ""},
+		{"code": "²"},
+		{"code": "1" * 5000},
+	],
+)
+def test_unconfirmed_or_rate_limited_response_keeps_pending(
+	tmp_path: Path, response: dict[str, Any]
+) -> None:
+	platform = _platform(dict(response))
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	_assert_unconfirmed(json.loads(result.stdout))
+	assert _pending(tmp_path) == "pending"
+
+
+def test_http_429_with_code_9_keeps_pending(tmp_path: Path) -> None:
+	response = {"code": 9, "status": 429, "message": "请求频率过高"}
+	platform = _platform(response)
+	result = _invoke(tmp_path, platform)
+
+	assert result.exit_code == 1, result.stdout
+	_assert_unconfirmed(json.loads(result.stdout))
+	assert _pending(tmp_path) == "pending"
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 1, "message": "发送失败"},
+		{"code": "7", "message": "发送失败"},
+		{"code": 1, "status": 200, "message": "发送失败"},
+		{"code": "7", "status": "200", "message": "发送失败"},
+	],
 )
 def test_explicit_business_failure_still_releases_claim(
 	tmp_path: Path, response: dict[str, Any]
@@ -139,3 +191,20 @@ def test_explicit_unsent_evidence_stays_retryable_and_releases(tmp_path: Path) -
 	assert error["recoverable"] is True
 	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
 		assert cache.claim_location_send(FRIEND_ID) is None
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": "error", "status": 502},
+		{"code": 9},
+		{"code": 429},
+		{"code": "1" * 5000},
+		{"code": "²"},
+		{"code": 1, "status": 502},
+		{"code": 1, "status": None},
+		{"code": 1, "status": True},
+	],
+)
+def test_non_business_failure_codes_are_not_explicit(response: dict[str, Any]) -> None:
+	assert _has_explicit_failure_code(response) is False

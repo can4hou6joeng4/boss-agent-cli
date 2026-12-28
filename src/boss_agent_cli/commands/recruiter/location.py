@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,11 @@ from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_i
 from boss_agent_cli.compliance import require_compliance_allowed
 from boss_agent_cli.commands.recruiter._hints import hint_command
 from boss_agent_cli.commands.recruiter._stop_latch import blocked_by_recruiter_stop
-from boss_agent_cli.services.candidate_actions import candidate_action_provably_unsent, was_provably_unsent
+from boss_agent_cli.services.candidate_actions import (
+	candidate_action_provably_unsent,
+	response_provably_unsent,
+	was_provably_unsent,
+)
 from boss_agent_cli.display import (
 	error_contract_for_code,
 	handle_auth_errors,
@@ -150,32 +155,53 @@ def _duplicate_failure(ctx: click.Context, friend_id: int, status: str) -> None:
 	)
 
 
+_CODE_NUMBER_RE = re.compile(r"-?[0-9]+")
+
+
+def _parse_response_number(value: Any) -> int | None:
+	if isinstance(value, bool):
+		return None
+	if isinstance(value, int):
+		return value
+	if isinstance(value, str):
+		text = value.strip()
+		if text and len(text) <= 9 and _CODE_NUMBER_RE.fullmatch(text):
+			return int(text)
+	return None
+
+
+def _response_status_is_normal(response: dict[str, Any]) -> bool:
+	for key in ("status", "status_code"):
+		if key not in response:
+			continue
+		status = _parse_response_number(response[key])
+		if status is None or not 200 <= status < 300:
+			return False
+	return True
+
+
 def _has_explicit_failure_code(response: Any) -> bool:
 	"""响应体是否给出了明确的平台失败码。
 
-	`code` 为 `null` / 布尔 / 空白串时，`parse_error()` 会兜成 `UNKNOWN`，但
-	这不能证明请求没有发出；此时必须保留预约（Issue #3279）。数字与数字串
-	（含 `code=1`）按既有契约视为明确业务失败，可以继续释放预约。
+	`code` 为 `null` / 布尔 / 空白串 / 非数值文本时，`parse_error()` 会兜成
+	`UNKNOWN`，但这不能证明请求没有发出；此时必须保留预约（Issue #3279）。
+	只有状态明确正常（缺失或 2xx）且 `code` 是明确的非零业务码时，才视为
+	明确业务失败并允许释放预约。
 
 	HTTP 5xx（`code` / `status` / `status_code` 任一）不是业务失败：服务端已收到
 	请求但没能处理完，无法证明卡片没有发出。此前 `{"code": 500}` 被当成明确
 	失败：释放预约 + 「重试」，跟随就会重发一次可能已生效的地点卡
 	（Issue #3450，与 #3446 的写响应升级、#3279 的保留 pending 同口径）。
+	限流（HTTP 429 / 业务码 9）和无法确认送达结果的响应同样保守保留预约。
 	"""
 	if not isinstance(response, dict):
 		return False
-	raw = response.get("code")
-	if raw is None or isinstance(raw, bool):
+	if not _response_status_is_normal(response):
 		return False
-	if isinstance(raw, int):
-		return raw != 0 and not 500 <= raw < 600
-	if isinstance(raw, str):
-		# 数字串形态的 5xx（"500" / "502"）同样是服务端错误，不按业务失败处理。
-		text = raw.strip()
-		if not text:
-			return False
-		return not (text.isdecimal() and 500 <= int(text) < 600)
-	return False
+	code = _parse_response_number(response.get("code"))
+	if code is None or code in (0, 9, 429):
+		return False
+	return not 500 <= code < 600
 
 
 def _friend_id_matches(item: dict[str, Any], friend_id: int) -> bool:
@@ -392,32 +418,53 @@ def location_cmd(ctx: click.Context, friend_id: int, yes: bool, dry_run: bool) -
 				hints={"next_actions": [hint_command(ctx, "hr chatmsg <friend_id>")]},
 			)
 			return
-		if not platform.is_success(result):
+		result_status_normal = (
+			_response_status_is_normal(result) if isinstance(result, dict) else True
+		)
+		if not platform.is_success(result) or not result_status_normal:
 			code, _message = platform.parse_error(result)
 			# 风控响应同样不能证明请求未发出；只有明确失败才释放预约（Issue #1644）。
-			if code != "ACTION_UNCONFIRMED" and code not in RISK_ERROR_BY_CODE:
-				if not _has_explicit_failure_code(result):
-					# 响应没有明确失败码时无法判定送达结果：保留 pending，
-					# 下一次调用由重复发送守卫拦住，不能边提示核对边删预约。
-					_fail(
-						ctx,
-						code="LOCATION_RESULT_UNKNOWN",
-						message="工作地点发送结果未确认，禁止自动重发",
-						details={"friend_id": friend_id, "sent": None},
-						hints={
-							"next_actions": [hint_command(ctx, "hr chatmsg <friend_id>")],
-							"operator_actions": ["先在官方页面或聊天记录核对地点卡是否已发出，不要自动重发"],
-						},
-					)
-					return
-				if not _release(ctx, cache, friend_id, cause_code=code):
-					return
+			if code in RISK_ERROR_BY_CODE or code == "ACTION_UNCONFIRMED":
+				handle_platform_error_output(
+					ctx,
+					"recruiter-location",
+					platform,
+					result,
+					fallback_message="工作地点发送失败",
+					write_response=True,
+				)
+				return
+			# 状态异常、响应无明确业务失败码，或已派发写请求的网络错误没有
+			# request_sent=False 证据时，无法判定送达结果：保留 pending，下一次
+			# 调用由重复发送守卫拦住，不能边提示核对边删预约。
+			if (
+				not result_status_normal
+				or not _has_explicit_failure_code(result)
+				or (
+					code in {"NETWORK_ERROR", "INTERNAL_ERROR"}
+					and not response_provably_unsent(result)
+				)
+			):
+				_fail(
+					ctx,
+					code="LOCATION_RESULT_UNKNOWN",
+					message="工作地点发送结果未确认，禁止自动重发",
+					details={**base, "sent": None, "job_id": job_id},
+					hints={
+						"next_actions": [hint_command(ctx, "hr chatmsg <friend_id>")],
+						"operator_actions": ["先在官方页面或聊天记录核对地点卡是否已发出，不要自动重发"],
+					},
+				)
+				return
+			if not _release(ctx, cache, friend_id, cause_code=code):
+				return
 			handle_platform_error_output(
 				ctx,
 				"recruiter-location",
 				platform,
 				result,
 				fallback_message="工作地点发送失败",
+				write_response=True,
 			)
 			return
 		raw_name = friend.get("name")
