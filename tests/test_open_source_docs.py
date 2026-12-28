@@ -222,7 +222,12 @@ def test_scripts_readme_indexes_every_script():
 	`quality_baseline.py` 这类最常用入口曾长期不在索引里，只能靠读源码发现。
 	"""
 	indexed = read("scripts/README.md")
-	scripts = sorted(path.name for path in (ROOT / "scripts").glob("*.py") if not path.name.startswith("_"))
+	scripts = sorted(
+		path.name
+		for pattern in ("*.py", "*.sh", "*.ps1")
+		for path in (ROOT / "scripts").glob(pattern)
+		if not path.name.startswith("_")
+	)
 	assert scripts
 	missing = [name for name in scripts if f"## {name}" not in indexed]
 	assert not missing, f"scripts/README.md 缺少脚本条目: {missing}"

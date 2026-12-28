@@ -326,6 +326,55 @@ def _sdist_member_paths(names: list[str], *, version: str) -> set[str]:
 	return paths
 
 
+def _duplicate_members(names: list[str]) -> list[str]:
+	"""列出归档内重复的成员名；重复项会让校验与安装看到不同内容。"""
+	seen: set[str] = set()
+	duplicates: list[str] = []
+	for name in names:
+		if name in seen and name not in duplicates:
+			duplicates.append(name)
+		seen.add(name)
+	return duplicates
+
+
+def _wheel_member_paths(names: list[str]) -> set[str]:
+	"""把 wheel 成员名转换为仓库根相对路径，忽略 dist-info 生成项。"""
+	paths: set[str] = set()
+	for name in names:
+		path = PurePosixPath(name)
+		if name.endswith("/") or not path.parts:
+			continue
+		parts = path.parts
+		if parts[0] == "boss_agent_cli":
+			paths.add("/".join(("src", *parts)))
+		elif not parts[0].startswith("boss_agent_cli-") and not parts[0].endswith(".dist-info"):
+			paths.add("/".join(parts))
+	return paths
+
+
+def check_wheel_completeness(wheel_names: list[str], tracked: set[str], *, version: str) -> dict[str, Any]:
+	"""要求每个 tracked 运行时模块都进入 wheel（反向完整性校验）。"""
+	required = {
+		path
+		for path in tracked
+		if path.startswith("src/boss_agent_cli/") and path.endswith(".py")
+	}
+	archived = _wheel_member_paths(wheel_names)
+	missing = sorted(required - archived)
+	if missing:
+		shown = ", ".join(missing[:_SDIST_MISSING_LIMIT])
+		if len(missing) > _SDIST_MISSING_LIMIT:
+			shown += f"；其余 {len(missing) - _SDIST_MISSING_LIMIT} 个已截断"
+		raise VerificationError(f"wheel 缺少 {len(missing)} 个运行时模块：{shown}")
+	return {
+		"ok": True,
+		"required_count": len(required),
+		"included_count": len(required & archived),
+		"missing_count": 0,
+		"missing": [],
+	}
+
+
 def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, version: str) -> dict[str, Any]:
 	"""要求所有 tracked 文件都进入 sdist，且不得混入被排除的文件（反向校验）。"""
 	archived = _sdist_member_paths(sdist_names, version=version)
@@ -370,9 +419,13 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		raise VerificationError("产物文件名与目标版本不一致")
 	member_names: list[str] = []
 	with zipfile.ZipFile(wheel) as archive:
-		for member in archive.infolist():
+		wheel_members = archive.infolist()
+		wheel_duplicates = _duplicate_members([item.filename for item in wheel_members])
+		if wheel_duplicates:
+			raise VerificationError(f"wheel 含重复成员：{', '.join(wheel_duplicates[:5])}")
+		for member in wheel_members:
 			check_member(member.filename, version, sdist=False, link=stat.S_ISLNK(member.external_attr >> 16))
-		member_names.extend(item.filename for item in archive.infolist())
+		member_names.extend(item.filename for item in wheel_members)
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:
 			raise VerificationError("wheel 缺少唯一的版本元数据")
@@ -381,6 +434,9 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		check_metadata(archive.read(metadata_name), version)
 	with tarfile.open(sdist) as archive:
 		members = archive.getmembers()
+		sdist_duplicates = _duplicate_members([item.name for item in members])
+		if sdist_duplicates:
+			raise VerificationError(f"源码包含重复成员：{', '.join(sdist_duplicates[:5])}")
 		for member in members:
 			check_member(member.name, version, sdist=True, link=not (member.isfile() or member.isdir()))
 		member_names.extend(item.name for item in members)
@@ -393,10 +449,13 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		with stream:
 			check_metadata(stream.read(), version)
 	sdist_member_names = [item.name for item in members]
+	wheel_member_names = [item.filename for item in wheel_members]
+	wheel_completeness = None
 	sdist_completeness = None
 	if root is not None:
 		tracked = tracked_files(root, timeout=timeout)
 		check_tracked_members(member_names, tracked, version=version)
+		wheel_completeness = check_wheel_completeness(wheel_member_names, tracked, version=version)
 		sdist_completeness = check_sdist_completeness(sdist_member_names, tracked, version=version)
 	files = []
 	for path in (wheel, sdist):
@@ -408,6 +467,8 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 	result: dict[str, Any] = {"wheel": str(wheel.resolve()), "files": files}
 	if sdist_completeness is not None:
 		result["sdist_completeness"] = sdist_completeness
+	if wheel_completeness is not None:
+		result["wheel_completeness"] = wheel_completeness
 	return result
 
 

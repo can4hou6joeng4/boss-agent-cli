@@ -71,6 +71,16 @@ uv run python scripts/verify_release.py --pypi-version 3.0.0 --python 3.11.15 --
 - 子进程失败时 `steps[].error` 带上 stderr 的有界尾部（末尾 12 行、单行 300 字符）；凭据先抹成 `[REDACTED]` 再截断（URL userinfo、无 scheme 的 `user:pass@host`、`token=` / `password=` 等键值与 Bearer 令牌）：刚发布后 PyPI 索引尚未传播与真实依赖冲突都表现为安装失败，只有 uv 自己的诊断能区分两者（Issue #1107）。
 - `_release_probe.py` 是安装验证使用的子进程探针，不是 `boss` 顶层命令。工具不代替 `quality_baseline.py`、smoke dry-run 或 fixture eval，也不会修改 GitHub/PyPI。
 
+## build_accepted_dist.sh
+
+从当前 `HEAD` 的 `git archive` 内容按目标 tag 的构建约束和 `SOURCE_DATE_EPOCH` 构建 wheel 与 sdist，再用 `release_receipt.py` 核对回执中的 SHA-256；不发布、不调用 GitHub/PyPI。发布 tag 前在新目录运行，与验收回执配套使用。
+
+```bash
+bash scripts/build_accepted_dist.sh vX.Y.Z dist/release-check
+```
+
+首个参数必须是带 `v` 的 tag，第二个参数是输出目录。回执或约束缺失、构建版本与 tag 不一致、或任一产物摘要不匹配都会以非零状态退出。
+
 ## smoke_p0.py
 P0 冒烟测试：以子进程依次运行 `boss doctor/status/search/detail` 四步，并校验 stdout JSON 信封契约（恰好含 `ok/schema_version/command/data/pagination/error/hints` 七键、exit code 与 `ok` 一致、错误信封含 `code`/`recoverable`/`recovery_action`）。已登录时 search/detail 步骤会真实触网。CI 与本地排障复用。
 
@@ -107,6 +117,10 @@ Windows PowerShell 等价入口：
 ```
 
 `--dry-run` 仅打印将执行的 JS payload 用于审阅，不连 CDP。
+
+## probe_recruiter_chat_frontend.ps1
+
+`probe_recruiter_chat_frontend.py` 的 Windows PowerShell 启动器：把参数转发给同目录的 Python 脚本，需先启动带 CDP 的招聘者浏览器会话。不要把输出发布到公开日志；仅用于本地诊断。
 
 ## capture_request_identity.py
 
