@@ -313,6 +313,34 @@ def test_logger_redacts_sensitive_values_inside_message(capsys):
 	assert "session=[REDACTED]" in captured.err
 
 
+@pytest.mark.parametrize(
+	"level",
+	["debug", "info", "warning", "error"],
+)
+def test_logger_strips_terminal_control_characters(capsys, level):
+	payload = "正常\x1b]0;pwned\x07\x1b[2J\x9b31m文本"
+	logger = Logger(level)
+	getattr(logger, level)(payload)
+
+	captured = capsys.readouterr()
+	assert captured.out == ""
+	assert captured.err.count("正常") == 1
+	assert captured.err.count("文本") == 1
+	assert all(char not in captured.err for char in ("\x1b", "\x07", "\x9b"))
+	assert "正常" in captured.err and "文本" in captured.err
+
+
+def test_logger_strips_controls_after_redaction(capsys):
+	Logger("info").info("token=\x1b[31msecret-token\x1b[0m email=/tmp/alice@example.com")
+
+	err = capsys.readouterr().err
+	assert "secret-token" not in err
+	assert "alice@example.com" not in err
+	assert "token=[REDACTED]" in err
+	assert "/tmp/[REDACTED]" in err
+	assert "\x1b" not in err
+
+
 def test_emit_success_redacts_sensitive_text_at_stdout_boundary(capsys):
 	emit_success("status", {"message": "token=secret-token", "cookie": "secret-cookie"}, identity=identity_for_name('status'))
 	captured = capsys.readouterr()
