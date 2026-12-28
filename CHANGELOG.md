@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/check_changed.py` 的 git 查询与每个增量检查现在都有默认 900 秒时长、单流 16 MiB 尾部输出上限和进程树回收上限；超时或输出超限会终止子进程并返回非零诊断，避免本地门禁被卡死。可通过 `--timeout` 或 `BOSS_CHECK_CHANGED_TIMEOUT` 调整，非正数或非有限值会被拒绝。
+
 ## [4.2.22] - 2026-12-28
 
 [4.2.22 发行说明 / Release notes](docs/releases/4.2.22.md)
