@@ -1428,7 +1428,10 @@ async def _stop_cli_process(
 
 def _terminate_async_process_tree(process: asyncio.subprocess.Process) -> None:
 	"""Kill an async CLI process and descendants without touching the browser."""
+	root_alive = getattr(process, "returncode", None) is None
 	if _is_windows_cli():
+		if not root_alive:
+			return
 		try:
 			subprocess.run(
 				["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -1441,14 +1444,23 @@ def _terminate_async_process_tree(process: asyncio.subprocess.Process) -> None:
 		except (OSError, subprocess.SubprocessError):
 			pass
 	else:
+		if not root_alive:
+			# The root may have exited while a forked descendant still owns the
+			# pipes.  Probe the dedicated process group first; if the group is
+			# already gone, never send a signal to a potentially reused PID.
+			try:
+				os.killpg(process.pid, 0)
+			except (OSError, ProcessLookupError):
+				return
 		try:
 			os.killpg(process.pid, signal.SIGKILL)
 		except (OSError, ProcessLookupError):
 			pass
-	try:
-		process.kill()
-	except (ProcessLookupError, OSError):
-		pass
+	if root_alive:
+		try:
+			process.kill()
+		except (ProcessLookupError, OSError):
+			pass
 
 
 def _cli_interrupt_signal() -> int:

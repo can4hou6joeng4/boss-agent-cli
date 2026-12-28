@@ -433,6 +433,40 @@ def test_async_timeout_kills_descendant_holding_pipes(tmp_path, monkeypatch):
 		pytest.fail(f"async descendant still alive after timeout cleanup: {pid}")
 
 
+@pytest.mark.parametrize("returncode", [0, -signal.SIGKILL])
+def test_async_tree_cleanup_skips_reused_pid_after_root_exit(monkeypatch, returncode):
+	"""已退出的 root 不得把复用 PID 当作仍归属的进程组。"""
+	process = MagicMock()
+	process.pid = 4321
+	process.returncode = returncode
+	killpg = MagicMock(side_effect=ProcessLookupError)
+	monkeypatch.setattr(mcp_server.os, "killpg", killpg)
+	monkeypatch.setattr(mcp_server, "_is_windows_cli", lambda: False)
+
+	mcp_server._terminate_async_process_tree(process)
+
+	killpg.assert_called_once_with(4321, 0)
+	process.kill.assert_not_called()
+
+
+def test_async_tree_cleanup_kills_live_group_after_root_exit(monkeypatch):
+	"""根进程退出但专属进程组仍存在时，仍需回收持管道的后代。"""
+	process = MagicMock()
+	process.pid = 4321
+	process.returncode = 0
+	killpg = MagicMock()
+	monkeypatch.setattr(mcp_server.os, "killpg", killpg)
+	monkeypatch.setattr(mcp_server, "_is_windows_cli", lambda: False)
+
+	mcp_server._terminate_async_process_tree(process)
+
+	assert killpg.call_args_list == [
+		((4321, 0),),
+		((4321, signal.SIGKILL),),
+	]
+	process.kill.assert_not_called()
+
+
 @pytest.mark.parametrize("may_write", [True, False])
 def test_sync_communicate_oserror_cleans_started_process(monkeypatch, may_write):
 	"""Popen 成功后读取管道失败，不能误报为启动失败或遗留子进程。"""
