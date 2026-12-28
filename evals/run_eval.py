@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import os
+import secrets
 import signal
 import shlex
 import subprocess
@@ -345,13 +346,152 @@ def main(argv: list[str] | None = None) -> int:
 
 # 读取线程排空已关闭管道时的短暂上限；进程树已终止，正常情况立即返回。
 _DRAIN_GRACE_SECONDS = 5.0
+# 清理逃逸后代时最多重复扫描的轮数，覆盖清理期间仍在派生的进程。
+_ESCAPED_CLEANUP_ROUNDS = 8
+# 标记匹配允许逃逸后代在清理期间继续派生；每轮都重扫环境标记，避免只扫首轮漏掉新后代。
+_RUN_MARKER_ENV = "BOSS_AGENT_EVAL_RUN_MARKER"
+
+
+def _snapshot_processes(*, include_environment: bool = False) -> list[tuple[int, int, int, str]]:
+	"""返回 (pid, ppid, pgid, command) 快照；ps 不可用或输出异常时返回空列表。"""
+	if os.name == "nt":
+		return []
+	try:
+		command = ["ps"]
+		if include_environment:
+			command.append("eww")
+		command.extend(["-Ao", "pid=,ppid=,pgid=,command="])
+		completed = subprocess.run(
+			command,
+			stdin=subprocess.DEVNULL,
+			stdout=subprocess.PIPE,
+			stderr=subprocess.DEVNULL,
+			text=True,
+			timeout=2,
+			check=False,
+		)
+	except (OSError, subprocess.SubprocessError):
+		return []
+	processes: list[tuple[int, int, int, str]] = []
+	for line in completed.stdout.splitlines():
+		parts = line.split(None, 3)
+		if len(parts) < 3:
+			continue
+		try:
+			pid, ppid, pgid = (int(part) for part in parts[:3])
+		except ValueError:
+			continue
+		if pid > 0:
+			processes.append((pid, ppid, pgid, parts[3] if len(parts) > 3 else ""))
+	return processes
+
+
+def _descendants_from_snapshot(
+	processes: list[tuple[int, int, int, str]],
+	seed_pids: set[int],
+	*,
+	root_pid: int,
+) -> set[int]:
+	"""在单份进程快照内展开 seed 的后代，并纳入仍在根进程组的进程。"""
+	parents = {pid: ppid for pid, ppid, _pgid, _command in processes}
+	discovered = set(seed_pids)
+	discovered.update(pid for pid, _ppid, pgid, _command in processes if pgid == root_pid)
+	changed = True
+	while changed:
+		changed = False
+		for pid, ppid in parents.items():
+			if pid not in discovered and ppid in discovered:
+				discovered.add(pid)
+				changed = True
+	return discovered
+
+
+def _kill_tracked_descendants(
+	root_pid: int,
+	run_marker: str | None = None,
+) -> None:
+	"""多轮重扫并 SIGKILL 逃逸后代，避免父进程已退出或清理期间继续派生而漏杀。
+
+	每轮先做一次带环境变量的快照，再在快照内展开全部后代；否则分别扫
+	root_pid 与 run_marker 会看到不同时间点的进程表，且每轮多次 ps 会显著拖慢
+	清理。标记扫描覆盖已 setsid 的后代；树展开覆盖其后代（包括尚未脱离原组的
+	子进程）。最多 ``_ESCAPED_CLEANUP_ROUNDS`` 轮，且每轮仅对本轮快照中仍存在、
+	尚未尝试过的 PID 发 SIGKILL。
+	"""
+	my_pid = os.getpid()
+	killed_pids: set[int] = set()
+	for _round_index in range(_ESCAPED_CLEANUP_ROUNDS):
+		processes = _snapshot_processes(include_environment=bool(run_marker))
+		if not processes:
+			break
+		seed_pids = {root_pid}
+		if run_marker:
+			marker_token = f"{_RUN_MARKER_ENV}={run_marker}"
+			seed_pids.update(
+				pid
+				for pid, _ppid, _pgid, command in processes
+				if marker_token in command and pid != my_pid and pid > 1
+			)
+		discovered = _descendants_from_snapshot(processes, seed_pids, root_pid=root_pid)
+		discovered.discard(root_pid)
+		discovered.discard(my_pid)
+		discovered.discard(1)
+		targets = discovered - killed_pids
+		if not targets:
+			break
+		killed_any = False
+		for pid in sorted(targets):
+			try:
+				os.kill(pid, signal.SIGKILL)
+				killed_any = True
+			except OSError:
+				pass
+		killed_pids.update(targets)
+		if not killed_any:
+			break
+		time.sleep(0.01)
+
+
+def _should_force_marker_scan(
+	timed_out: bool,
+	limit_exceeded: bool,
+	started_threads,
+	reader_threads,
+	wait_completed: bool,
+) -> bool:
+	"""判断清理时是否需要全量标记扫描。
+
+	快速正常路径（runner 已退出、I/O 线程已排空）不扫描，避免放大评测耗时；
+	超时、输出超限、线程启动失败或仍有线程存活时，可能遗留已 setsid 的后代，
+	必须启用标记扫描。
+	"""
+	return (
+		not wait_completed
+		or timed_out
+		or limit_exceeded
+		or any(thread.is_alive() for thread in started_threads)
+		or any(thread.is_alive() for thread in reader_threads)
+	)
+
+
+def _close_pipe_if_thread_finished(pipe, thread) -> None:
+	"""仅当对应 I/O 线程已结束时关闭管道；存活的读线程持有管道，同步 close 可能阻塞。"""
+	if pipe is None:
+		return
+	if thread is not None and thread.is_alive():
+		return
+	try:
+		pipe.close()
+	except OSError:
+		pass
 
 
 def _terminate_process_tree(process) -> None:
 	"""终止整棵进程树，尽力回收继承了输出管道的后代，避免 read 永久阻塞。
 
 	- POSIX：子进程以 start_new_session 运行，进程组 id 即其 pid；对进程组发
-	  SIGKILL 可回收所有后代。组已为空时 killpg 抛 ProcessLookupError，按竞态忽略。
+	  SIGKILL 可回收同组后代；对已通过追踪记录或 ps 可发现的后代继续多轮 SIGKILL，
+	  覆盖逃逸到新会话 / 新进程组的后代。组已为空时按竞态忽略。
 	- Windows：无法可靠枚举已退出父进程的后代，退回到 taskkill /T /F 的尽力清理，
 	  并记录该已知残留限制：父进程先退出时 /T 可能漏掉已孤立的后代（见测试说明）。
 	"""
@@ -372,10 +512,15 @@ def _terminate_process_tree(process) -> None:
 		except OSError:
 			pass
 		return
+	root_pid = process.pid
+	run_marker = getattr(process, "_eval_run_marker", None)
+	force_marker_scan = bool(getattr(process, "_eval_force_marker_scan", False))
 	try:
-		os.killpg(process.pid, signal.SIGKILL)
+		os.killpg(root_pid, signal.SIGKILL)
 	except OSError:
 		pass
+	if force_marker_scan:
+		_kill_tracked_descendants(root_pid, run_marker)
 
 
 def _read_stream(stream, chunks, limit, on_limit) -> None:
@@ -401,8 +546,13 @@ def _bounded_run(command, cwd, input_bytes, timeout, limit):
 	"""
 	if os.name == "nt":
 		creation_kwargs = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+		run_marker = None
 	else:
 		creation_kwargs = {"start_new_session": True}
+		run_marker = secrets.token_hex(16)
+		environment = dict(os.environ)
+		environment[_RUN_MARKER_ENV] = run_marker
+		creation_kwargs["env"] = environment
 
 	process = subprocess.Popen(
 		command,
@@ -412,6 +562,8 @@ def _bounded_run(command, cwd, input_bytes, timeout, limit):
 		stderr=subprocess.PIPE,
 		**creation_kwargs,
 	)
+	if run_marker:
+		process._eval_run_marker = run_marker
 
 	stdout_chunks: list[bytes] = []
 	stderr_chunks: list[bytes] = []
@@ -443,6 +595,7 @@ def _bounded_run(command, cwd, input_bytes, timeout, limit):
 
 	started_threads = []
 	timed_out = False
+	wait_completed = False
 	try:
 		try:
 			for thread in reader_threads:
@@ -453,10 +606,20 @@ def _bounded_run(command, cwd, input_bytes, timeout, limit):
 		except RuntimeError as error:
 			raise OSError("could not start runner I/O threads") from error
 		process.wait(timeout=timeout)
+		wait_completed = True
 	except subprocess.TimeoutExpired:
 		timed_out = True
 	finally:
 		# 父进程可能已退出但后代仍继承输出管道；终止整棵树以关闭管道并回收后代。
+		# 快速正常路径（未超时、读线程已排空）无需全量 ps 扫描，避免显著放大评测耗时。
+		if run_marker:
+			process._eval_force_marker_scan = _should_force_marker_scan(
+				timed_out=timed_out,
+				limit_exceeded=limit_exceeded.is_set(),
+				started_threads=started_threads,
+				reader_threads=reader_threads,
+				wait_completed=wait_completed,
+			)
 		_terminate_process_tree(process)
 		try:
 			process.wait()
@@ -466,12 +629,9 @@ def _bounded_run(command, cwd, input_bytes, timeout, limit):
 		for thread in started_threads:
 			thread.join(timeout=_DRAIN_GRACE_SECONDS)
 
-		for pipe in (process.stdin, process.stdout, process.stderr):
-			try:
-				if pipe is not None:
-					pipe.close()
-			except OSError:
-				pass
+		_close_pipe_if_thread_finished(process.stdin, writer_thread)
+		_close_pipe_if_thread_finished(process.stdout, reader_threads[0])
+		_close_pipe_if_thread_finished(process.stderr, reader_threads[1])
 
 	if limit_exceeded.is_set():
 		raise RunnerOutputLimitError(exceeded_stream[0], limit)
