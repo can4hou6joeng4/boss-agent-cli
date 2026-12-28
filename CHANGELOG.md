@@ -24,6 +24,7 @@
 - `boss_clean`、`boss_watch_run` 与 `boss_agent_stop` 的 MCP 中断恢复文案现在只指向对应的本机状态；`boss_agent_stop` 无输出时不再断言停止闩锁已写入。
 - `scripts/verify_release.py` 的命令超时清理现在会捕获进程组终止与 Windows `taskkill` 的失败竞态，并为清理阶段的 `communicate()` 与进程回收设置固定宽限，避免后代持有输出管道时再次挂死或丢失 `VerificationError`。
 - 搜索详情筛选命中平台风控或请求停止异常时不再等待同批已阻塞的在途请求，立即停止调度并快速返回；正常路径仍等待全部详情完成。
+- `scripts/package_portable.py` 执行 `uv build --wheel` 时默认受 600 秒时长、1 MiB/流输出尾部与进程树回收约束；超时或失败会保留旧便携包并报告脱敏后的有界诊断，可用 `--timeout` 或 `BOSS_PORTABLE_BUILD_TIMEOUT` 调整。
 
 ### Changed
 

@@ -126,7 +126,6 @@ def test_build_wheel_timeout_raises_structured_error(monkeypatch, tmp_path: Path
 		module._build_wheel(project_root, "1.13.1", timeout=0.1)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX process group semantics")
 def test_build_wheel_timeout_terminates_descendant_holding_pipes(monkeypatch, tmp_path: Path) -> None:
 	module = _load_package_module()
 	project_root = _portable_project(tmp_path)
