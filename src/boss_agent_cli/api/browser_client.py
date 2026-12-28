@@ -231,11 +231,13 @@ _FETCH_SCRIPT = r"""
 					// rate-limit signal (the response may be attacker-controlled).
 					let secureFinalUrl = false;
 					try {
-						const finalUrl = new URL(resp.url || '');
-						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
+						const finalUrl = new URL(String(resp.url || ''));
+						const rawHost = finalUrl.hostname.toLowerCase();
+						const host = rawHost.replace(/\.$/, '');
 						secureFinalUrl = finalUrl.protocol === 'https:'
 							&& !finalUrl.username && !finalUrl.password
 							&& (!finalUrl.port || finalUrl.port === '443')
+							&& !rawHost.endsWith('..')
 							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
 					} catch (_) {
 						secureFinalUrl = false;
