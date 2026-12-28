@@ -50,6 +50,10 @@ _STOKEN_GENERATION_WAIT = 2  # stoken 生成等待（秒）
 _SESSION_FINISH_SECONDS = 20
 _HOME_NAV_RETRIES = 2  # 首页导航超时后的重试次数（含首次）
 
+
+class _UnsafeHomeNavigationError(RuntimeError):
+	"""首页导航落到非 HTTPS BOSS 页面。"""
+
 _PLATFORM_BROWSER_CONFIG: dict[str, dict[str, str]] = {
 	"zhipin": {
 		"login_page_url": LOGIN_PAGE_URL,
@@ -311,10 +315,15 @@ def _warm_home_for_runtime(page: Any, home_url: str, *, stage: str, is_cdp: bool
 	for attempt in range(_HOME_NAV_RETRIES):
 		try:
 			page.goto(home_url, wait_until="domcontentloaded", timeout=_NAV_TIMEOUT_MS)
+			page_url = getattr(page, "url", "")
+			if isinstance(page_url, str) and page_url and not is_secure_zhipin_url(page_url):
+				raise _UnsafeHomeNavigationError("首页导航最终地址不是受信任的 HTTPS BOSS 地址")
 			_raise_if_security_page(page, is_cdp=is_cdp)
 			loaded = True
 			break
 		except PlatformRiskError:
+			raise
+		except _UnsafeHomeNavigationError:
 			raise
 		except Exception as e:
 			_raise_if_security_page(page, is_cdp=is_cdp)
@@ -329,6 +338,9 @@ def _warm_home_for_runtime(page: Any, home_url: str, *, stage: str, is_cdp: bool
 		# Expected on zhipin (long-polling). Do not dump to TTY for normal users.
 		_browser_diag(f"[boss] {stage}：首页未进入 networkidle（{e}），继续提取凭证")
 	_raise_if_security_page(page, is_cdp=is_cdp)
+	page_url = getattr(page, "url", "")
+	if isinstance(page_url, str) and page_url and not is_secure_zhipin_url(page_url):
+		raise _UnsafeHomeNavigationError("首页导航最终地址不是受信任的 HTTPS BOSS 地址")
 	return loaded
 
 
@@ -872,7 +884,7 @@ def login_via_cdp(
 			or (not created_page and page_ready and not _credential_string(all_cookies.get("__zp_stoken__")))
 		):
 			# 页面必须就绪才 evaluate；单独保留页面来源，不能把早期 jar 快照当兜底。
-			page_stoken = _credential_string(_extract_stoken(page))
+			page_stoken = _credential_string(_extract_stoken(page, origin=HOME_URL.rstrip("/")))
 		# 复用既有页签时页面已启动完，只能有界等它自己发一条业务请求。
 		identity_capture.wait_for_identity(_PAGE_IDENTITY_WAIT_MS)
 		page_identity = identity_capture.result()
@@ -1152,7 +1164,7 @@ def login_via_browser(
 				# 首页成功加载才对其 evaluate 提取 stoken；否则回退到 cookie jar，
 				# 避免页面卡在导航中导致 page.evaluate 永久挂起。提取本身也是
 				# evaluate：失败时按 refresh_stoken 口径回退 cookie jar（Issue #2304）。
-				stoken = (_extract_stoken(page) if home_loaded else "") or cookies.get("__zp_stoken__", "")
+				stoken = (_extract_stoken(page, origin=HOME_URL.rstrip("/")) if home_loaded else "") or cookies.get("__zp_stoken__", "")
 			else:
 				stoken = ""
 			# stoken 提取的 evaluate 会让页面继续处理排队响应，监听器可能刚刚锁存
@@ -1246,7 +1258,7 @@ def refresh_stoken_via_cdp(
 		home_loaded = _warm_home_for_runtime(page, HOME_URL, stage="刷新 stoken", is_cdp=True)
 		time.sleep(_STOKEN_GENERATION_WAIT)
 		_raise_if_security_page(page, is_cdp=True)
-		stoken = _extract_stoken(page) if home_loaded else ""
+		stoken = _extract_stoken(page, origin=HOME_URL.rstrip("/")) if home_loaded else ""
 		if not stoken:
 			for cookie in ctx.cookies():
 				if cookie.get("name") == "__zp_stoken__" and _is_cookie_domain(
@@ -1290,12 +1302,15 @@ def refresh_stoken(cookies: dict[str, Any], user_agent: str) -> str:
 		)
 		context = browser.new_context(user_agent=user_agent)
 		context.add_cookies(
-			[{"name": name, "value": value, "domain": ".zhipin.com", "path": "/"} for name, value in cookies.items()]
+			[
+				{"name": name, "value": value, "domain": ".zhipin.com", "path": "/", "secure": True}
+				for name, value in cookies.items()
+			]
 		)
 		page = context.new_page()
 		try:
 			home_loaded = _warm_home_for_runtime(page, HOME_URL, stage="刷新 stoken")
-			stoken = _extract_stoken(page) if home_loaded else ""
+			stoken = _extract_stoken(page, origin=HOME_URL.rstrip("/")) if home_loaded else ""
 			if not stoken:
 				candidate = _jar_stoken(context)
 				# 注入的旧 cookies 里本就有 __zp_stoken__：兜底读回同一个值说明页面
