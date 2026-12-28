@@ -235,11 +235,13 @@ _FETCH_SCRIPT = r"""
 						const authorityMatch = rawFinalUrl.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i);
 						const hasRawUserinfo = authorityMatch !== null && authorityMatch[1].includes('@');
 						const finalUrl = new URL(rawFinalUrl);
-						const host = finalUrl.hostname.toLowerCase().replace(/\.$/, '');
+						const rawHost = finalUrl.hostname.toLowerCase();
+						const host = rawHost.replace(/\.$/, '');
 						secureFinalUrl = finalUrl.protocol === 'https:'
 							&& !hasRawUserinfo
 							&& !finalUrl.username && !finalUrl.password
 							&& (!finalUrl.port || finalUrl.port === '443')
+							&& !rawHost.endsWith('..')
 							&& (host === 'zhipin.com' || host.endsWith('.zhipin.com'));
 					} catch (_) {
 						secureFinalUrl = false;

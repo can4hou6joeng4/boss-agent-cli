@@ -49,6 +49,7 @@ process.stdout.write(JSON.stringify(response));
 		"https://user:pass@www.zhipin.com/redirect",
 		"https://@www.zhipin.com/redirect",
 		"https://:@www.zhipin.com/redirect",
+		"https://www.zhipin.com../redirect",
 		"https://www.zhipin.com:8443/redirect",
 	],
 )
