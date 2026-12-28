@@ -19,6 +19,8 @@
 ### Changed
 
 - 中英文 README 增加无需登录的城市列表示例，展示终端、JSON 与 MCP 三种入口如何读取同一份数据。
+- CI 与发布/预热工作流统一固定 uv `0.13.12`；pre-commit 的 ruff 钩子使用 `uv run --locked`，避免本地与 CI 工具链漂移。
+- `publish-pypi` 在仍使用 `PYPI_API_TOKEN` 时不再申请闲置的 `id-token: write` 权限，待迁移 trusted publishing 时再恢复。
 - `clean --all` 会删除防重记录并可能造成重复招呼或发送的风险，已在命令帮助、schema、MCP 工具描述与中英文文档中明确披露。
 - 英文贡献指南的检查矩阵补齐 MCP 服务端文件，MCP 中英文 README 的 Ruff 检查范围与仓库质量基线保持一致。
 - 发布工作流的五个 job 都设置了 `timeout-minutes`（`preflight` 30 分钟，其余发布与分发任务各 15 分钟），避免异常挂起长期占用 runner 或卡住发版。
