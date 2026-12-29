@@ -108,7 +108,7 @@ const switchConversation = async (friendData, targetFriendId, switchTimeoutMs, r
 		geekList.geekClick(friendData);
 		log.push('geekClick called');
 	} catch (e) {
-		return {ok: false, error: 'geekClick threw: ' + e.message, log};
+		return {ok: false, error: 'geekClick threw', log};
 	}
 
 	const deadline = Date.now() + switchTimeoutMs;
@@ -447,7 +447,7 @@ if (editor.conversationLoading$) {
 }
 editor.draft[editor.uniqueId] = args.content;
 input.innerHTML = escaped;
-try { editor.handleKeyup({ key: '', keyCode: 0, preventDefault: () => {}, stopPropagation: () => {} }); } catch (e) { log.push('handleKeyup threw: ' + e.message); }
+try { editor.handleKeyup({ key: '', keyCode: 0, preventDefault: () => {}, stopPropagation: () => {} }); } catch (e) { log.push('handleKeyup threw'); }
 // 页面在自己的 input 回调里异步清 disabled：固定等 150ms 在慢页面/慢机器上会
 // 误判为「编辑器不可用」并放弃发送。改为有上限的轮询，仍不强制清除 disabled。
 const readyStartedAt = Date.now();
@@ -467,7 +467,7 @@ try {
 	const ret = editor.sendText();
 	log.push('sendText returned ' + (ret === undefined ? 'undefined' : String(ret)));
 } catch (e) {
-	return {ok: false, error: 'sendText threw: ' + e.message, log};
+	return {ok: false, error: 'sendText threw', log};
 }
 await sleep(args.postSendUiWaitMs);
 return {ok: true, log};
@@ -503,7 +503,7 @@ try {
 } catch (e) {
 	// handleExChange 抛错时请求可能已经发出：不能当成「确定未发送」的普通失败，
 	// 自动化会把它放回 pending 并在下一轮重发（Issue #990）。
-	return {ok: false, action_interrupted: true, error: 'handleExChange threw: ' + e.message, log, componentName: args.componentName};
+	return {ok: false, action_interrupted: true, error: 'handleExChange threw', log, componentName: args.componentName};
 }
 
 await sleep(args.preConfirmUiWaitMs);
@@ -784,7 +784,7 @@ class BossRecruiterClient(_BaseHttpClient):
 				"ok": False,
 				"error": "browser action interrupted; outcome unknown",
 				"action_interrupted": True,
-				"log": [f"EXCEPTION {type(exc).__name__}: {exc}"],
+				"log": [f"EXCEPTION {type(exc).__name__}"],
 			}, []
 		result = capture.get("value") if isinstance(capture, dict) else capture
 		events = cast("list[dict[str, Any]]", capture.get("events", []) if isinstance(capture, dict) else [])
