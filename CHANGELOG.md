@@ -10,6 +10,7 @@
 - MCP 子 CLI 错误信封拒绝非对象 `pagination` 和未知 `error` 顶层字段，保留 `details` 扩展。
 - MCP 子 CLI 拒绝任意层级的重复 JSON 对象键，避免错误码或重放安全字段被后值覆盖。
 - CDP 登录复用在多个浏览器 context 存在不同 `wt2` 时拒绝选择，消除 context 顺序导致的账号混淆。
+- CDP stoken 刷新在返回前复核 context 登录账号，检测换号或歧义时拒绝保存。
 
 ## [4.2.25] - 2026-12-29
 
