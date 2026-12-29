@@ -67,6 +67,30 @@ def test_valid_error_envelope_retains_recovery_fields():
 	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
 
 
+@pytest.mark.parametrize("pagination", [[], "bad", 1])
+def test_malformed_pagination_degrades_to_cli_error(pagination):
+	wire = _success_wire(pagination=pagination)
+	result = mcp_server._parse_cli_output(("wizard",), wire, "", returncode=0, may_write=False)
+	assert result["ok"] is False
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["replay_safe"] is True
+
+
+def test_error_unknown_field_degrades_to_cli_error():
+	error = {
+		"code": "INVALID_PARAM",
+		"message": "参数无效",
+		"recoverable": False,
+		"recovery_action": "修正参数",
+		"secret": "leak",
+	}
+	wire = _success_wire(ok=False, error=error)
+	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	assert result["ok"] is False
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert "secret" not in result["error"]
+
+
 @pytest.mark.parametrize("code", [
 	"ACTION_UNCONFIRMED",
 	"RESUME_ACCEPT_RESULT_UNKNOWN",
