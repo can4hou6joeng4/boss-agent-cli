@@ -208,10 +208,13 @@ class AuthManager:
 		"""用 TokenStore 的 CAS 写回刷新结果，兼容旧的测试替身。"""
 		if getattr(type(self._store), "save_if_current", None) is not None:
 			return self._store.save_if_current(expected, replacement)
-		if self._store.load() != expected:
-			return False
-		self._store.save(replacement)
-		return True
+		# 旧测试替身没有 CAS 方法时，仍需把比较和写入放在同一把短锁内；
+		# 否则兼容路径会重新引入 latest→save 的 TOCTOU。
+		with self._store.refresh_lock():
+			if self._store.load() != expected:
+				return False
+			self._store.save(replacement)
+			return True
 
 	def login(
 		self,

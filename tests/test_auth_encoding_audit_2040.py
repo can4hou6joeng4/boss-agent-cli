@@ -162,6 +162,46 @@ def test_token_store_save_if_current_serializes_login_save(tmp_path, monkeypatch
 	assert store.load() == login
 
 
+def test_auth_manager_refresh_fallback_keeps_compare_and_save_under_lock(tmp_path) -> None:
+	class _Store:
+		def __init__(self) -> None:
+			self.token = {"cookies": {"wt2": "old"}, "stoken": "old"}
+			self.entered = 0
+			self.saved_under_lock = False
+
+		class _Lock:
+			def __init__(self, store: "_Store") -> None:
+				self.store = store
+
+			def __enter__(self) -> None:
+				self.store.entered += 1
+
+			def __exit__(self, *args: Any) -> None:
+				self.store.entered -= 1
+
+		def refresh_lock(self) -> _Lock:
+			return self._Lock(self)
+
+		def load(self) -> dict[str, Any]:
+			assert self.entered == 1
+			return self.token.copy()
+
+		def save(self, token: dict[str, Any]) -> None:
+			self.saved_under_lock = self.entered == 1
+			self.token = token
+
+	store = _Store()
+	manager = AuthManager(tmp_path)
+	manager._store = store
+
+	old = {"cookies": {"wt2": "old"}, "stoken": "old"}
+	new = {"cookies": {"wt2": "old"}, "stoken": "new"}
+
+	assert manager._save_refresh_token(old, new) is True
+	assert store.saved_under_lock is True
+	assert store.token == new
+
+
 def test_force_refresh_cas_serializes_logout_without_restoring_session(tmp_path, monkeypatch) -> None:
 	from boss_agent_cli.auth import manager as manager_module
 
