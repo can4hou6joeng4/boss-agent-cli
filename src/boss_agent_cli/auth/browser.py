@@ -1300,6 +1300,12 @@ def refresh_stoken_via_cdp(
 				):
 					stoken = cookie.get("value", "")
 					break
+		if expected_wt2 is not None:
+			_cookies, refreshed_wt2 = _unique_primary_cookie(
+				ctx, cookie_domain="zhipin.com", success_cookie="wt2"
+			)
+			if refreshed_wt2 != expected_wt2:
+				reject("CDP 刷新期间 context 登录账号发生变化，拒绝保存 stoken")
 	finally:
 		if page is not None:
 			with suppress(Exception):
