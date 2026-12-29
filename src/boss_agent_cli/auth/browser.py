@@ -29,6 +29,7 @@ from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
 from boss_agent_cli.output import redact_sensitive_text
+from boss_agent_cli.services.text_files import strip_control
 
 if TYPE_CHECKING:
 	from boss_agent_cli.api.client import PlatformRiskError
@@ -312,7 +313,7 @@ def _browser_diag(message: str) -> None:
 	"""Diagnostic browser messages: debug by default; stderr only when BOSS_BROWSER_VERBOSE=1."""
 	# 诊断文本先过统一脱敏边界，再进 stdlib logger 与 stderr：即使未来有人把
 	# 凭据形态的值拼进诊断，也不会绕过全项目一致的 redact_sensitive_text 口径。
-	message = redact_sensitive_text(message)
+	message = strip_control(redact_sensitive_text(message))
 	_logger.debug(message)
 	if os.environ.get("BOSS_BROWSER_VERBOSE", "").strip() in {"1", "true", "yes", "on"}:
 		print(message, file=sys.stderr)
