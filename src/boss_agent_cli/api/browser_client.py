@@ -741,6 +741,7 @@ class BrowserSession:
 			cookies = self._context.cookies()
 			if not isinstance(cookies, (list, tuple)):
 				return None
+			values: set[str] = set()
 			for cookie in cookies:
 				if not isinstance(cookie, dict):
 					return None
@@ -754,7 +755,11 @@ class BrowserSession:
 				value = cookie.get("value")
 				if not isinstance(value, str) or not value:
 					return None
-				return value
+				values.add(value)
+			if len(values) > 1:
+				return None
+			if values:
+				return next(iter(values))
 		except Exception as exc:  # pragma: no cover - 取决于实时 CDP 状态
 			self._log(f"[boss] 读取复用 context 的 cookie 失败：{type(exc).__name__}")
 			return None
