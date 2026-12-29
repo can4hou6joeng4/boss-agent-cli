@@ -58,6 +58,34 @@ HOME_URL = "https://www.zhipin.com/"
 # is_secure_zhipin_url 来自 api.browser_urls 的精确 hostname + HTTPS 校验（单一实现，避免多处漂移）。
 
 
+def _unsafe_initial_request_url(url: object) -> bool:
+	"""Return whether an absolute request target is unsafe before browser fetch.
+
+	Relative URLs are resolved by the already-validated BOSS page and remain useful
+	for internal callers. Any absolute or scheme-relative target must pass the same
+	HTTPS, host, userinfo and port checks used for final response URLs.
+	"""
+	if not isinstance(url, str):
+		return True
+	# Chromium trims surrounding ASCII whitespace and strips C0 controls while
+	# parsing fetch URLs. Reject those inputs instead of validating a different
+	# string than the browser will actually request.
+	if not url or url != url.strip() or any(ord(char) < 0x20 or ord(char) == 0x7F for char in url):
+		return True
+	# WHATWG URL parsing treats leading backslashes and ``///host`` like a
+	# network-path reference. Python's urlsplit classifies those as relative,
+	# so reject them before Chromium can reinterpret the target cross-origin.
+	if url.startswith(("//", "/\\", "\\")):
+		return True
+	try:
+		parsed = urlsplit(url)
+	except (TypeError, ValueError):
+		return True
+	if not parsed.scheme and not parsed.netloc:
+		return False
+	return not is_secure_zhipin_url(url)
+
+
 def _find_reusable_zhipin_page(context: Any) -> Any | None:
 	"""在用户 context 已打开的页面里找第一个 zhipin 页复用，找不到返回 None。"""
 	for page in getattr(context, "pages", None) or []:
@@ -959,6 +987,11 @@ class BrowserSession:
 	def request(
 		self, method: str, url: str, *, params: dict[str, Any] | None = None, data: dict[str, Any] | None = None
 	) -> dict[str, Any]:
+		# Fetch uses credentials, page identity headers and the current trace ID.
+		# Reject an unsafe absolute target before starting a browser or evaluating JS;
+		# the response-stage guard cannot undo credentials already sent (Issue #3531).
+		if _unsafe_initial_request_url(url):
+			return self._not_sent_response(reason="unsafe_initial_url")
 		self._ensure_started()
 		self._raise_if_security_page()
 		endpoint = endpoint_for_request(method, url)
@@ -1132,18 +1165,25 @@ class BrowserSession:
 		}
 
 	@staticmethod
-	def _not_sent_response() -> dict[str, Any]:
+	def _not_sent_response(*, reason: str | None = None) -> dict[str, Any]:
 		"""请求在写出前失败：平台侧确定没有副作用，读 / 写都可安全重试。
 
 		与 httpx 通道的 ``_UNSENT_TRANSPORT_ERRORS`` 同口径：确定未发出的失败
 		不能报成不可重放的 ``ACTION_UNCONFIRMED``（Issue #2380）。
 		"""
+		details: dict[str, Any] = {
+			"outcome": "not_sent",
+			"request_sent": False,
+			"replay_safe": True,
+		}
+		if reason is not None:
+			details["reason"] = reason
 		return {
 			"code": -1,
 			"message": "浏览器通道在请求发出前中断，平台侧未收到请求；可安全重试",
 			"zpData": {},
 			"__cli_error_code__": "NETWORK_ERROR",
-			"__cli_error_details__": {"outcome": "not_sent", "request_sent": False, "replay_safe": True},
+			"__cli_error_details__": details,
 		}
 
 	@staticmethod
