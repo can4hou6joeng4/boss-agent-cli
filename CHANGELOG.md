@@ -9,6 +9,7 @@
 - doctor 的 CDP 诊断不再输出 WebSocket path 或 query token。
 - doctor live probe 普通失败详情不再回显求职者或招聘者接口的原始平台消息。
 - MCP CLI 错误恢复性现在遵循错误码登记表，结果未知时继续收紧为不可恢复。
+- CDP / JavaScript 诊断不再回显原始页面或协议异常文本。
 
 ## [4.2.24] - 2026-12-29
 
