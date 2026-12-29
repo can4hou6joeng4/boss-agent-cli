@@ -67,10 +67,15 @@ def _unsafe_initial_request_url(url: object) -> bool:
 	"""
 	if not isinstance(url, str):
 		return True
+	# Chromium trims surrounding ASCII whitespace and strips C0 controls while
+	# parsing fetch URLs. Reject those inputs instead of validating a different
+	# string than the browser will actually request.
+	if not url or url != url.strip() or any(ord(char) < 0x20 or ord(char) == 0x7F for char in url):
+		return True
 	# WHATWG URL parsing treats leading backslashes and ``///host`` like a
 	# network-path reference. Python's urlsplit classifies those as relative,
 	# so reject them before Chromium can reinterpret the target cross-origin.
-	if url.startswith(("//", "\\")):
+	if url.startswith(("//", "/\\", "\\")):
 		return True
 	try:
 		parsed = urlsplit(url)

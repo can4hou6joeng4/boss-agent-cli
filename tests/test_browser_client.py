@@ -43,8 +43,11 @@ def test_browser_session_defaults():
 		"https://www.zhipin.com:8443/wapi/zpgeek/friend/add.json",
 		"https://www.zhipin.com..../wapi/zpgeek/friend/add.json",
 		"https://[::1/wapi/zpgeek/friend/add.json",
+		"https:////evil.example/wapi/zpgeek/friend/add.json",
 		"///evil.example/wapi/zpgeek/friend/add.json",
 		"\\evil.example\\wapi\\zpgeek\\friend\\add.json",
+		" https://evil.example/wapi/zpgeek/friend/add.json",
+		"/\\evil.example\\wapi\\zpgeek\\friend\\add.json",
 	],
 )
 def test_request_rejects_unsafe_absolute_initial_url_before_browser_use(url):
@@ -66,6 +69,19 @@ def test_request_rejects_unsafe_absolute_initial_url_before_browser_use(url):
 	session._ensure_started.assert_not_called()
 	session._raise_if_security_page.assert_not_called()
 	session._send_fetch.assert_not_called()
+
+
+def test_request_unsafe_initial_url_does_not_echo_query():
+	secret_url = "https://evil.example/wapi/test?wt2=private-cookie"
+	session = BrowserSession(cookies={"wt2": "private"}, user_agent="UA")
+	session._ensure_started = MagicMock()
+	session._raise_if_security_page = MagicMock()
+	session._send_fetch = MagicMock()
+
+	response = session.request("POST", secret_url)
+
+	assert "private-cookie" not in str(response)
+	assert secret_url not in str(response)
 
 
 def test_request_allows_trusted_absolute_initial_url():
