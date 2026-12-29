@@ -937,6 +937,12 @@ def test_pages_artifact_name_is_unique_per_run_attempt():
 	assert workflow["jobs"]["deploy"]["environment"]["name"] == "github-pages"
 
 
+def test_pages_deploy_is_limited_to_master():
+	"""手动重跑也只能把主线 demo 发布到公开 Pages。"""
+	workflow = load_yaml(".github/workflows/pages.yml")
+	assert workflow["jobs"]["deploy"]["if"] == "github.ref == 'refs/heads/master'"
+
+
 def test_release_workflow_does_not_restore_caches():
 	"""发布构建不吃缓存：master 上的 CI 写入的缓存会被带进持有 PyPI 令牌的环境。"""
 	steps = _workflow_steps(".github/workflows/release.yml")
