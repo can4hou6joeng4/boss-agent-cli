@@ -931,6 +931,8 @@ def _valid_cli_error_metadata(error: dict[str, Any]) -> bool:
 	spec = ERROR_CODES.get(code) if isinstance(code, str) else None
 	if spec is None or type(error.get("recoverable")) is not bool:
 		return False
+	if spec.get("replay_safe") is False and error["recoverable"] is not False:
+		return False
 	recovery_action = error.get("recovery_action")
 	if not isinstance(recovery_action, str) or not recovery_action.strip():
 		return False

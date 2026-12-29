@@ -226,6 +226,32 @@ def test_non_replay_safe_registered_error_accepts_strict_false(code):
 	"UNKNOWN",
 	"LOCAL_STATE_WRITE_FAILED",
 ])
+def test_non_replay_safe_registered_error_rejects_recoverable_true(code):
+	error = {
+		"code": code,
+		"message": "结果未确认",
+		"recoverable": True,
+		"recovery_action": "重试",
+		"details": {
+			"replay_safe": True,
+			"request_sent": False,
+			"outcome_unknown": False,
+		},
+	}
+	wire = _success_wire(ok=False, error=error)
+	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["replay_safe"] is False
+
+
+@pytest.mark.parametrize("code", [
+	"ACTION_UNCONFIRMED",
+	"RESUME_ACCEPT_RESULT_UNKNOWN",
+	"GREET_RESULT_UNKNOWN",
+	"LOCATION_RESULT_UNKNOWN",
+	"UNKNOWN",
+	"LOCAL_STATE_WRITE_FAILED",
+])
 def test_non_replay_safe_registered_error_requires_details_object(code):
 	error = {
 		"code": code,
