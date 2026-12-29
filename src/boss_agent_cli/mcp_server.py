@@ -878,6 +878,7 @@ def _spawn_failure(args: tuple[str, ...], exc: OSError) -> dict[str, Any]:
 
 
 _CLI_ENVELOPE_KEYS = frozenset({"ok", "schema_version", "command", "data", "pagination", "error", "hints"})
+_CLI_ERROR_KEYS = frozenset({"code", "message", "recoverable", "recovery_action", "details"})
 
 
 def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
@@ -887,6 +888,8 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 		return False
 	ok = payload["ok"]
 	if returncode is not None and returncode != (0 if ok else 1):
+		return False
+	if payload["pagination"] is not None and not isinstance(payload["pagination"], dict):
 		return False
 	error = payload["error"]
 	if ok:
@@ -909,6 +912,8 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 
 
 def _valid_cli_error_metadata(error: dict[str, Any]) -> bool:
+	if not set(error).issubset(_CLI_ERROR_KEYS):
+		return False
 	code = error.get("code")
 	spec = ERROR_CODES.get(code) if isinstance(code, str) else None
 	if spec is None or type(error.get("recoverable")) is not bool:

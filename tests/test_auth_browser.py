@@ -869,6 +869,33 @@ def test_probe_reused_session_skips_non_zhipin_and_evaluate_failure():
 	assert _probe_reused_session(page, platform="zhipin") == "unverified"
 
 
+def test_probe_reused_session_redacts_control_characters_in_logger(monkeypatch):
+	from boss_agent_cli.auth.browser import _probe_reused_session
+
+	page = MagicMock()
+	page.evaluate.side_effect = RuntimeError("\x1b]0;spoof\x07 token=abc123\x00")
+	with patch("boss_agent_cli.auth.browser._logger") as logger:
+		assert _probe_reused_session(page, platform="zhipin") == "unverified"
+	message = logger.debug.call_args.args[1]
+	assert message == "]0;spoof token=[REDACTED]"
+	assert "\x1b" not in message and "\x07" not in message and "\x00" not in message
+
+
+def test_capture_identity_redacts_control_characters_in_logger(monkeypatch):
+	from boss_agent_cli.auth.browser import _capture_identity_from_probe_page
+
+	page = MagicMock()
+	page.url = ""
+	page.goto.side_effect = RuntimeError("\x1b[31m token=abc123\x1b[0m\x00")
+	context = MagicMock()
+	context.new_page.return_value = page
+	with patch("boss_agent_cli.auth.browser._logger") as logger:
+		assert _capture_identity_from_probe_page(context, HOME_URL) == {}
+	message = logger.info.call_args.args[1]
+	assert message == "[31m token=[REDACTED]"
+	assert "\x1b" not in message and "\x00" not in message
+
+
 @pytest.mark.parametrize("jar_stoken", [None, "stale-stoken"])
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
@@ -1109,3 +1136,25 @@ def test_browser_diag_preserves_message_when_verbose_off(monkeypatch, capsys):
 	monkeypatch.delenv("BOSS_BROWSER_VERBOSE", raising=False)
 	_browser_diag("导航失败 token=abc123")
 	assert capsys.readouterr().err == ""
+
+
+def test_browser_diag_strips_control_characters_before_logger(monkeypatch):
+	"""诊断写入 logger 前剥离 ESC/OSC/CSI/C0，避免控制序列进入日志。"""
+	monkeypatch.delenv("BOSS_BROWSER_VERBOSE", raising=False)
+	message = "导航\x1b]0;spoof\x07\x1b[2J\x00失败 token=abc123"
+	with patch("boss_agent_cli.auth.browser._logger") as logger:
+		_browser_diag(message)
+	cleaned = logger.debug.call_args.args[0]
+	assert cleaned == "导航]0;spoof[2J失败 token=[REDACTED]"
+	assert all(ord(char) >= 0x20 or char in "\t\n" for char in cleaned)
+
+
+def test_browser_diag_strips_control_characters_from_verbose_stderr(monkeypatch, capsys):
+	"""verbose stderr 同样不允许外部页面文本注入终端控制序列。"""
+	monkeypatch.setenv("BOSS_BROWSER_VERBOSE", "1")
+	_browser_diag("导航\x1b]8;;https://evil.example\x07链接\x1b[31m token=abc123\x1b[0m")
+	err = capsys.readouterr().err
+	assert "\x1b" not in err
+	assert "\x07" not in err
+	assert "abc123" not in err
+	assert "[REDACTED]" in err
