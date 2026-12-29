@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from boss_agent_cli.auth.identity import account_fingerprint
-from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.auth.manager import AuthManager, AuthRequired
 from boss_agent_cli.auth.token_store import TokenStore
 
 
@@ -254,6 +254,110 @@ def test_force_refresh_cas_serializes_logout_without_restoring_session(tmp_path,
 	assert not logout_thread.is_alive()
 	assert errors == []
 	assert original_load() is None
+
+
+def test_force_refresh_flight_lock_deduplicates_browser_refresh(tmp_path, monkeypatch) -> None:
+	from boss_agent_cli.auth import manager as manager_module
+
+	store = TokenStore(tmp_path / "auth")
+	store.save({"cookies": {"wt2": "old"}, "stoken": "old", "user_agent": "ua"})
+	first_browser_started = threading.Event()
+	release_first_browser = threading.Event()
+	call_count = 0
+	count_lock = threading.Lock()
+
+	def refresh(cookies: Any, user_agent: Any) -> str:
+		nonlocal call_count
+		with count_lock:
+			call_count += 1
+		first_browser_started.set()
+		assert release_first_browser.wait(5)
+		return "fresh"
+
+	monkeypatch.setattr(manager_module, "probe_cdp", lambda *args, **kwargs: False)
+	monkeypatch.setattr(manager_module, "refresh_stoken", refresh)
+	monkeypatch.setattr(manager_module, "refresh_stoken_via_cdp", refresh)
+	managers = [AuthManager(tmp_path), AuthManager(tmp_path)]
+	errors: list[BaseException] = []
+
+	def run(manager: AuthManager) -> None:
+		try:
+			manager.force_refresh()
+		except BaseException as error:
+			errors.append(error)
+
+	first = threading.Thread(target=run, args=(managers[0],))
+	second = threading.Thread(target=run, args=(managers[1],))
+	first.start()
+	assert first_browser_started.wait(5)
+	second.start()
+	second.join(0.2)
+	assert second.is_alive()
+	release_first_browser.set()
+	first.join(5)
+	second.join(5)
+
+	assert not first.is_alive()
+	assert not second.is_alive()
+	assert errors == []
+	assert call_count == 1
+	expected = {"cookies": {"wt2": "old"}, "stoken": "fresh", "user_agent": "ua"}
+	assert store.load() == expected
+	assert managers[0]._token == expected
+	assert managers[1]._token == expected
+
+
+def test_force_refresh_logout_does_not_restore_in_memory_token(tmp_path, monkeypatch) -> None:
+	from boss_agent_cli.auth import manager as manager_module
+
+	store = TokenStore(tmp_path / "auth")
+	current = {"cookies": {"wt2": "old"}, "stoken": "old", "user_agent": "ua"}
+	store.save(current)
+	monkeypatch.setattr(manager_module, "probe_cdp", lambda *args, **kwargs: False)
+	monkeypatch.setattr(manager_module, "refresh_stoken", lambda *args, **kwargs: "fresh")
+	monkeypatch.setattr(manager_module, "refresh_stoken_via_cdp", lambda *args, **kwargs: "fresh")
+	manager = AuthManager(tmp_path)
+	cas_returned = threading.Event()
+	release_cache_update = threading.Event()
+	original_save_refresh = manager._save_refresh_token
+
+	def delayed_save_refresh(expected: dict[str, Any], replacement: dict[str, Any]) -> bool:
+		result = original_save_refresh(expected, replacement)
+		cas_returned.set()
+		assert release_cache_update.wait(5)
+		return result
+
+	monkeypatch.setattr(manager, "_save_refresh_token", delayed_save_refresh)
+	errors: list[BaseException] = []
+
+	def refresh() -> None:
+		try:
+			manager.force_refresh()
+		except BaseException as error:
+			errors.append(error)
+
+	def logout() -> None:
+		try:
+			manager.logout()
+		except BaseException as error:
+			errors.append(error)
+
+	refresh_thread = threading.Thread(target=refresh)
+	refresh_thread.start()
+	assert cas_returned.wait(5)
+	logout_thread = threading.Thread(target=logout)
+	logout_thread.start()
+	release_cache_update.set()
+	refresh_thread.join(5)
+	logout_thread.join(5)
+
+	assert not refresh_thread.is_alive()
+	assert not logout_thread.is_alive()
+	assert errors == []
+	assert store.load() is None
+	assert manager._token is None
+	with pytest.raises(AuthRequired):
+		manager.get_token()
 
 
 # ── Issue #2043：connect 之后、主 try 之前的失败同样收尾 driver ───────
