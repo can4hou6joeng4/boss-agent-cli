@@ -22,6 +22,11 @@ from boss_agent_cli.api.browser_client import (
 	_cdp_evaluate_in_chat_tab,
 	_cdp_evaluate_with_chat_events_in_chat_tab,
 )
+from boss_agent_cli.api.recruiter_client import (
+	_EXCHANGE_ACTION_JS,
+	_SEND_MESSAGE_ACTION_JS,
+	_CHAT_FRONTEND_HELPERS_JS,
+)
 from boss_agent_cli.api.endpoints_loader import EndpointSpec
 
 _WRITE_URL = "https://www.zhipin.com/wapi/zpgeek/friend/add.json"
@@ -317,6 +322,11 @@ def test_chat_frontend_action_log_does_not_echo_cdp_error_payload(tmp_path: Path
 	assert result["log"] == ["EXCEPTION RuntimeError"]
 	assert "synthetic-private-page-value" not in str(result)
 	client.close()
+
+
+def test_chat_frontend_scripts_do_not_echo_javascript_exception_messages() -> None:
+	for script in (_CHAT_FRONTEND_HELPERS_JS, _SEND_MESSAGE_ACTION_JS, _EXCHANGE_ACTION_JS):
+		assert "e.message" not in script
 
 
 def test_chat_events_serialization_failure_is_not_dispatched(monkeypatch: pytest.MonkeyPatch) -> None:
