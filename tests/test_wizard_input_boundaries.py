@@ -138,6 +138,55 @@ def test_candidate_search_unencodable_query_is_nonrecoverable_invalid_param():
 	assert exc_info.value.recoverable is False
 
 
+@pytest.mark.parametrize(
+	"action_name, inputs",
+	[
+		("recruiter_reply", {"friend_id": 42, "message": "bad-\udcff"}),
+		("recruiter_resume", {"geek_id": "geek-\udcff", "job_id": "job-1"}),
+	],
+)
+def test_recruiter_unencodable_inputs_are_not_retried_or_sent(tmp_path, action_name, inputs):
+	action_calls = 0
+	platform_calls = 0
+
+	def recruiter_factory(*args, **kwargs):
+		nonlocal platform_calls
+		platform_calls += 1
+		raise AssertionError("不可编码招聘者输入不应构造平台")
+
+	def action(context, action_inputs, prior):
+		nonlocal action_calls
+		action_calls += 1
+		return DEFAULT_ACTIONS[action_name](context, action_inputs, prior)
+
+	context = ActionContext(
+		data_dir=tmp_path,
+		platform="zhipin",
+		role="recruiter",
+		logger=Logger(),
+		recruiter_factory=recruiter_factory,
+	)
+	plan = WorkflowPlan(
+		role="recruiter",
+		platform="zhipin",
+		goal=action_name,
+		inputs=inputs,
+		requested_steps=(action_name,),
+		mode="headless",
+	)
+
+	with WorkflowStore(tmp_path) as store:
+		run = WorkflowRunner(store, {action_name: action}).run(
+			plan, context, run_id=f"unencodable-{action_name}", max_retries=2
+		)
+
+	assert run["status"] == "failed"
+	assert run["error"]["code"] == "INVALID_PARAM"
+	assert run["error"]["recoverable"] is False
+	assert action_calls == 1
+	assert platform_calls == 0
+
+
 def test_export_rejects_blocked_parent_before_search(tmp_path, monkeypatch):
 	monkeypatch.setattr(actions, "execute_candidate_search", _search_must_not_run)
 	blocker = tmp_path / "blocker"
