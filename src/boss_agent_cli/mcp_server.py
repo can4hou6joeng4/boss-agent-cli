@@ -944,7 +944,11 @@ def _valid_cli_error_metadata(error: dict[str, Any]) -> bool:
 		if replay_safe is True:
 			if details.get("request_sent") is not False:
 				return False
-			if "outcome_unknown" in details and details["outcome_unknown"] is not False:
+			if details.get("outcome_unknown") is not False:
+				return False
+			if code == "LOCAL_STATE_WRITE_FAILED" and any(
+				details.get(key) is True for key in ("sent", "applied", "greeted")
+			):
 				return False
 	if "outcome_unknown" in details:
 		outcome_unknown = details["outcome_unknown"]
