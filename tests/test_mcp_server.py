@@ -1276,7 +1276,7 @@ def test_run_boss_export_empty_url_reaches_cli_dedicated_error(mock_run, monkeyp
 			"error": {
 				"code": "INVALID_PARAM",
 				"message": "--url 的值不能为空",
-				"recoverable": True,
+				"recoverable": False,
 				"recovery_action": "boss export <query> 或 boss export --url <搜索页URL>",
 			},
 			"hints": {"next_actions": []},

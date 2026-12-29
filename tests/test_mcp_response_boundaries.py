@@ -382,7 +382,7 @@ def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) 
 		from boss_agent_cli import mcp_server
 
 		case = sys.argv[1]
-		invalid = {"outcome_unknown": 0, "replay_safe": "false", "request_sent": 0}
+		invalid = {"outcome_unknown": False, "replay_safe": "false", "request_sent": 0}
 		override = {"outcome_unknown": False, "replay_safe": True, "request_sent": False}
 		cases = {
 		    "action-default": ("ACTION_UNCONFIRMED", invalid, False),
@@ -400,7 +400,7 @@ def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) 
 		original_fallback = mcp_server.serialization_failure_envelope
 		for degraded in (False, True):
 		    counts = {"boundary": 0, "serializer": 0, "fallback": 0}
-		    error = None if ok else {"code": code, "message": "合成错误说明", "recoverable": False,
+		    error = None if ok else {"code": code, "message": "合成错误说明", "recoverable": code == "NETWORK_ERROR",
 		               "recovery_action": "合成恢复说明", "details": details}
 		    if isinstance(error, dict) and details is None:
 		        error.pop("details")
@@ -463,11 +463,12 @@ def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) 
 	assert wire["ok"] is False and degraded["is_error"] is True
 	assert wire["error"]["code"] == "INTERNAL_ERROR"
 	expected = {
-		"action-default": {"outcome_unknown": True, "replay_safe": False},
-		"local-default": {"replay_safe": False},
+		"action-default": {"outcome_unknown": False, "replay_safe": False},
+		"local-default": {"outcome_unknown": False, "replay_safe": False},
 		"action-override": {"outcome_unknown": False, "replay_safe": True, "request_sent": False},
 		"local-override": {"outcome_unknown": False, "replay_safe": True, "request_sent": False},
 		"network-unsent": {"request_sent": False},
+		"invalid-markers": {"outcome_unknown": False},
 	}.get(case, {})
 	assert wire["error"].get("details", {}) == expected
 	assert all(type(value) is bool for value in wire["error"].get("details", {}).values())

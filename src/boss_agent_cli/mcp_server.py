@@ -895,19 +895,37 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 		return False
 	if not isinstance(error, dict):
 		return False
+	if not _valid_cli_error_metadata(error):
+		return False
 	code = error.get("code")
 	message = error.get("message")
-	recovery_action = error.get("recovery_action")
 	details = error.get("details")
 	return (
 		isinstance(code, str)
 		and bool(code.strip())
 		and isinstance(message, str)
-		and type(error.get("recoverable")) is bool
-		and "recovery_action" in error
-		and (recovery_action is None or (isinstance(recovery_action, str) and bool(recovery_action.strip())))
 		and ("details" not in error or isinstance(details, dict))
 	)
+
+
+def _valid_cli_error_metadata(error: dict[str, Any]) -> bool:
+	code = error.get("code")
+	spec = ERROR_CODES.get(code) if isinstance(code, str) else None
+	if spec is None or type(error.get("recoverable")) is not bool:
+		return False
+	recovery_action = error.get("recovery_action")
+	if not isinstance(recovery_action, str) or not recovery_action.strip():
+		return False
+	details = error.get("details")
+	if not isinstance(details, dict):
+		return True
+	if "outcome_unknown" in details:
+		outcome_unknown = details["outcome_unknown"]
+		if type(outcome_unknown) is not bool:
+			return False
+		if outcome_unknown is True and error["recoverable"]:
+			return False
+	return True
 
 
 def _supported_child(args: tuple[str, ...], payload: dict[str, Any]) -> bool:
