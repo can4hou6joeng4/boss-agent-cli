@@ -149,6 +149,7 @@ def test_invalid_search_url_rejected_before_platform(tmp_path, monkeypatch, sear
 		)
 
 	assert caught.value.code == "INVALID_PARAM"
+	assert caught.value.recoverable is False
 
 
 def test_blank_search_url_rejected_before_platform(tmp_path, monkeypatch):
@@ -160,6 +161,7 @@ def test_blank_search_url_rejected_before_platform(tmp_path, monkeypatch):
 		)
 
 	assert caught.value.code == "INVALID_PARAM"
+	assert caught.value.recoverable is False
 
 
 # ── candidate_search：preset ──────────────────────────────────────
@@ -211,6 +213,7 @@ def test_blank_preset_rejected_before_platform(tmp_path, monkeypatch):
 		)
 
 	assert caught.value.code == "INVALID_PARAM"
+	assert caught.value.recoverable is False
 
 
 def test_search_without_any_source_still_requires_query(tmp_path, monkeypatch):
