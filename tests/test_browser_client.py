@@ -1180,3 +1180,26 @@ def test_pick_chat_target_ws_skips_non_dict_entries():
 	]
 
 	assert _pick_chat_target(payload) == "ws://127.0.0.1:9222/devtools/page/abc"
+@pytest.mark.parametrize("final_url", ["http://www.zhipin.com/wapi/test", "https://evil.example/wapi/test"])
+@pytest.mark.parametrize("status", [403, 429])
+def test_fetch_script_rejects_unsafe_final_url_before_status_classification(tmp_path, final_url, status):
+	"""不安全终址即使返回 403/429，也不能伪装成平台风控或限流。"""
+	node = shutil.which("node")
+	if node is None:
+		pytest.skip("此离线 JavaScript 回归需要 Node")
+	probe = f"""
+globalThis.fetch = async () => ({{
+	status: {status}, url: {json.dumps(final_url)},
+	headers: {{get: () => 'text/html'}},
+	text: async () => '<html><title>受限</title></html>'
+}});
+const response = await ({_FETCH_SCRIPT})({{method:'GET', url:'/test', timeoutMs:100}});
+process.stdout.write(JSON.stringify(response));
+"""
+	path = tmp_path / f"unsafe-final-url-{status}.mjs"
+	path.write_text(probe, encoding="utf-8")
+	result = subprocess.run([node, str(path)], capture_output=True, text=True, timeout=30, check=True)
+	response = json.loads(result.stdout)
+	assert response["__cli_unsafe_final_url__"] is True
+	assert response["code"] == -1
+	assert response["code"] not in (9, 36)
