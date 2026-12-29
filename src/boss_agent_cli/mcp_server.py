@@ -918,7 +918,16 @@ def _valid_cli_error_metadata(error: dict[str, Any]) -> bool:
 		return False
 	details = error.get("details")
 	if not isinstance(details, dict):
-		return True
+		return spec.get("replay_safe") is not False
+	if spec.get("replay_safe") is False:
+		replay_safe = details.get("replay_safe")
+		if type(replay_safe) is not bool:
+			return False
+		if replay_safe is True:
+			if details.get("request_sent") is not False:
+				return False
+			if "outcome_unknown" in details and details["outcome_unknown"] is not False:
+				return False
 	if "outcome_unknown" in details:
 		outcome_unknown = details["outcome_unknown"]
 		if type(outcome_unknown) is not bool:

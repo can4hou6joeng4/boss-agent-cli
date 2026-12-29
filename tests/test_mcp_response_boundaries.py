@@ -383,10 +383,11 @@ def test_parser_to_real_handler_fallback_preserves_registry_evidence(case: str) 
 
 		case = sys.argv[1]
 		invalid = {"outcome_unknown": False, "replay_safe": "false", "request_sent": 0}
+		registered_invalid = {"outcome_unknown": False, "replay_safe": False, "request_sent": 0}
 		override = {"outcome_unknown": False, "replay_safe": True, "request_sent": False}
 		cases = {
-		    "action-default": ("ACTION_UNCONFIRMED", invalid, False),
-		    "local-default": ("LOCAL_STATE_WRITE_FAILED", invalid, False),
+		    "action-default": ("ACTION_UNCONFIRMED", registered_invalid, False),
+		    "local-default": ("LOCAL_STATE_WRITE_FAILED", registered_invalid, False),
 		    "action-override": ("ACTION_UNCONFIRMED", override, False),
 		    "local-override": ("LOCAL_STATE_WRITE_FAILED", override, False),
 		    "no-evidence": ("INVALID_PARAM", None, False),
