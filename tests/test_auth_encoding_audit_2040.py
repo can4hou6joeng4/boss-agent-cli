@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -96,6 +97,123 @@ def test_force_refresh_still_writes_when_session_unchanged(tmp_path, monkeypatch
 	loaded = store.load()
 	assert loaded is not None and loaded["stoken"] == "fresh-stoken"
 	assert loaded["cookies"] == {"wt2": "abc"}
+
+
+def test_token_store_save_if_current_is_atomic_compare_and_write(tmp_path) -> None:
+	store = TokenStore(tmp_path / "auth")
+	old = {"cookies": {"wt2": "old"}, "stoken": "old"}
+	new = {"cookies": {"wt2": "old"}, "stoken": "new"}
+	other = {"cookies": {"wt2": "other"}, "stoken": "login"}
+	store.save(old)
+
+	assert store.save_if_current(old, new) is True
+	assert store.load() == new
+	assert store.save_if_current(old, other) is False
+	assert store.load() == new
+
+
+def test_token_store_save_and_clear_share_refresh_lock(tmp_path, monkeypatch) -> None:
+	store = TokenStore(tmp_path / "auth")
+	store.save({"cookies": {"wt2": "old"}, "stoken": "old"})
+	lock_depths: list[int] = []
+	original_save = store.save
+
+	def observe_save(token: dict[str, Any]) -> None:
+		lock_depths.append(getattr(store._lock_state, "depth", 0))
+		original_save(token)
+
+	monkeypatch.setattr(store, "save", observe_save)
+	store.save({"cookies": {"wt2": "new"}, "stoken": "new"})
+	assert lock_depths == [0, 1]
+	with store.refresh_lock():
+		store.save({"cookies": {"wt2": "nested"}, "stoken": "nested"})
+	assert lock_depths[-1] == 1
+
+
+def test_token_store_save_if_current_serializes_login_save(tmp_path, monkeypatch) -> None:
+	store = TokenStore(tmp_path / "auth")
+	old = {"cookies": {"wt2": "old"}, "stoken": "old"}
+	refreshed = {"cookies": {"wt2": "old"}, "stoken": "refreshed"}
+	login = {"cookies": {"wt2": "new"}, "stoken": "login"}
+	store.save(old)
+	compare_started = threading.Event()
+	release_compare = threading.Event()
+	original_load = store.load
+
+	def blocked_load() -> dict[str, Any] | None:
+		compare_started.set()
+		assert release_compare.wait(5)
+		return original_load()
+
+	monkeypatch.setattr(store, "load", blocked_load)
+	result: list[bool] = []
+	cas_thread = threading.Thread(target=lambda: result.append(store.save_if_current(old, refreshed)))
+	cas_thread.start()
+	assert compare_started.wait(5)
+	login_thread = threading.Thread(target=lambda: store.save(login))
+	login_thread.start()
+	release_compare.set()
+	cas_thread.join(5)
+	login_thread.join(5)
+
+	assert not cas_thread.is_alive()
+	assert not login_thread.is_alive()
+	assert result == [True]
+	assert store.load() == login
+
+
+def test_force_refresh_cas_serializes_logout_without_restoring_session(tmp_path, monkeypatch) -> None:
+	from boss_agent_cli.auth import manager as manager_module
+
+	store = TokenStore(tmp_path / "auth")
+	current = {"cookies": {"wt2": "old"}, "stoken": "old", "user_agent": "ua"}
+	store.save(current)
+	compare_started = threading.Event()
+	release_compare = threading.Event()
+	original_load = store.load
+	load_count = 0
+
+	def blocked_load() -> dict[str, Any] | None:
+		nonlocal load_count
+		load_count += 1
+		if load_count == 3:
+			compare_started.set()
+			assert release_compare.wait(5)
+		return original_load()
+
+	monkeypatch.setattr(store, "load", blocked_load)
+	monkeypatch.setattr(manager_module, "probe_cdp", lambda *args, **kwargs: None)
+	monkeypatch.setattr(manager_module, "refresh_stoken", lambda *args, **kwargs: "fresh")
+	monkeypatch.setattr(manager_module, "refresh_stoken_via_cdp", lambda *args, **kwargs: "fresh")
+	manager = AuthManager(tmp_path)
+	manager._store = store
+	errors: list[BaseException] = []
+
+	def refresh() -> None:
+		try:
+			manager.force_refresh()
+		except BaseException as error:
+			errors.append(error)
+
+	def logout() -> None:
+		try:
+			manager.logout()
+		except BaseException as error:
+			errors.append(error)
+
+	refresh_thread = threading.Thread(target=refresh)
+	refresh_thread.start()
+	assert compare_started.wait(5)
+	logout_thread = threading.Thread(target=logout)
+	logout_thread.start()
+	release_compare.set()
+	refresh_thread.join(5)
+	logout_thread.join(5)
+
+	assert not refresh_thread.is_alive()
+	assert not logout_thread.is_alive()
+	assert errors == []
+	assert original_load() is None
 
 
 # ── Issue #2043：connect 之后、主 try 之前的失败同样收尾 driver ───────

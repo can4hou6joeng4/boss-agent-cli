@@ -5,6 +5,7 @@ import os
 import platform
 import re
 import shutil
+import threading
 import time
 from base64 import urlsafe_b64encode
 from contextlib import contextmanager
@@ -59,6 +60,7 @@ class TokenStore:
 		self._session_path = self._auth_dir / "session.enc"
 		self._salt_path = self._auth_dir / "salt"
 		self._lock_path = self._auth_dir / "refresh.lock"
+		self._lock_state = threading.local()
 		for path in (self._salt_path, self._session_path):
 			# 只收紧普通文件：符号链接不能跟随（Issue #2206）。
 			tighten_private_file(path)
@@ -126,7 +128,9 @@ class TokenStore:
 		# salt 决定 session.enc 的派生密钥；共享实现保证首个写入者获胜，
 		# 读取失败时不会用新 salt 覆盖旧密文（Issue #1633 / #1688）。
 		try:
-			return load_or_create_private_salt(self._auth_dir)
+			return load_or_create_private_salt(
+				self._auth_dir, lock_held=getattr(self._lock_state, "depth", 0) > 0
+			)
 		except RuntimeError as exc:
 			# salt 路径是目录 / FIFO / 长度异常时共享实现抛 RuntimeError。status /
 			# doctor 等命令没有 AI 侧的转换，裸异常会变成 traceback 或可重试的
@@ -151,6 +155,10 @@ class TokenStore:
 		return urlsafe_b64encode(key)
 
 	def save(self, token_data: dict[str, Any]) -> None:
+		if getattr(self._lock_state, "depth", 0) == 0:
+			with self.refresh_lock():
+				self.save(token_data)
+			return
 		fernet = Fernet(self._derive_key())
 		# cookie / stoken 值可能含孤立代理字符（非法 UTF-8 字节经 surrogateescape
 		# 解码，Issue #1918 已认定可达）。严格编码会抛 UnicodeEncodeError，被登录
@@ -160,6 +168,21 @@ class TokenStore:
 		plaintext = json.dumps(token_data, ensure_ascii=False).encode("utf-8", "backslashreplace")
 		encrypted = fernet.encrypt(plaintext)
 		write_private_bytes(self._session_path, encrypted)
+
+	def save_if_current(
+		self, expected: dict[str, Any], replacement: dict[str, Any]
+	) -> bool:
+		"""在刷新锁内以 CAS 方式写入 replacement。"""
+		if getattr(self._lock_state, "depth", 0) > 0:
+			if self.load() != expected:
+				return False
+			self.save(replacement)
+			return True
+		with self.refresh_lock():
+			if self.load() != expected:
+				return False
+			self.save(replacement)
+			return True
 
 	def load(self) -> dict[str, Any] | None:
 		"""读取登录态；只有文件缺失才按未登录处理。
@@ -184,6 +207,10 @@ class TokenStore:
 
 	def clear(self) -> None:
 		"""删除 session.enc 文件（保留 salt 供下次登录复用）"""
+		if getattr(self._lock_state, "depth", 0) == 0:
+			with self.refresh_lock():
+				self.clear()
+			return
 		self._session_path.unlink(missing_ok=True)
 
 	@contextmanager
@@ -200,7 +227,11 @@ class TokenStore:
 		while True:
 			with exclusive_file_lock(self._lock_path) as acquired:
 				if acquired:
-					yield
+					self._lock_state.depth = getattr(self._lock_state, "depth", 0) + 1
+					try:
+						yield
+					finally:
+						self._lock_state.depth -= 1
 					return
 			if time.monotonic() >= deadline:
 				raise RefreshLockBusy(f"另一个进程正在刷新登录态，等待 {_LOCK_TIMEOUT:g} 秒仍未释放锁")

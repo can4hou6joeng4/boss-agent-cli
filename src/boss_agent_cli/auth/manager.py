@@ -200,6 +200,19 @@ class AuthManager:
 		value = cookies.get("wt2")
 		return account_fingerprint(str(value)) if value else ""
 
+	def _save_token(self, token: dict[str, Any]) -> None:
+		with self._store.refresh_lock():
+			self._store.save(token)
+
+	def _save_refresh_token(self, expected: dict[str, Any], replacement: dict[str, Any]) -> bool:
+		"""用 TokenStore 的 CAS 写回刷新结果，兼容旧的测试替身。"""
+		if getattr(type(self._store), "save_if_current", None) is not None:
+			return self._store.save_if_current(expected, replacement)
+		if self._store.load() != expected:
+			return False
+		self._store.save(replacement)
+		return True
+
 	def login(
 		self,
 		*,
@@ -243,7 +256,7 @@ class AuthManager:
 			self._logger.info("强制 CDP 模式，跳过 Cookie 提取")
 			token = self._cdp_login(cdp_url=cdp_url, timeout=timeout, reuse_existing=reuse_existing)
 			method = "CDP 扫码"
-			self._store.save(token)
+			self._save_token(token)
 			self._token = token
 			return {**token, "_method": method}
 
@@ -256,7 +269,7 @@ class AuthManager:
 			token = extract_cookies(cookie_source, platform=self._platform)
 		if token and self._has_primary_cookie(token):
 			if self._verify_cookie(token):
-				self._store.save(token)
+				self._save_token(token)
 				self._token = token
 				self._logger.info("Cookie 提取成功，已保存")
 				return {**token, "_method": "Cookie 提取"}
@@ -282,7 +295,7 @@ class AuthManager:
 				self._logger.info(f"CDP 登录失败（{e}），降级到 patchright")
 			else:
 				method = "CDP 扫码"
-				self._store.save(token)
+				self._save_token(token)
 				self._token = token
 				return {**token, "_method": method}
 		else:
@@ -302,7 +315,7 @@ class AuthManager:
 			self._record_cdp_risk_lock(cdp_url, error=error)
 			raise
 		method = "扫码登录"
-		self._store.save(token)
+		self._save_token(token)
 		self._token = token
 		return {**token, "_method": method}
 
@@ -328,7 +341,7 @@ class AuthManager:
 				self._record_cdp_risk_lock(error=error)
 			raise
 		self._check_cdp_login_risk_lock(None)
-		self._store.save(token)
+		self._save_token(token)
 		self._token = token
 		return {**token, "_method": "常用 Chrome 授权导入"}
 
@@ -340,7 +353,7 @@ class AuthManager:
 		token = parse_curl_auth(command)
 		if not self._verify_cookie(token):
 			raise AuthRequired("导入登录态未通过验证")
-		self._store.save(token)
+		self._save_token(token)
 		self._token = token
 		return {**token, "_method": "cURL 导入"}
 
@@ -471,81 +484,46 @@ class AuthManager:
 				if not isinstance(cookies, dict):
 					# 本地登录态结构漂移：不要发起刷新再被兜成泛化的「刷新失败」。
 					raise TokenRefreshFailed("本地登录态缺少 cookies，无法刷新，请重新登录")
-				self._logger.info("Token 过期，正在静默刷新...")
-				try:
-					# 按来源策略优先复用 CDP；风险仍须原样停止，不保证平台接受。
-					if policy.allows(CHANNEL_CDP) and probe_cdp(cdp_url):
-						expected_wt2 = cookies.get("wt2")
-						if not isinstance(expected_wt2, str) or not expected_wt2.strip():
-							raise TokenRefreshFailed(
-								"本地登录态缺少有效的 wt2，无法确认 CDP 账号，拒绝刷新 stoken"
-							)
-						self._logger.info("检测到 CDP，使用 CDP 刷新 stoken")
-						new_stoken = refresh_stoken_via_cdp(
-							cdp_url,
-							policy=policy,
-							expected_wt2=expected_wt2,
-						)
-					elif not policy.allow_browser_launch:
-						raise BrowserSourceUnavailable(
-							policy,
-							attempted=(CHANNEL_CDP,) if policy.allows(CHANNEL_CDP) else (),
-							detail="stoken 刷新不会降级到 headless",
-						)
-					else:
-						self._logger.info("CDP 不可用，降级到 headless 刷新 stoken")
-						new_stoken = refresh_stoken(
-							cookies,
-							current.get("user_agent", ""),
-						)
-					if not isinstance(new_stoken, str) or not new_stoken.strip():
-						# 刷新通道返回空值（headless 首页迟迟不产出 stoken）：不能把
-						# 空串存进登录态覆盖旧 stoken，否则之后所有请求都拿空凭证
-						# 打平台、重试到预算耗尽（Issue #1305）。
-						raise TokenRefreshFailed("Token 刷新失败：刷新通道未返回 stoken，请重新登录")
-					previous_stoken = current.get("stoken")
-					if isinstance(previous_stoken, str) and previous_stoken and new_stoken == previous_stoken:
-						# 两条刷新通道在首页未加载时都会从 cookie jar 兜底读取，jar 里
-						# 可能仍是刷新前的旧值（CDP 是用户浏览器既有会话，headless 是
-						# 注入的旧 cookies）。把刚被平台拒绝的同一个 stoken 当成功写回，
-						# 调用方会继续拿它重试（Issue #2091）。
+			self._logger.info("Token 过期，正在静默刷新...")
+			try:
+				# 按来源策略优先复用 CDP；风险仍须原样停止，不保证平台接受。
+				if policy.allows(CHANNEL_CDP) and probe_cdp(cdp_url):
+					expected_wt2 = cookies.get("wt2")
+					if not isinstance(expected_wt2, str) or not expected_wt2.strip():
 						raise TokenRefreshFailed(
-							"Token 刷新失败：刷新通道返回的仍是原 stoken，请重新登录"
+						"本地登录态缺少有效的 wt2，无法确认 CDP 账号，拒绝刷新 stoken"
 						)
-					refreshed = {**current, "stoken": new_stoken}
-					# 登录 / 导入保存不持刷新锁（Issue #2042）：刷新走 CDP / headless
-					# 需要数秒，期间另一个进程可能已完成登录并写入全新会话。此时刷新
-					# 得到的新 stoken 属于快照里的旧账号，无条件写回会把新登录的整个
-					# jar 换回旧 cookies（换账号时尤其危险）。写回前重新读取，发现会话
-					# 已变就放弃写回、直接采纳对方写入的版本。
-					latest = self._store.load()
-					if latest != current:
-						self._token = latest
-						return
-					self._store.save(refreshed)
-					self._token = refreshed
-				except PlatformRiskError as error:
-					self._record_cdp_risk_lock(cdp_url, error=error, token=current)
-					raise
-				except BrowserSourceUnavailable:
-					raise
-				except TokenRefreshFailed:
-					# 刷新链里已经明确失败（例如返回空 stoken），不要二次包装。
-					raise
-				except ProxyConfigurationError:
-					# 代理环境变量非法是确定性配置错误：包装成可重试的
-					# TOKEN_REFRESH_FAILED 只会诱导重试，保留 typed error 交给
-					# 命令层统一映射 INVALID_PARAM（Issue #1423）。
-					raise
-				except OSError:
-					# 刷新本身可能已经成功，失败点是本地登录态落盘（权限 / 磁盘满）：
-					# 包装成可恢复的 TokenRefreshFailed 会让命令层提示重新登录，而重登
-					# 仍会卡在同一次保存上（Issue #1479）。原样上抛，由命令层映射为
-					# 不可重试的 LOCAL_IO_ERROR；网络类 OSError 子类
-					# （ConnectionError / TimeoutError）不会命中本地 IO 分类。
-					raise
-				except Exception as e:
-					raise TokenRefreshFailed(f"Token 刷新失败: {e}") from e
+					self._logger.info("检测到 CDP，使用 CDP 刷新 stoken")
+					new_stoken = refresh_stoken_via_cdp(
+						cdp_url, policy=policy, expected_wt2=expected_wt2
+					)
+				elif not policy.allow_browser_launch:
+					raise BrowserSourceUnavailable(
+						policy, attempted=(CHANNEL_CDP,) if policy.allows(CHANNEL_CDP) else (),
+						detail="stoken 刷新不会降级到 headless",
+					)
+				else:
+					self._logger.info("CDP 不可用，降级到 headless 刷新 stoken")
+					new_stoken = refresh_stoken(cookies, current.get("user_agent", ""))
+				if not isinstance(new_stoken, str) or not new_stoken.strip():
+					raise TokenRefreshFailed("Token 刷新失败：刷新通道未返回 stoken，请重新登录")
+				previous_stoken = current.get("stoken")
+				if isinstance(previous_stoken, str) and previous_stoken and new_stoken == previous_stoken:
+					raise TokenRefreshFailed("Token 刷新失败：刷新通道返回的仍是原 stoken，请重新登录")
+				refreshed = {**current, "stoken": new_stoken}
+				if not self._save_refresh_token(current, refreshed):
+					self._token = self._store.load()
+					return
+				self._token = refreshed
+			except PlatformRiskError as error:
+				self._record_cdp_risk_lock(cdp_url, error=error, token=current)
+				raise
+			except (BrowserSourceUnavailable, TokenRefreshFailed, ProxyConfigurationError):
+				raise
+			except OSError:
+				raise
+			except Exception as error:
+					raise TokenRefreshFailed(f"Token 刷新失败: {error}") from error
 		except RefreshLockBusy as busy:
 			# 另一个进程持有刷新锁超过等待上限：期间若它已经写好新登录态，直接
 			# 采纳；否则本次没有发出任何请求、登录态也未必失效（对方可能马上
@@ -564,5 +542,6 @@ class AuthManager:
 
 	def logout(self) -> None:
 		"""清除本地登录态"""
-		self._store.clear()
+		with self._store.refresh_lock():
+			self._store.clear()
 		self._token = None
