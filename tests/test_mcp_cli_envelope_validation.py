@@ -73,6 +73,7 @@ def test_valid_error_envelope_retains_recovery_fields():
 	("NETWORK_ERROR", True, False),
 	("ACTION_UNCONFIRMED", False, False),
 	("CLI_ERROR", False, False),
+	("CUSTOM", False, False),
 ])
 def test_cli_failure_recoverable_uses_error_code_registry(code, outcome_unknown, expected_recoverable):
 	error = mcp_server._cli_failure(
