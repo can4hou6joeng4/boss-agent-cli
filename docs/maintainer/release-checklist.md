@@ -216,6 +216,11 @@ git push origin "refs/tags/$tag"
 The tag workflow runs the preflight gates and builds the accepted artifacts first.
 Stable tags then publish to PyPI and push the versioned GHCR image in parallel;
 only after both channels succeed does the workflow create the public GitHub Release.
+The separate promote-latest job serializes stable-pointer updates and scans all
+published stable releases before selecting the greatest semantic version. This keeps
+every tag run independent while preventing a slower older run from moving GHCR or
+GitHub Release latest backwards; a surviving queued promotion can catch up to the
+highest release already published.
 A failed PyPI or GHCR run leaves no Release page advertising an unavailable install
 path. The Release is first created as a draft, both accepted distribution assets are
 uploaded, and a final explicit step publishes the draft; a rerun never exposes a
@@ -259,6 +264,7 @@ paths that break on the Release page.
 - Confirm the release body contains `docs/releases/<version>.md` followed by the generated PR list.
 - Confirm repository links in the release body use the `blob/v<version>/` prefix and resolve.
 - Confirm PyPI shows the new version.
+- Confirm GHCR latest and GitHub Release latest point to the highest published stable version.
 - Confirm the GitHub Release and PyPI badges only advance after the stable channels finish; a prerelease must not update the PyPI version/download badges or GHCR `latest`.
 - Confirm `uv tool install --upgrade boss-agent-cli` can install the release.
 - Verify the published version in a fresh temporary environment (replace `X.Y.Z`):

@@ -177,26 +177,19 @@ jobs:
       - name: Build and push GHCR image
         # 镜像供 MCP Registry 的 OCI 包条目使用；Dockerfile 里的
         # io.modelcontextprotocol.server.name 标签是 Registry 的所有权证明。
-        # prerelease 只推版本标签；latest 只由稳定版推进。
+        # prerelease 只推版本标签；latest 由独立的单调晋升 job 管理。
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.preflight.outputs.version }}
-          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           tags=(--label "org.opencontainers.image.version=$VERSION" -t "$image:$VERSION")
-          if [[ "$PRERELEASE" != "true" ]]; then
-            tags+=(-t "$image:latest")
-          fi
           docker build --build-context signed_dist=./dist --build-arg PROJECT_STAGE=accepted \
             "${tags[@]}" \
             .
           docker push "$image:$VERSION"
-          if [[ "$PRERELEASE" != "true" ]]; then
-            docker push "$image:latest"
-          fi
 
   release:
     needs: [preflight, publish-pypi, container]
@@ -239,7 +232,7 @@ jobs:
           # prerelease 默认会先公开再上传，上传失败会留下残缺的公开 Release。
           draft: true
           prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
-          make_latest: ${{ needs.preflight.outputs.prerelease == 'false' }}
+          make_latest: false
           # 只上传真正的分发产物。此前用 dist/* 会把构建后端生成的 dist/.gitignore
           # 一并捞进去，GitHub 不允许资产以点开头，于是每个 release 都多出一个
           # 名为 default.gitignore 的垃圾文件（v1.15.0 起可见）。
@@ -272,6 +265,57 @@ jobs:
           published="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease)"
           test "$(jq -r .isDraft <<< "$published")" = "false"
           test "$(jq -r .isPrerelease <<< "$published")" = "$PRERELEASE"
+
+  promote-latest:
+    needs: [preflight, container, release]
+    if: ${{ needs.preflight.outputs.prerelease == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: release-latest-${{ github.repository }}
+      # Pending promotions may be replaced; the survivor scans all published releases.
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Select highest published stable release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          releases="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | [.tag_name, (.id | tostring)] | @tsv' \
+            | awk -F '\t' '$1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ { print }' \
+            | sort -V)"
+          latest="$(printf '%s\n' "$releases" | tail -n 1)"
+          test -n "$latest"
+          IFS=$'\t' read -r tag release_id <<< "$latest"
+          version="${tag#v}"
+          {
+            echo "tag=$tag"
+            echo "release_id=$release_id"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Promote highest published stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          LATEST_RELEASE_ID: ${{ steps.latest.outputs.release_id }}
+          LATEST_VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$image:$LATEST_VERSION"
+          docker tag "$image:$LATEST_VERSION" "$image:latest"
+          docker push "$image:latest"
+          gh api "repos/$REPOSITORY/releases/$LATEST_RELEASE_ID" \
+            --method PATCH --raw-field make_latest=true
 
   registry:
     needs: [preflight, release, container]
