@@ -282,20 +282,26 @@ def _find_logged_in_context(
 	"""跨所有 browser context 搜索非空成功 cookie。
 
 	返回 ``(匹配的 context, 其序号 index, 成功 cookie 的不可逆指纹)``；未命中返回
-	``(None, -1, "")``。指纹用于多 context 账号歧义时让用户区分选中的是哪个账号
+	``(None, -1, "")``。指纹用于多个 context 持有同一账号时让用户区分选中的是哪个 context
 	（见 ``_account_fingerprint``）。cookie 一律由调用方在导航后重读，不在此处返回
 	早期快照，避免调用方误用过期值。
 	"""
 	conflict_seen = False
+	matches: list[tuple[Any, int, str]] = []
 	for index, context in enumerate(contexts):
 		_cookies, value = _unique_primary_cookie(context, cookie_domain=cookie_domain, success_cookie=success_cookie)
 		if value is None:
 			conflict_seen = True
 			continue
 		if value:
-			return context, index, _account_fingerprint(value)
+			matches.append((context, index, value))
 	if conflict_seen:
 		raise ValueError("CDP 浏览器 context 中的登录 Cookie 无法唯一确认，拒绝复用")
+	if len({value for _context, _index, value in matches}) > 1:
+		raise ValueError("CDP 浏览器 context 中存在不同账号的登录 Cookie，拒绝复用")
+	if matches:
+		context, index, value = matches[0]
+		return context, index, _account_fingerprint(value)
 	return None, -1, ""
 
 
@@ -804,9 +810,7 @@ def login_via_cdp(
 	try:
 		_raise_if_security_page(page, is_cdp=True)
 		if already_logged_in:
-			# 多 context 账号歧义：复用的是「第一个带登录态的 context」，选中哪个取决于
-			# browser.contexts 顺序，用户看不到也控制不了。打出 context 序号 + 账号指纹
-			# （cookie 值的不可逆哈希前缀），让用户能区分选中的是不是目标账号。
+			# 多个 context 持有同一账号时，复用第一个并输出 context 序号与不可逆账号指纹。
 			print(
 				f"[boss] 检测到 CDP Chrome 已登录，正在复用现有登录态"
 				f"（context {ctx_index + 1}/{len(all_contexts)}，账号指纹 {ctx_account_fp}）...",
