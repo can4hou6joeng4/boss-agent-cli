@@ -232,6 +232,35 @@ def test_refresh_stoken_rejects_ambiguous_wt2_context(monkeypatch) -> None:
 	assert browser.new_context_calls == 0
 
 
+@pytest.mark.parametrize(
+	"updated_cookies",
+	[
+		[_wt2_cookie("account-b")],
+		[_wt2_cookie("account-a"), _wt2_cookie("account-b")],
+	],
+	ids=["account-changed", "account-became-ambiguous"],
+)
+def test_refresh_stoken_rejects_context_account_change_during_refresh(monkeypatch, updated_cookies) -> None:
+	context = _FakeContext([_wt2_cookie("account-a")])
+	browser, _ = _install_fake_cdp(monkeypatch, [context])
+
+	def change_account_during_refresh(*_args, **_kwargs) -> bool:
+		context._cookies = updated_cookies
+		return True
+
+	monkeypatch.setattr(browser_module, "_warm_home_for_runtime", change_account_during_refresh)
+
+	with pytest.raises(BrowserSourceUnavailable):
+		browser_module.refresh_stoken_via_cdp(
+			"http://127.0.0.1:9222",
+			policy=POLICIES["stored-cookie"],
+			expected_wt2="account-a",
+		)
+
+	assert browser.new_context_calls == 0
+	assert len(context.created_pages) == 1
+
+
 def test_refresh_stoken_rejects_missing_local_wt2(monkeypatch) -> None:
 	context = _FakeContext([_wt2_cookie("account-a")])
 	browser, _ = _install_fake_cdp(monkeypatch, [context])
