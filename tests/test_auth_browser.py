@@ -481,6 +481,74 @@ def test_find_logged_in_context_rejects_malformed_cookie_without_fallback() -> N
 	other_account.cookies.assert_not_called()
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_find_logged_in_context_rejects_different_accounts_across_contexts(reverse: bool) -> None:
+	first_account = MagicMock()
+	first_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-a", "domain": ".zhipin.com"}
+	]
+	second_account = MagicMock()
+	second_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-b", "domain": ".zhipin.com"}
+	]
+	contexts = [first_account, second_account]
+	if reverse:
+		contexts.reverse()
+
+	with pytest.raises(ValueError, match="不同账号"):
+		_find_logged_in_context(contexts, cookie_domain="zhipin.com", success_cookie="wt2")
+
+	first_account.cookies.assert_called_once()
+	second_account.cookies.assert_called_once()
+
+
+def test_find_logged_in_context_accepts_same_account_in_multiple_contexts() -> None:
+	first_account = MagicMock()
+	first_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-a", "domain": ".zhipin.com"}
+	]
+	second_account = MagicMock()
+	second_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-a", "domain": ".zhipin.com"}
+	]
+
+	context, index, fingerprint = _find_logged_in_context(
+		[first_account, second_account], cookie_domain="zhipin.com", success_cookie="wt2"
+	)
+
+	assert context is first_account
+	assert index == 0
+	assert fingerprint
+	first_account.cookies.assert_called_once()
+	second_account.cookies.assert_called_once()
+
+
+@patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
+def test_login_via_cdp_stops_on_different_accounts_across_contexts(mock_probe_cdp) -> None:
+	first_account = MagicMock()
+	first_account.pages = []
+	first_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-a", "domain": ".zhipin.com"}
+	]
+	second_account = MagicMock()
+	second_account.pages = []
+	second_account.cookies.return_value = [
+		{"name": "wt2", "value": "account-b", "domain": ".zhipin.com"}
+	]
+	mock_browser = MagicMock()
+	mock_browser.contexts = [first_account, second_account]
+	mock_launcher = MagicMock()
+	mock_launcher.start.return_value.chromium.connect_over_cdp.return_value = mock_browser
+
+	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher):
+		with pytest.raises(ValueError, match="不同账号"):
+			login_via_cdp(timeout=1)
+
+	first_account.new_page.assert_not_called()
+	second_account.new_page.assert_not_called()
+	mock_launcher.start.return_value.stop.assert_called_once()
+
+
 @pytest.mark.parametrize(
 	("cookies", "expected"),
 	[
