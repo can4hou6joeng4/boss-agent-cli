@@ -138,6 +138,49 @@ def test_candidate_search_unencodable_query_is_nonrecoverable_invalid_param():
 	assert exc_info.value.recoverable is False
 
 
+@pytest.mark.parametrize("inputs", [{"query": "Python", "welfare": [123]}, {"query": "Python", "sort": "bogus"}])
+def test_candidate_search_deterministic_invalid_inputs_are_not_retried_or_sent(tmp_path, inputs):
+	action_calls = 0
+	platform_calls = 0
+
+	def candidate_factory(*args, **kwargs):
+		nonlocal platform_calls
+		platform_calls += 1
+		raise AssertionError("确定性非法输入不应构造平台")
+
+	def action(context, action_inputs, prior):
+		nonlocal action_calls
+		action_calls += 1
+		return DEFAULT_ACTIONS["candidate_search"](context, action_inputs, prior)
+
+	context = ActionContext(
+		data_dir=tmp_path,
+		platform="zhipin",
+		role="candidate",
+		logger=Logger(),
+		candidate_factory=candidate_factory,
+	)
+	plan = WorkflowPlan(
+		role="candidate",
+		platform="zhipin",
+		goal="job_search",
+		inputs=inputs,
+		requested_steps=("candidate_search",),
+		mode="headless",
+	)
+
+	with WorkflowStore(tmp_path) as store:
+		run = WorkflowRunner(store, {"candidate_search": action}).run(
+			plan, context, run_id="deterministic-invalid", max_retries=2
+		)
+
+	assert run["status"] == "failed"
+	assert run["error"]["code"] == "INVALID_PARAM"
+	assert run["error"]["recoverable"] is False
+	assert action_calls == 1
+	assert platform_calls == 0
+
+
 @pytest.mark.parametrize(
 	"action_name, inputs",
 	[
