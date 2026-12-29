@@ -45,6 +45,7 @@ from boss_agent_cli.output import (
 	emit_success,
 	exit_code_for_error,
 	is_local_io_error,
+	local_io_error_reason,
 	redact_sensitive,
 	redact_sensitive_text,
 )
@@ -2321,11 +2322,7 @@ def handle_auth_errors(command_name: str) -> Callable[[Callable[..., Any]], Call
 						ctx,
 						command_name,
 						code="LOCAL_IO_ERROR",
-							message=(
-								f"{command_name} 本地文件读写失败: {getattr(e, 'strerror', None)}"
-								if getattr(e, "strerror", None)
-								else f"{command_name} 本地文件读写失败"
-							),
+							message=f"{command_name} 本地文件读写失败: {local_io_error_reason(e)}",
 					)
 				else:
 					handle_error_output(

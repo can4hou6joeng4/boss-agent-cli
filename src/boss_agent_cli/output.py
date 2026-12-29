@@ -268,6 +268,29 @@ def is_local_io_error(exc: BaseException) -> bool:
 	return exc.errno in _LOCAL_IO_ERRNOS
 
 
+def local_io_error_reason(exc: BaseException) -> str:
+	"""Return a stable local-I/O reason without exposing an exception filename."""
+	if not isinstance(exc, OSError):
+		return "本地文件系统错误"
+	raw = str(getattr(exc, "strerror", "") or "")
+	lowered = raw.casefold()
+	if "salt" in lowered:
+		return "salt 路径状态异常"
+	if "符号链接" in raw or "symbolic link" in lowered:
+		return "符号链接路径不可用"
+	if "no space" in lowered or "quota" in lowered:
+		return "No space left on device"
+	if exc.errno in {errno.EACCES, errno.EPERM}:
+		return "Permission denied"
+	if exc.errno == errno.ENOENT:
+		return "No such file or directory"
+	if exc.errno == errno.EISDIR:
+		return "Is a directory"
+	if exc.errno == getattr(errno, "ELOOP", -1):
+		return "Too many levels of symbolic links"
+	return "本地文件系统错误"
+
+
 def redact_sensitive(value: Any) -> Any:
 	"""Return a JSON-safe copy with credential-like fields redacted."""
 	return _redact_sensitive(value, {}, (), 0)
