@@ -899,13 +899,16 @@ def _is_cli_envelope(payload: dict[str, Any], returncode: int | None) -> bool:
 	message = error.get("message")
 	recovery_action = error.get("recovery_action")
 	details = error.get("details")
+	if not isinstance(code, str) or not code.strip() or code not in ERROR_CODES:
+		return False
+	if isinstance(details, dict) and "outcome_unknown" in details and type(details["outcome_unknown"]) is not bool:
+		return False
 	return (
-		isinstance(code, str)
-		and bool(code.strip())
-		and isinstance(message, str)
+		isinstance(message, str)
 		and type(error.get("recoverable")) is bool
 		and "recovery_action" in error
-		and (recovery_action is None or (isinstance(recovery_action, str) and bool(recovery_action.strip())))
+		and isinstance(recovery_action, str)
+		and bool(recovery_action.strip())
 		and ("details" not in error or isinstance(details, dict))
 	)
 

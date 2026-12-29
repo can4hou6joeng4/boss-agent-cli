@@ -109,10 +109,21 @@ def test_malformed_error_fields_degrade_to_cli_error(error, may_write):
 	assert result["error"]["details"]["replay_safe"] is (not may_write)
 
 
-def test_error_envelope_allows_null_recovery_action():
-	error = {"code": "CUSTOM", "message": "失败", "recoverable": False, "recovery_action": None}
+@pytest.mark.parametrize(
+	("error", "expected_code"),
+	[
+		({"code": "CUSTOM", "message": "失败", "recoverable": False, "recovery_action": "修正"}, "CLI_ERROR"),
+		({"code": "INVALID_PARAM", "message": "失败", "recoverable": True, "recovery_action": "按上下文修正后重试"}, "INVALID_PARAM"),
+		({"code": "INVALID_PARAM", "message": "失败", "recoverable": False, "recovery_action": None}, "CLI_ERROR"),
+		({"code": "CLI_ERROR", "message": "失败", "recoverable": False, "recovery_action": "修正", "details": {"outcome_unknown": "true"}}, "CLI_ERROR"),
+	],
+)
+def test_child_error_metadata_is_fail_closed_without_breaking_context_overrides(error, expected_code):
 	wire = _success_wire(ok=False, error=error)
-	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	assert result["error"]["code"] == expected_code
+	if expected_code == "CLI_ERROR":
+		assert result["error"]["details"]["outcome_unknown"] is True
 
 
 @pytest.mark.parametrize(("value", "problem"), [("bad\0path", "NUL"), ("bad\ud800path", "代理项")])
