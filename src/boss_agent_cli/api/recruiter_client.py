@@ -1069,7 +1069,7 @@ class BossRecruiterClient(_BaseHttpClient):
 					payload[key] = result[key]
 		if extra:
 			payload.update(extra)
-		return _redact_chat_failure_value(payload)
+		return cast(dict[str, Any], _redact_chat_failure_value(payload))
 
 	@staticmethod
 	def _page_error_message(result: Any) -> str:
