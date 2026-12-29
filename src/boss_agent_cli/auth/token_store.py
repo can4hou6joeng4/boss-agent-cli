@@ -60,7 +60,9 @@ class TokenStore:
 		self._session_path = self._auth_dir / "session.enc"
 		self._salt_path = self._auth_dir / "salt"
 		self._lock_path = self._auth_dir / "refresh.lock"
+		self._refresh_operation_lock_path = self._auth_dir / "refresh-flight.lock"
 		self._lock_state = threading.local()
+		self._refresh_operation_lock_state = threading.local()
 		for path in (self._salt_path, self._session_path):
 			# 只收紧普通文件：符号链接不能跟随（Issue #2206）。
 			tighten_private_file(path)
@@ -223,16 +225,42 @@ class TokenStore:
 		（Issue #1554）。``file_lock`` 的 flock / msvcrt 语义由内核释放，不存在
 		「残留锁」需要清理；超时也绝不删除对方的锁，而是按可重试失败返回。
 		"""
+		with self._operation_lock(
+			self._lock_path, self._lock_state, "另一个进程正在刷新登录态"
+		):
+			yield
+
+	@contextmanager
+	def refresh_operation_lock(self) -> Iterator[None]:
+		"""跨进程刷新流程互斥，覆盖浏览器阶段但不阻塞登录写入。"""
+		with self._operation_lock(
+			self._refresh_operation_lock_path,
+			self._refresh_operation_lock_state,
+			"另一个进程正在执行 Token 刷新",
+		):
+			yield
+
+	@staticmethod
+	@contextmanager
+	def _operation_lock(path: Path, state: threading.local, busy_message: str) -> Iterator[None]:
+		depth = getattr(state, "depth", 0)
+		if depth > 0:
+			state.depth = depth + 1
+			try:
+				yield
+			finally:
+				state.depth -= 1
+			return
 		deadline = time.monotonic() + _LOCK_TIMEOUT
 		while True:
-			with exclusive_file_lock(self._lock_path) as acquired:
+			with exclusive_file_lock(path) as acquired:
 				if acquired:
-					self._lock_state.depth = getattr(self._lock_state, "depth", 0) + 1
+					state.depth = 1
 					try:
 						yield
 					finally:
-						self._lock_state.depth -= 1
+						state.depth -= 1
 					return
 			if time.monotonic() >= deadline:
-				raise RefreshLockBusy(f"另一个进程正在刷新登录态，等待 {_LOCK_TIMEOUT:g} 秒仍未释放锁")
+				raise RefreshLockBusy(f"{busy_message}，等待 {_LOCK_TIMEOUT:g} 秒仍未释放锁")
 			time.sleep(_LOCK_POLL_SECONDS)
