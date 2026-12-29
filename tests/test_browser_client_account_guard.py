@@ -30,6 +30,34 @@ def test_different_account_is_refused() -> None:
 	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
 
 
+def test_duplicate_same_account_cookie_values_are_accepted() -> None:
+	"""同一账号的多条 cookie（例如不同 path）不应因重复而拒绝。"""
+	session = _session(
+		cookies={"wt2": "candidate"},
+		context_cookies=[
+			{"name": "wt2", "value": "candidate", "domain": ".zhipin.com", "path": "/"},
+			{"name": "wt2", "value": "candidate", "domain": ".zhipin.com", "path": "/wapi"},
+		],
+	)
+
+	assert session._context_cookie_value("wt2") == "candidate"  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is True  # noqa: SLF001
+
+
+def test_conflicting_same_name_cookie_values_fail_closed() -> None:
+	"""同域同名 cookie 出现不同值时，不能依赖 context.cookies() 顺序。"""
+	session = _session(
+		cookies={"wt2": "candidate"},
+		context_cookies=[
+			{"name": "wt2", "value": "candidate", "domain": ".zhipin.com", "path": "/"},
+			{"name": "wt2", "value": "recruiter", "domain": ".zhipin.com", "path": "/wapi"},
+		],
+	)
+
+	assert session._context_cookie_value("wt2") is None  # noqa: SLF001
+	assert session._reused_context_matches_stored_account() is False  # noqa: SLF001
+
+
 def test_context_without_that_cookie_keeps_existing_reuse_behaviour() -> None:
 	"""探测到的浏览器没登录时不构成账号冲突，保持原样复用。"""
 	session = _session(cookies={"wt2": "candidate"}, context_cookies=[])
