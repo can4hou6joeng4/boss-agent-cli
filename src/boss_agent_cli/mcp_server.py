@@ -89,6 +89,19 @@ __all__ = [
 	"server",
 ]
 
+
+class _DuplicateJsonKeyError(ValueError):
+	"""拒绝无法无歧义解释的重复 JSON 对象键。"""
+
+
+def _json_object_without_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+	result: dict[str, Any] = {}
+	for key, value in pairs:
+		if key in result:
+			raise _DuplicateJsonKeyError("duplicate JSON object key")
+		result[key] = value
+	return result
+
 if TYPE_CHECKING:
 	# SSE / HTTP 传输是可选路径，starlette 与 session manager 只在对应工厂函数里
 	# 惰性导入；这里仅为类型标注引入，不影响 stdio 传输的启动开销。
@@ -984,7 +997,7 @@ def _parse_cli_output(
 	args: tuple[str, ...], stdout: str, stderr: str, *, returncode: int | None = None, may_write: bool = True,
 ) -> dict[str, Any]:
 	try:
-		parsed = json.loads(stdout)
+		parsed = json.loads(stdout, object_pairs_hook=_json_object_without_duplicate_keys)
 	except (ValueError, RecursionError):
 		# 超长整数抛裸 ValueError、超深嵌套抛 RecursionError，都不是
 		# JSONDecodeError；逃逸出去会让 handler 抛异常而不是返回信封（Issue #1942）。
