@@ -869,6 +869,33 @@ def test_probe_reused_session_skips_non_zhipin_and_evaluate_failure():
 	assert _probe_reused_session(page, platform="zhipin") == "unverified"
 
 
+def test_probe_reused_session_redacts_control_characters_in_logger(monkeypatch):
+	from boss_agent_cli.auth.browser import _probe_reused_session
+
+	page = MagicMock()
+	page.evaluate.side_effect = RuntimeError("\x1b]0;spoof\x07 token=abc123\x00")
+	with patch("boss_agent_cli.auth.browser._logger") as logger:
+		assert _probe_reused_session(page, platform="zhipin") == "unverified"
+	message = logger.debug.call_args.args[1]
+	assert message == "]0;spoof token=[REDACTED]"
+	assert "\x1b" not in message and "\x07" not in message and "\x00" not in message
+
+
+def test_capture_identity_redacts_control_characters_in_logger(monkeypatch):
+	from boss_agent_cli.auth.browser import _capture_identity_from_probe_page
+
+	page = MagicMock()
+	page.url = ""
+	page.goto.side_effect = RuntimeError("\x1b[31m token=abc123\x1b[0m\x00")
+	context = MagicMock()
+	context.new_page.return_value = page
+	with patch("boss_agent_cli.auth.browser._logger") as logger:
+		assert _capture_identity_from_probe_page(context, HOME_URL) == {}
+	message = logger.info.call_args.args[1]
+	assert message == "[31m token=[REDACTED]"
+	assert "\x1b" not in message and "\x00" not in message
+
+
 @pytest.mark.parametrize("jar_stoken", [None, "stale-stoken"])
 @patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
 @patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)

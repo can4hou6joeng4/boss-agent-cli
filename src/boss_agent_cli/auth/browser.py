@@ -191,7 +191,7 @@ def _probe_reused_session(page: Any, *, platform: str) -> str:
 	except PlatformRiskError:
 		raise
 	except Exception as exc:  # evaluate 本身失败（页面被关等）：无法验证，不阻断
-		_logger.debug("复用登录态探测 evaluate 失败: %s", redact_sensitive_text(str(exc)))
+		_logger.debug("复用登录态探测 evaluate 失败: %s", strip_control(redact_sensitive_text(str(exc))))
 		# evaluate 失败也可能是页面刚被重定向到安全验证页（执行上下文销毁）。风控是
 		# 硬边界：先复查当前页面，再按 unverified 收口（Issue #2301）。
 		try:
@@ -1007,7 +1007,7 @@ def _capture_identity_from_probe_page(ctx: Any, home_url: str, *, existing: Any 
 				raise
 			except Exception:
 				pass
-		_logger.info("未能采集页面身份头（token/zp_token）：%s", redact_sensitive_text(str(exc)))
+		_logger.info("未能采集页面身份头（token/zp_token）：%s", strip_control(redact_sensitive_text(str(exc))))
 		return {}
 	finally:
 		if capture is not None:
