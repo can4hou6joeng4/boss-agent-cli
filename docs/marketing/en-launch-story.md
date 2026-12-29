@@ -1,6 +1,6 @@
 # Blog Draft: A Risk-Aware Job-Search Toolkit for AI Agents
 
-> Verified on 2026-12-29 against the 4.2.24 release. Re-check the release channels and run `boss schema` immediately before posting.
+> Verified on 2026-12-29 against the 4.2.25 release candidate. Re-check the release channels and run `boss schema` immediately before posting.
 
 > English blog draft for Hacker News (Show HN) / Reddit r/ClaudeAI / Dev.to / LinkedIn. Trim per channel before posting.
 
