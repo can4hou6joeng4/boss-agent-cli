@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP CLI 错误恢复性现在遵循错误码登记表，结果未知时继续收紧为不可恢复。
+
 ## [4.2.24] - 2026-12-29
 
 [4.2.24 发行说明 / Release notes](docs/releases/4.2.24.md)

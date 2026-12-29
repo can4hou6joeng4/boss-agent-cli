@@ -57,6 +57,7 @@ from boss_agent_cli.schema.tool_policy import (
 	LOCAL_OUTPUT_ARGUMENT_KEYS as _LOCAL_OUTPUT_ARGUMENT_KEYS,
 )
 from boss_agent_cli.schema.tool_policy import static_read_only
+from boss_agent_cli.schema.error_codes import ERROR_CODES
 from boss_agent_cli.services.contact_lookup import MAX_FRIEND_LOOKUP_PAGES
 from boss_agent_cli.services.friend_list_pages import MAX_FRIEND_LIST_PAGES
 from boss_agent_cli.services.recruiter_last_messages import max_last_messages_requests
@@ -837,6 +838,9 @@ def _cli_failure(
 ) -> dict[str, Any]:
 	identity = _launch_identity(args)
 	command = identity.name
+	recoverable = ERROR_CODES.get(code, {}).get("recoverable") is True
+	if details.get("outcome_unknown") is True:
+		recoverable = False
 	return cast(
 		"dict[str, Any]",
 		json.loads(
@@ -844,7 +848,7 @@ def _cli_failure(
 				command,
 				code=code,
 				message=message,
-				recoverable=code != "CLI_ERROR" and not details.get("outcome_unknown", False),
+				recoverable=recoverable,
 				recovery_action=recovery_action or _WRITE_INTERRUPT_RECOVERY,
 				details=details or None,
 				identity=identity,
