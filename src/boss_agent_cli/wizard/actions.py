@@ -319,7 +319,7 @@ def _detail_filter_inputs(
 		active = resolve_active_level(_optional_str(inputs.get("active")))
 	except ValueError as exc:
 		raise WorkflowActionError(
-			"INVALID_PARAM", str(exc), recoverable=True, recovery_action="修正 active 取值后重试"
+			"INVALID_PARAM", str(exc), recoverable=False, recovery_action="修正 active 取值后重试"
 		) from exc
 	return welfare_conditions, active
 
@@ -353,7 +353,7 @@ def execute_candidate_search(
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			str(exc),
-			recoverable=True,
+			recoverable=False,
 			recovery_action="换成只含普通 Unicode 文本的搜索关键词后重试",
 		) from exc
 	welfare_conditions, active = _detail_filter_inputs(inputs)
