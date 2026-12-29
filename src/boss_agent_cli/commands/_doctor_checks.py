@@ -173,7 +173,7 @@ def _add_live_probe_checks(
 				identity = interpret_recruiter_identity(_user_info_payload(platform, info))
 				checks.append(_recruiter_identity_check(identity, ctx=ctx))
 			else:
-				code, message = platform.parse_error(info)
+				code, _ = platform.parse_error(info)
 				if code in RISK_ERROR_CONTRACTS:
 					checks.append(_live_probe_risk_check("candidate_live_user_info", code, ctx=ctx))
 					checks.append(_live_probe_skipped_check("recruiter_live_read", code))
@@ -182,7 +182,7 @@ def _add_live_probe_checks(
 					{
 						"name": "candidate_live_user_info",
 						"status": "warn",
-						"detail": f"求职者只读 user_info 探测失败: {code} {message}".strip(),
+						"detail": f"求职者只读 user_info 探测失败: {code}",
 						"recovery_action": "按错误码执行恢复；命中风控时停止自动化访问",
 					}
 				)
@@ -201,7 +201,7 @@ def _add_live_probe_checks(
 			{
 				"name": "candidate_live_user_info",
 				"status": "warn",
-				"detail": f"求职者只读 user_info 探测异常: {exc}",
+					"detail": f"求职者只读 user_info 探测异常（{type(exc).__name__}）",
 				"recovery_action": (
 					f"先运行 {_doctor_command(ctx, 'status')} 检查本地登录态；命中风控时停止自动化访问"
 				),
@@ -233,7 +233,7 @@ def _add_live_probe_checks(
 					}
 				)
 			else:
-				code, message = recruiter.parse_error(result)
+				code, _ = recruiter.parse_error(result)
 				if code in RISK_ERROR_CONTRACTS:
 					checks.append(_live_probe_risk_check("recruiter_live_read", code, ctx=ctx))
 					return code, False
@@ -241,7 +241,7 @@ def _add_live_probe_checks(
 					{
 						"name": "recruiter_live_read",
 						"status": "warn",
-						"detail": f"招聘者只读探测失败: {code} {message}".strip(),
+						"detail": f"招聘者只读探测失败: {code}",
 						"recovery_action": "确认当前账号具备招聘者身份；命中风控时停止自动化访问",
 					}
 				)
@@ -256,7 +256,7 @@ def _add_live_probe_checks(
 			{
 				"name": "recruiter_live_read",
 				"status": "warn",
-				"detail": f"招聘者只读探测异常: {exc}",
+				"detail": f"招聘者只读探测异常（{type(exc).__name__}）",
 				"recovery_action": "确认当前账号具备招聘者身份；命中风控时停止自动化访问",
 			}
 		)

@@ -57,6 +57,7 @@ def _invoke_doctor(tmp_path=None, platform="zhipin", **overrides):
 				status_code=overrides.get("http_status", 200),
 				url=overrides.get("http_url", "https://www.zhipin.com/"),
 			)
+		mock_httpx.return_value.json.return_value = overrides.get("http_meta", {})
 
 		cli_args = []
 		if tmp_path is not None:
@@ -340,9 +341,46 @@ def test_auth_session_detail_survives_free_text_redaction(tmp_path, token, expec
 
 def test_cdp_available(tmp_path):
 	"""CDP 探测返回 ws url 时 cdp 检查应为 ok。"""
-	code, parsed = _invoke_doctor(tmp_path, cdp_ws="ws://127.0.0.1:9222/devtools/browser/abc")
+	code, parsed = _invoke_doctor(
+		tmp_path,
+		cdp_ws="ws://127.0.0.1:9222/devtools/browser/cdp-secret",
+		http_meta={"Browser": "Chrome/123", "User-Agent": "Chrome diagnostic"},
+	)
 	cdp_check = _find_check(parsed["data"]["checks"], "cdp")
 	assert cdp_check["status"] == "ok"
+	assert "Chrome/123" in cdp_check["detail"]
+	assert "ws://127.0.0.1:9222" in cdp_check["detail"]
+	assert "cdp-secret" not in cdp_check["detail"]
+
+
+def test_cdp_available_tty_redacts_browser_token(tmp_path, monkeypatch):
+	from boss_agent_cli import display
+
+	stream = io.StringIO()
+	monkeypatch.setattr(display, "console", Console(file=stream, width=200, force_terminal=False))
+	monkeypatch.setattr(display, "is_json_mode", lambda ctx: False)
+	paths = _base_patches()
+	with (
+		patch(paths["auth"]) as auth,
+		patch(paths["cdp"], return_value="ws://127.0.0.1:9222/devtools/browser/cdp-secret"),
+		patch(paths["httpx"]) as httpx_get,
+		patch(paths["cookie"], return_value=None),
+	):
+		auth.return_value.check_status.return_value = None
+		httpx_get.return_value.status_code = 200
+		httpx_get.return_value.json.return_value = {"Browser": "Chrome/123", "User-Agent": "Chrome diagnostic"}
+		result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "doctor"])
+	output = stream.getvalue()
+	assert result.exit_code == 0, result.output
+	assert "Chrome/123" in output
+	assert "ws://127.0.0.1:9222" in output
+	assert "cdp-secret" not in output
+
+
+def test_safe_cdp_endpoint_brackets_ipv6_host():
+	from boss_agent_cli.api.browser_urls import safe_cdp_endpoint
+
+	assert safe_cdp_endpoint("ws://[::1]:9222/devtools/browser/cdp-secret?token=private") == "ws://[::1]:9222"
 
 
 def test_cdp_unavailable(tmp_path):
@@ -803,6 +841,8 @@ def _run_live_probe(
 	platform_is_success=True,
 	platform_parse_error=None,
 	recruiter_side_effect=None,
+	recruiter_is_success=True,
+	recruiter_parse_error=None,
 ):
 	"""执行 doctor --live-probe，返回 (信封, platform mock, recruiter mock, 原始输出)。"""
 	paths = _base_patches()
@@ -836,7 +876,9 @@ def _run_live_probe(
 		recruiter = mock_recruiter_cls.return_value
 		recruiter.__enter__ = lambda self: self
 		recruiter.__exit__ = lambda self, *a: None
-		recruiter.is_success.return_value = True
+		recruiter.is_success.return_value = recruiter_is_success
+		if recruiter_parse_error is not None:
+			recruiter.parse_error.return_value = recruiter_parse_error
 		if recruiter_side_effect is not None:
 			recruiter.list_jobs.side_effect = recruiter_side_effect
 		else:
@@ -922,6 +964,37 @@ def test_doctor_live_probe_risk_response_does_not_continue(tmp_path):
 	assert parsed["data"]["live_probe_risk"] == "ENVIRONMENT_RISK"
 	assert any("不要刷新 Token" in action for action in parsed["hints"]["operator_actions"])
 	platform.is_success.assert_called_once()
+
+
+def test_doctor_live_probe_candidate_failure_does_not_echo_platform_message(tmp_path):
+	private_text = "synthetic candidate profile detail"
+	parsed, _, _, output = _run_live_probe(
+		tmp_path,
+		platform_user_info={"code": 9999, "message": private_text},
+		platform_is_success=False,
+		platform_parse_error=("UNKNOWN", private_text),
+	)
+
+	check = _find_check(parsed["data"]["checks"], "candidate_live_user_info")
+	assert check["status"] == "warn"
+	assert "UNKNOWN" in check["detail"]
+	assert private_text not in check["detail"]
+	assert private_text not in output
+
+
+def test_doctor_live_probe_recruiter_failure_does_not_echo_platform_message(tmp_path):
+	private_text = "synthetic recruiter response detail"
+	parsed, _, _, output = _run_live_probe(
+		tmp_path,
+		recruiter_is_success=False,
+		recruiter_parse_error=("UNKNOWN", private_text),
+	)
+
+	check = _find_check(parsed["data"]["checks"], "recruiter_live_read")
+	assert check["status"] == "warn"
+	assert "UNKNOWN" in check["detail"]
+	assert private_text not in check["detail"]
+	assert private_text not in output
 
 
 def test_doctor_live_probe_refreshes_risk_lock_after_risk(tmp_path):

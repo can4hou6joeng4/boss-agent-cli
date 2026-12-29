@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -12,7 +13,7 @@ import httpx
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
 from boss_agent_cli.api.browser_source import CHANNEL_CDP, resolve_policy
-from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_secure_zhipin_url
+from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_secure_zhipin_url, safe_cdp_endpoint
 from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions
 from boss_agent_cli.api.request_budget import risk_lock_status as lock_status
 from boss_agent_cli.auth.browser import probe_cdp
@@ -40,6 +41,13 @@ from boss_agent_cli.services.browser_runtime import (
 	unreadable_browser_cache_dirs,
 )
 from boss_agent_cli.services.json_files import path_mode
+
+_CDP_URL_PATTERN = re.compile(r"(?i)\b(?:https?|wss?)://[^\s<>\"]+")
+
+
+def _safe_cdp_detail(detail: str) -> str:
+	"""Keep CDP endpoint diagnostics while removing paths and query tokens."""
+	return _CDP_URL_PATTERN.sub(lambda match: safe_cdp_endpoint(match.group(0)), detail)
 
 
 #: 实测：15 秒间隔连续 3 次 search 会在第 3 次命中 code 37，90 秒间隔 3/3 通过。
@@ -297,14 +305,14 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 			# （Issue #2869）。probe_cdp 自身已校验 ws(s) 地址，这里兜住外部打桩。
 			if ws_url is not None and (not isinstance(ws_url, str) or not ws_url.strip()):
 				ws_url = None
-			cdp_detail = ws_url or f"CDP 不可用（目标: {cdp_url or DEFAULT_CDP_URL}）"
+			cdp_detail = safe_cdp_endpoint(ws_url) if ws_url else f"CDP 不可用（目标: {safe_cdp_endpoint(cdp_url or DEFAULT_CDP_URL)}）"
 			if ws_url:
 				try:
 					resp = httpx.get(f"{cdp_url or DEFAULT_CDP_URL}/json/version", timeout=3)
 					meta = resp.json()
 					browser_name = meta.get("Browser") or "unknown-browser"
 					user_agent = meta.get("User-Agent") or "unknown-ua"
-					cdp_detail = f"{browser_name} | {user_agent} | {ws_url}"
+					cdp_detail = f"{browser_name} | {user_agent} | {safe_cdp_endpoint(ws_url)}"
 				except Exception:
 					pass
 			add_check(
@@ -314,7 +322,7 @@ def doctor_cmd(ctx: click.Context, live_probe: bool, probe_cookies: bool) -> Non
 				"如需复用用户 Chrome，请以远程调试模式启动浏览器",
 			)
 		except Exception as e:
-			add_check("cdp", "error", f"CDP 探测失败: {e}", "检查浏览器和调试端口配置")
+			add_check("cdp", "error", f"CDP 探测失败: {_safe_cdp_detail(str(e))}", "检查浏览器和调试端口配置")
 
 	# 4.5) BOSS 本地风险锁（沿用历史字段，只读本地文件）
 	risk_lock = lock_status(Path(data_dir)) if platform_name == "zhipin" else {"locked": False}
