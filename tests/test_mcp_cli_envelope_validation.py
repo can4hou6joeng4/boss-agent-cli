@@ -119,9 +119,9 @@ def test_unknown_error_code_degrades_to_cli_error():
 
 @pytest.mark.parametrize(
 	("code", "recoverable", "recovery_action"),
-	[("NETWORK_ERROR", False, "重试"), ("INVALID_PARAM", True, "具体修正参数")],
+	[("NETWORK_ERROR", False, "上下文决定不重试"), ("INVALID_PARAM", True, "具体修正参数")],
 )
-def test_registered_error_metadata_rejects_recoverability_mismatch(code, recoverable, recovery_action):
+def test_registered_error_metadata_allows_context_recoverability_override(code, recoverable, recovery_action):
 	error = {
 		"code": code,
 		"message": "失败",
@@ -130,7 +130,7 @@ def test_registered_error_metadata_rejects_recoverability_mismatch(code, recover
 	}
 	wire = _success_wire(ok=False, error=error)
 	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
-	assert result["error"]["code"] == "CLI_ERROR"
+	assert result == json.loads(wire)
 
 
 def test_registered_network_error_allows_dynamic_recovery_action():
