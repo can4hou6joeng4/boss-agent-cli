@@ -255,6 +255,26 @@ def _matching_cookies(context: Any, *, cookie_domain: str) -> list[dict[str, Any
 	return [cookie for cookie in context.cookies() if _is_cookie_domain(cookie.get("domain", ""), cookie_domain)]
 
 
+def _unique_primary_cookie(
+	context: Any, *, cookie_domain: str, success_cookie: str
+) -> tuple[list[dict[str, Any]], str | None]:
+	"""Return matching cookies and the unique non-empty primary value, if present."""
+	cookies = _matching_cookies(context, cookie_domain=cookie_domain)
+	values = {
+		cookie.get("value")
+		for cookie in cookies
+		if cookie.get("name") == success_cookie and isinstance(cookie.get("value"), str) and cookie["value"].strip()
+	}
+	invalid = any(
+		cookie.get("name") == success_cookie
+		and (not isinstance(cookie.get("value"), str) or not cookie["value"].strip())
+		for cookie in cookies
+	)
+	if invalid or len(values) > 1:
+		return cookies, None
+	return cookies, next(iter(values)) if values else ""
+
+
 def _find_logged_in_context(
 	contexts: list[Any], *, cookie_domain: str, success_cookie: str
 ) -> tuple[Any | None, int, str]:
@@ -1230,26 +1250,21 @@ def refresh_stoken_via_cdp(
 		for existing_context in contexts:
 			for existing_page in existing_context.pages:
 				_raise_if_security_page(existing_page, is_cdp=True)
-		ctx: BrowserContext | None
+		ctx: BrowserContext | None = None
 		if expected_wt2 is not None:
-			ctx = None
+			matching_contexts: list[BrowserContext] = []
+			invalid_context_seen = False
 			for existing_context in contexts:
-				cookies = _matching_cookies(existing_context, cookie_domain="zhipin.com")
-				values = [
-					cookie.get("value")
-					for cookie in cookies
-					if cookie.get("name") == "wt2"
-				]
-				if (
-					values
-					and all(isinstance(value, str) and value.strip() for value in values)
-					and len(set(values)) == 1
-					and values[0] == expected_wt2
-				):
-					ctx = existing_context
-					break
-			if ctx is None:
-				reject("CDP 未找到与本地凭据一致且可确认账号的 context，拒绝刷新 stoken")
+				_cookies, value = _unique_primary_cookie(
+					existing_context, cookie_domain="zhipin.com", success_cookie="wt2"
+				)
+				if value is None:
+					invalid_context_seen = True
+				elif value == expected_wt2:
+					matching_contexts.append(existing_context)
+			if invalid_context_seen or len(matching_contexts) != 1:
+				reject("CDP 未找到唯一且与本地凭据一致的 context，拒绝刷新 stoken")
+			ctx = matching_contexts[0]
 		else:
 			if policy is not None and not contexts and not policy.may_create_context:
 				raise BrowserSourceUnavailable(

@@ -6,7 +6,6 @@
 
 ### Fixed
 
-- doctor 的认证存储、网络与 CDP 异常诊断不再回显原始异常文本。
 - doctor 的 CDP 诊断不再输出 WebSocket path 或 query token。
 - doctor live probe 普通失败详情不再回显求职者或招聘者接口的原始平台消息。
 - MCP CLI 错误恢复性现在遵循错误码登记表，结果未知时继续收紧为不可恢复。
@@ -15,7 +14,8 @@
 - 招聘者聊天失败诊断仅保留稳定错误字段并脱敏自由文本，避免 Python API 返回原始平台响应。
 - 浏览器请求在启动浏览器或发送凭据前拒绝不安全的绝对目标地址。
 - 浏览器复用上下文时拒绝冲突的重复 `wt2` Cookie，消除账号判断的顺序依赖。
-- 向导对无法在当前 workflow 内修复的确定性参数错误（包括非法 preset 名、搜索 URL 与 AI 简历名）停止自动重试。
+- stoken 刷新只复用唯一且与本地 `wt2` 匹配的 CDP context；多 context 歧义或 Cookie 冲突时停止刷新，避免跨账号写回 stoken。
+- 向导对无法在当前 workflow 内修复的确定性参数错误停止自动重试。
 - Pages 发布工作流只允许从 `master` 分支部署公开演示内容。
 - 发版工作流把稳定版 GHCR latest 与 GitHub Release latest 晋升改为串行选择已公开的最高稳定 SemVer，避免并行旧 run 回退默认版本。
 
