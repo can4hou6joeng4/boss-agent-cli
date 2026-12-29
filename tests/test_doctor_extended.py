@@ -57,6 +57,7 @@ def _invoke_doctor(tmp_path=None, platform="zhipin", **overrides):
 				status_code=overrides.get("http_status", 200),
 				url=overrides.get("http_url", "https://www.zhipin.com/"),
 			)
+		mock_httpx.return_value.json.return_value = overrides.get("http_meta", {})
 
 		cli_args = []
 		if tmp_path is not None:
@@ -340,9 +341,46 @@ def test_auth_session_detail_survives_free_text_redaction(tmp_path, token, expec
 
 def test_cdp_available(tmp_path):
 	"""CDP 探测返回 ws url 时 cdp 检查应为 ok。"""
-	code, parsed = _invoke_doctor(tmp_path, cdp_ws="ws://127.0.0.1:9222/devtools/browser/abc")
+	code, parsed = _invoke_doctor(
+		tmp_path,
+		cdp_ws="ws://127.0.0.1:9222/devtools/browser/cdp-secret",
+		http_meta={"Browser": "Chrome/123", "User-Agent": "Chrome diagnostic"},
+	)
 	cdp_check = _find_check(parsed["data"]["checks"], "cdp")
 	assert cdp_check["status"] == "ok"
+	assert "Chrome/123" in cdp_check["detail"]
+	assert "ws://127.0.0.1:9222" in cdp_check["detail"]
+	assert "cdp-secret" not in cdp_check["detail"]
+
+
+def test_cdp_available_tty_redacts_browser_token(tmp_path, monkeypatch):
+	from boss_agent_cli import display
+
+	stream = io.StringIO()
+	monkeypatch.setattr(display, "console", Console(file=stream, width=200, force_terminal=False))
+	monkeypatch.setattr(display, "is_json_mode", lambda ctx: False)
+	paths = _base_patches()
+	with (
+		patch(paths["auth"]) as auth,
+		patch(paths["cdp"], return_value="ws://127.0.0.1:9222/devtools/browser/cdp-secret"),
+		patch(paths["httpx"]) as httpx_get,
+		patch(paths["cookie"], return_value=None),
+	):
+		auth.return_value.check_status.return_value = None
+		httpx_get.return_value.status_code = 200
+		httpx_get.return_value.json.return_value = {"Browser": "Chrome/123", "User-Agent": "Chrome diagnostic"}
+		result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "doctor"])
+	output = stream.getvalue()
+	assert result.exit_code == 0, result.output
+	assert "Chrome/123" in output
+	assert "ws://127.0.0.1:9222" in output
+	assert "cdp-secret" not in output
+
+
+def test_safe_cdp_endpoint_brackets_ipv6_host():
+	from boss_agent_cli.api.browser_urls import safe_cdp_endpoint
+
+	assert safe_cdp_endpoint("ws://[::1]:9222/devtools/browser/cdp-secret?token=private") == "ws://[::1]:9222"
 
 
 def test_cdp_unavailable(tmp_path):

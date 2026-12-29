@@ -83,6 +83,21 @@ def is_valid_cdp_ws_url(url: str, expected_http_url: str | None = None) -> bool:
 	)
 
 
+def safe_cdp_endpoint(url: str) -> str:
+	"""日志与错误文案只保留调试端点的 scheme / host / port。"""
+	try:
+		parsed = urlparse(url)
+		host = parsed.hostname
+		if not host:
+			return "<cdp-endpoint>"
+		if ":" in host:
+			host = f"[{host}]"
+		port = f":{parsed.port}" if parsed.port is not None else ""
+		return f"{parsed.scheme}://{host}{port}"
+	except ValueError:
+		return "<cdp-endpoint>"
+
+
 def _effective_port(parsed: SplitResult) -> int | None:
 	"""按 scheme 归一隐式默认端口，避免 443 与 80 都被当成 ``None`` 比较。"""
 	if parsed.port is not None:
