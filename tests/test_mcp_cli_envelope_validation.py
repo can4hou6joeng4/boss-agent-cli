@@ -67,6 +67,22 @@ def test_valid_error_envelope_retains_recovery_fields():
 	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
 
 
+@pytest.mark.parametrize("wire", [
+	'{"ok":true,"ok":false}',
+	'{"ok":false,"schema_version":"2.0","command":"wizard.resume","data":null,"pagination":null,"error":{"code":"ACTION_UNCONFIRMED","code":"NETWORK_ERROR","message":"结果未确认","recoverable":false,"recovery_action":"不要自动重试","details":{"replay_safe":false,"replay_safe":true,"outcome_unknown":true,"outcome_unknown":false}},"hints":null}',
+])
+@pytest.mark.parametrize("may_write", [False, True])
+def test_duplicate_json_keys_are_rejected_with_write_uncertainty(wire, may_write):
+	result = mcp_server._parse_cli_output(
+		("wizard",), wire, "", returncode=1 if may_write else 0, may_write=may_write,
+	)
+	assert result["ok"] is False
+	assert result["error"]["code"] == "CLI_ERROR"
+	details = result["error"]["details"]
+	assert details["outcome_unknown"] is may_write
+	assert details["replay_safe"] is (not may_write)
+
+
 @pytest.mark.parametrize("pagination", [[], "bad", 1])
 def test_malformed_pagination_degrades_to_cli_error(pagination):
 	wire = _success_wire(pagination=pagination)
