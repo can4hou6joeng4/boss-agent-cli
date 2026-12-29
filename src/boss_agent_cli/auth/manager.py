@@ -482,8 +482,7 @@ class AuthManager:
 					self._check_cdp_login_risk_lock(cdp_url)
 					current = self._store.load()
 				if _session_changed(snapshot, current):
-					with self._state_lock:
-						self._token = current
+					self._adopt_latest_token()
 					return
 				if current is None:
 					raise TokenRefreshFailed("无法刷新 Token，请重新登录")
