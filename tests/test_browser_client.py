@@ -34,6 +34,64 @@ def test_browser_session_defaults():
 	assert session._cookies == {"wt2": "abc"}
 
 
+@pytest.mark.parametrize(
+	"url",
+	[
+		"https://evil.example/wapi/zpgeek/friend/add.json",
+		"http://www.zhipin.com/wapi/zpgeek/friend/add.json",
+		"https://user:pass@www.zhipin.com/wapi/zpgeek/friend/add.json",
+		"https://www.zhipin.com:8443/wapi/zpgeek/friend/add.json",
+		"https://www.zhipin.com..../wapi/zpgeek/friend/add.json",
+		"https://[::1/wapi/zpgeek/friend/add.json",
+		"///evil.example/wapi/zpgeek/friend/add.json",
+		"\\evil.example\\wapi\\zpgeek\\friend\\add.json",
+	],
+)
+def test_request_rejects_unsafe_absolute_initial_url_before_browser_use(url):
+	"""Credentials must not reach an unsafe target before final URL validation."""
+	session = BrowserSession(cookies={"wt2": "private"}, user_agent="UA")
+	session._ensure_started = MagicMock()
+	session._raise_if_security_page = MagicMock()
+	session._send_fetch = MagicMock()
+
+	response = session.request("POST", url)
+
+	assert response["__cli_error_code__"] == "NETWORK_ERROR"
+	assert response["__cli_error_details__"] == {
+		"outcome": "not_sent",
+		"request_sent": False,
+		"replay_safe": True,
+		"reason": "unsafe_initial_url",
+	}
+	session._ensure_started.assert_not_called()
+	session._raise_if_security_page.assert_not_called()
+	session._send_fetch.assert_not_called()
+
+
+def test_request_allows_trusted_absolute_initial_url():
+	session = BrowserSession(cookies={}, user_agent="UA")
+	session._ensure_started = MagicMock()
+	session._send_fetch = MagicMock(return_value={"code": 0, "zpData": {"ok": True}})
+
+	response = session.request("GET", "https://www.zhipin.com/wapi/zpgeek/job/detail.json")
+
+	assert response == {"code": 0, "zpData": {"ok": True}}
+	session._ensure_started.assert_called_once()
+	session._send_fetch.assert_called_once()
+
+
+def test_request_allows_relative_initial_url():
+	session = BrowserSession(cookies={}, user_agent="UA")
+	session._ensure_started = MagicMock()
+	session._send_fetch = MagicMock(return_value={"code": 0, "zpData": {"ok": True}})
+
+	response = session.request("GET", "/wapi/zpgeek/job/detail.json")
+
+	assert response == {"code": 0, "zpData": {"ok": True}}
+	session._ensure_started.assert_called_once()
+	session._send_fetch.assert_called_once()
+
+
 def test_browser_session_log_redacts_custom_logger_message():
 	secret = "secret-" + "candidate"
 	logger = MagicMock()
