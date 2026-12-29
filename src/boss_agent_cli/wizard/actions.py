@@ -251,7 +251,7 @@ def _parse_welfare_input(raw: Any) -> list[tuple[str, list[str]]]:
 				raise WorkflowActionError(
 					"INVALID_PARAM",
 					f"welfare 的第 {index} 个元素必须是字符串（收到 {type(item).__name__}）",
-					recoverable=True,
+					recoverable=False,
 					recovery_action='把 welfare 写成字符串数组（如 ["双休", "五险一金"]）后重试',
 				)
 		labels = [item.strip() for item in raw]
@@ -259,7 +259,7 @@ def _parse_welfare_input(raw: Any) -> list[tuple[str, list[str]]]:
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			f"welfare 必须是字符串或字符串数组（收到 {type(raw).__name__}）",
-			recoverable=True,
+			recoverable=False,
 			recovery_action="把 welfare 写成逗号分隔字符串或字符串数组后重试；不按福利筛选时省略该字段",
 		)
 	return [(label, resolve_welfare_keywords(label)) for label in labels if label]
@@ -545,7 +545,7 @@ def _required_nonblank_value(inputs: Mapping[str, Any], name: str) -> str:
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			f"wizard 输入 {name} 不能只有空白字符",
-			recoverable=True,
+			recoverable=False,
 			recovery_action=f"在 inputs 中提供有效的 {name} 后重试",
 		)
 	return value
@@ -634,7 +634,7 @@ def _optional_nonblank_str(
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			f"wizard 输入 {name} 不能只有空白字符",
-			recoverable=True,
+			recoverable=False,
 			recovery_action=recovery_action
 			or f"在 inputs 中补上有效的 {name} 后重试；不按该条件筛选时省略该字段",
 		)
@@ -731,7 +731,7 @@ def _expand_search_sources(
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				str(exc),
-				recoverable=True,
+				recoverable=False,
 				recovery_action="换成完整的 BOSS 直聘搜索页链接，或改为提供搜索关键词 / preset 后重试",
 			) from exc
 		raw_query = _optional_str_strict(merged, "query")
@@ -911,7 +911,7 @@ def _require_run_id(inputs: Mapping[str, Any]) -> str:
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			f"run_id 必须是非空字符串，收到 {type(raw).__name__}",
-			recoverable=True,
+			recoverable=False,
 			recovery_action="在 inputs 中提供 crawl run_id 字符串后用同一 run_id 重试；可用 crawl status <run_id> 核对",
 		)
 	return raw.strip()
@@ -1332,7 +1332,7 @@ def _candidate_search(context: ActionContext, inputs: Mapping[str, Any], prior: 
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				f"wizard 输入 sort 仅支持 {' / '.join(SEARCH_SORT_MODES)}，收到 {sort_mode!r}",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="将 sort 改为 relevance 或 score 后重试；省略表示保持平台顺序",
 			)
 		# with_score 与顶层 `search --with-score` 同口径：向导此前完全不读该键，
@@ -1717,7 +1717,7 @@ def _candidate_mark(context: ActionContext, inputs: Mapping[str, Any], prior: Ma
 			"INVALID_PARAM",
 			f"未知标签: {brief_label(label)}（可选: {', '.join(LABEL_MAP)}；"
 			f"数字 ID: {', '.join(str(value) for value in sorted(LABEL_MAP.values()))}）",
-			recoverable=True,
+			recoverable=False,
 			recovery_action="改用已知标签名称或数字 ID 后重试（见 boss mark --help）",
 		)
 	with context.candidate_platform() as platform:
@@ -1759,7 +1759,7 @@ def _candidate_chat(context: ActionContext, inputs: Mapping[str, Any], prior: Ma
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			f"wizard 输入 from 仅支持 {' / '.join(FROM_FILTER)}，收到 {from_who!r}",
-			recoverable=True,
+			recoverable=False,
 			recovery_action="将 from 改为 boss 或 me 后重试；不筛发起方时省略该字段",
 		)
 	days = _optional_int_input(inputs, "days", minimum=0, maximum=36500)
@@ -1920,7 +1920,7 @@ def _ai_assist(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			message,
-			recoverable=True,
+			recoverable=False,
 			recovery_action=f"{recovery}；用 {_hint_command(context, 'resume list')} 查看已有简历",
 		)
 	resume, load_error = ResumeStore(context.data_dir / "resumes").get_with_error(resume_name)
@@ -2296,14 +2296,14 @@ def _candidate_watch(context: ActionContext, inputs: Mapping[str, Any], prior: M
 				raise WorkflowActionError(
 					"INVALID_PARAM",
 					f"wizard 输入 all 只适用于 action=run（收到 action={action}）",
-					recoverable=True,
+					recoverable=False,
 					recovery_action="去掉 all，或把 action 改为 run 后重试",
 				)
 			if inputs.get("name") is not None:
 				raise WorkflowActionError(
 					"INVALID_PARAM",
 					"wizard 输入 all 不能与 name 同时使用",
-					recoverable=True,
+					recoverable=False,
 					recovery_action="只提供 name 运行一个 watch，或去掉 name 用 all 运行全部",
 				)
 			return StepResult(_run_all_saved_watches(context, cache))
@@ -2315,7 +2315,7 @@ def _candidate_watch(context: ActionContext, inputs: Mapping[str, Any], prior: M
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				"wizard 输入 name 不能只有空白字符",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="在 inputs 中提供有效的 name 后重试",
 			)
 		# 名称要作为 SQLite TEXT 键绑定：孤立代理项（JSON 的 ``"\udcff"`` 转义）
@@ -2325,7 +2325,7 @@ def _candidate_watch(context: ActionContext, inputs: Mapping[str, Any], prior: M
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				f"watch 名称无效：{problem}",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="换一个只含普通 Unicode 文本的名称后重试",
 			)
 		if action == "add":
@@ -2391,7 +2391,7 @@ def _candidate_watch(context: ActionContext, inputs: Mapping[str, Any], prior: M
 				validate_stored_search_params(params)
 			except ValueError as exc:
 				raise WorkflowActionError(
-					"INVALID_PARAM", str(exc), recoverable=True, recovery_action="修正 watch 筛选参数后重试"
+					"INVALID_PARAM", str(exc), recoverable=False, recovery_action="修正 watch 筛选参数后重试"
 				) from exc
 			cache.save_saved_search(name, params)
 			return StepResult({"action": "add", "name": name, "params": params})
@@ -2847,7 +2847,7 @@ def _explicit_crawl_run_id(inputs: Mapping[str, Any]) -> str | None:
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				f"{key} 必须是非空字符串，收到 {type(raw).__name__}",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="去掉该字段新建采集，或提供字符串 run_id 续跑已有任务；可用 crawl status <run_id> 核对",
 			)
 		value = raw.strip()
@@ -2857,7 +2857,7 @@ def _explicit_crawl_run_id(inputs: Mapping[str, Any]) -> str | None:
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				f"run_id 与 crawl_run_id 同时给出且不一致（{found_key}={_brief_value(found)}，{key}={_brief_value(value)}）",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="只保留一个 run_id 键后重试；两个键都指向同一个任务时才可同时提供",
 			)
 		found = value
@@ -2922,7 +2922,7 @@ def _crawl_start(context: ActionContext, inputs: Mapping[str, Any], prior: Mappi
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			"搜索关键词不能为空",
-			recoverable=True,
+			recoverable=False,
 			recovery_action="在 inputs 中提供非空白的 query 后重试",
 		)
 	if not isinstance(raw_query, str):
