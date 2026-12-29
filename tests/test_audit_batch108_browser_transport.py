@@ -227,8 +227,63 @@ def test_chat_tab_handshake_failure_is_not_dispatched(monkeypatch: pytest.Monkey
 		MagicMock(side_effect=ConnectionRefusedError("connection refused")),
 	)
 
-	with pytest.raises(ChatTabCdpUnreachable):
+	with pytest.raises(ChatTabCdpUnreachable) as excinfo:
 		_cdp_evaluate_in_chat_tab("http://127.0.0.1:9222", "(x) => x", {})
+	assert "connection refused" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+	("response", "secret"),
+	[
+		({"id": 1, "error": {"message": "wt2=synthetic-cookie"}}, "synthetic-cookie"),
+		(
+			{
+				"id": 1,
+				"result": {
+					"exceptionDetails": {
+						"text": "Uncaught",
+						"exception": {"description": "private-page-data synthetic-value"},
+					}
+				}
+			},
+			"synthetic-value",
+		),
+	],
+)
+def test_chat_tab_cdp_errors_do_not_echo_protocol_or_page_data(
+	monkeypatch: pytest.MonkeyPatch, response: dict[str, Any], secret: str
+) -> None:
+	_patch_chat_target(monkeypatch)
+	connection = _fake_connection()
+	connection.recv.return_value = json.dumps(response)
+	monkeypatch.setattr("websockets.sync.client.connect", MagicMock(return_value=connection))
+
+	with pytest.raises(RuntimeError) as excinfo:
+		_cdp_evaluate_in_chat_tab("http://127.0.0.1:9222", "() => 1", None)
+
+	assert secret not in str(excinfo.value)
+
+
+def test_chat_events_cdp_errors_do_not_echo_protocol_or_page_data(monkeypatch: pytest.MonkeyPatch) -> None:
+	_patch_chat_target(monkeypatch)
+	connection = _fake_connection()
+	connection.recv.return_value = json.dumps(
+		{
+			"id": 2,
+			"result": {
+				"exceptionDetails": {
+					"text": "Uncaught",
+					"exception": {"description": "synthetic-private-value"},
+				}
+			},
+		}
+	)
+	monkeypatch.setattr("websockets.sync.client.connect", MagicMock(return_value=connection))
+
+	with pytest.raises(RuntimeError) as excinfo:
+		_cdp_evaluate_with_chat_events_in_chat_tab("http://127.0.0.1:9222", "() => 1", None, listen_ms=1)
+
+	assert "synthetic-private-value" not in str(excinfo.value)
 
 
 def test_chat_tab_send_failure_after_connect_stays_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -241,6 +296,27 @@ def test_chat_tab_send_failure_after_connect_stays_unknown(monkeypatch: pytest.M
 		_cdp_evaluate_in_chat_tab("http://127.0.0.1:9222", "(x) => x", {})
 
 	assert not isinstance(excinfo.value, ChatTabCdpUnreachable)
+
+def test_chat_frontend_action_log_does_not_echo_cdp_error_payload(tmp_path: Path) -> None:
+	from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+
+	client = BossRecruiterClient(MagicMock(data_dir=tmp_path))
+	browser = MagicMock()
+	browser.evaluate_js.side_effect = RuntimeError("synthetic-private-page-value")
+	client._get_browser = MagicMock(return_value=browser)
+	client._check_cdp_risk_lock_raw = MagicMock()
+
+	result, events = client._run_chat_frontend_action_unpaced(
+		friend_data={"friendId": 1},
+		action_js="",
+		require_security_id=False,
+		settle_ms=0,
+	)
+
+	assert events == []
+	assert result["log"] == ["EXCEPTION RuntimeError"]
+	assert "synthetic-private-page-value" not in str(result)
+	client.close()
 
 
 def test_chat_events_serialization_failure_is_not_dispatched(monkeypatch: pytest.MonkeyPatch) -> None:

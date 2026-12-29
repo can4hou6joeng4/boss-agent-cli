@@ -1387,7 +1387,9 @@ def _pick_chat_target_ws(cdp_http_url: str) -> str:
 		with _open_cdp_json(list_url) as resp:
 			tabs = _json.load(resp)
 	except Exception as exc:
-		raise ChatTabCdpUnreachable(f"cannot reach CDP at {safe_cdp_endpoint(list_url)}: {exc}") from exc
+		raise ChatTabCdpUnreachable(
+			f"cannot reach CDP at {safe_cdp_endpoint(list_url)} ({type(exc).__name__})"
+		) from None
 
 	# /json 的容器漂移（对象而非数组、数组混入非对象元素）必须在打开
 	# WebSocket 之前收口：AttributeError 会被聊天动作执行器的宽泛捕获当成
@@ -1470,13 +1472,17 @@ def _open_chat_tab_websocket(cdp_http_url: str, script: str, arg: Any) -> tuple[
 	try:
 		expression = _build_eval_expression(script, arg)
 	except (TypeError, ValueError, RecursionError) as exc:
-		raise ChatTabCdpUnreachable(f"chat tab script could not be serialized before dispatch: {exc}") from exc
+		raise ChatTabCdpUnreachable(
+			f"chat tab script could not be serialized before dispatch ({type(exc).__name__})"
+		) from None
 	try:
 		ws = _ws_client.connect(target_ws, max_size=8 * 1024 * 1024, open_timeout=5, close_timeout=1)
 	except Exception as exc:
 		if is_request_stop(exc):
 			raise
-		raise ChatTabCdpUnreachable(f"cannot open CDP websocket at {safe_cdp_endpoint(target_ws)}: {exc}") from exc
+		raise ChatTabCdpUnreachable(
+			f"cannot open CDP websocket at {safe_cdp_endpoint(target_ws)} ({type(exc).__name__})"
+		) from None
 	return ws, expression
 
 
@@ -1577,16 +1583,14 @@ def _cdp_evaluate_in_chat_tab(cdp_http_url: str, script: str, arg: Any) -> Any:
 				continue
 			err = msg.get("error")
 			if err:
-				raise RuntimeError(f"CDP Runtime.evaluate error: {err}")
+				raise RuntimeError("CDP Runtime.evaluate failed")
 			result = msg.get("result", {}).get("result", {})
 			if "value" in result:
 				return result["value"]
 			# Exception in JS side
 			exc_details = msg.get("result", {}).get("exceptionDetails")
 			if exc_details:
-				raise RuntimeError(
-					f"JS exception: {exc_details.get('text')} — {exc_details.get('exception', {}).get('description', '')[:300]}"
-				)
+				raise RuntimeError("JavaScript evaluation failed")
 			return result
 		raise RuntimeError("CDP Runtime.evaluate timed out after 30s")
 
@@ -1852,14 +1856,11 @@ def _cdp_evaluate_with_chat_events_in_chat_tab(
 			if msg_id == 2:
 				err = msg.get("error")
 				if err:
-					raise RuntimeError(f"CDP Runtime.evaluate error: {err}")
+					raise RuntimeError("CDP Runtime.evaluate failed")
 				result = msg.get("result", {}).get("result", {})
 				exc_details = msg.get("result", {}).get("exceptionDetails")
 				if exc_details:
-					raise RuntimeError(
-						f"JS exception: {exc_details.get('text')} — "
-						f"{exc_details.get('exception', {}).get('description', '')[:300]}"
-					)
+					raise RuntimeError("JavaScript evaluation failed")
 				eval_value = result.get("value", result)
 				eval_done = True
 				listen_deadline = time.monotonic() + min(max(listen_ms, 0), _EVALUATE_TIMEOUT_MS) / 1000.0

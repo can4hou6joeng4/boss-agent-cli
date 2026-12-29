@@ -784,7 +784,7 @@ class BossRecruiterClient(_BaseHttpClient):
 				"ok": False,
 				"error": "browser action interrupted; outcome unknown",
 				"action_interrupted": True,
-				"log": [f"EXCEPTION {type(exc).__name__}: {exc}"],
+				"log": [f"EXCEPTION {type(exc).__name__}"],
 			}, []
 		result = capture.get("value") if isinstance(capture, dict) else capture
 		events = cast("list[dict[str, Any]]", capture.get("events", []) if isinstance(capture, dict) else [])
