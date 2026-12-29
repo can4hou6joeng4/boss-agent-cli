@@ -218,6 +218,11 @@ class AuthManager:
 			self._store.save(replacement)
 			return True
 
+	def _adopt_latest_token(self) -> dict[str, Any] | None:
+		with self._state_lock:
+			self._token = self._store.load()
+			return self._token
+
 	def login(
 		self,
 		*,
@@ -534,8 +539,7 @@ class AuthManager:
 		except RefreshLockBusy as busy:
 			after = self._store.load()
 			if _session_changed(snapshot, after):
-				with self._state_lock:
-					self._token = after
+				self._adopt_latest_token()
 				return
 			raise RequestBudgetExceeded(
 				f"{busy}；请稍后重试", code="REQUEST_BUDGET_EXHAUSTED"
