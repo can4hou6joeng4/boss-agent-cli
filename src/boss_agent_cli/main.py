@@ -1141,12 +1141,17 @@ class BossCliGroup(click.Group):
 			# 本地 IO 失败要给出可执行的下一步：recovery_action 里说的「确认目标路径
 			# 可写 / 磁盘空间正常」对 Agent 只是自然语言，没有一条能直接跑的命令。
 			# OSError 的字符串通常包含本机绝对路径；本地 IO 信封只输出固定原因。
+			local_io_reason = getattr(exc, "strerror", None)
 			report_error(
 				command,
 				code=code,
-				message=f"{command} 本地文件读写失败"
-				if code == "LOCAL_IO_ERROR"
-				else f"{command} 失败: {exc}",
+				message=(
+					f"{command} 本地文件读写失败: {local_io_reason}"
+					if code == "LOCAL_IO_ERROR" and local_io_reason
+					else f"{command} 本地文件读写失败"
+					if code == "LOCAL_IO_ERROR"
+					else f"{command} 失败: {exc}"
+				),
 				hints={
 					"operator_actions": ["确认目标路径在可写目录下、磁盘空间充足后重新执行原命令"]
 				}

@@ -2321,7 +2321,11 @@ def handle_auth_errors(command_name: str) -> Callable[[Callable[..., Any]], Call
 						ctx,
 						command_name,
 						code="LOCAL_IO_ERROR",
-							message=f"{command_name} 本地文件读写失败",
+							message=(
+								f"{command_name} 本地文件读写失败: {getattr(e, 'strerror', None)}"
+								if getattr(e, "strerror", None)
+								else f"{command_name} 本地文件读写失败"
+							),
 					)
 				else:
 					handle_error_output(

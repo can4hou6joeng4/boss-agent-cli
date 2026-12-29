@@ -123,7 +123,7 @@ def test_uncaught_oserror_reports_actual_command_name(tmp_path, monkeypatch):
 	assert result.exit_code == 1
 	assert payload["command"] == "stats"
 	assert payload["error"]["code"] == "LOCAL_IO_ERROR"
-	assert payload["error"]["message"] == "stats 本地文件读写失败"
+	assert payload["error"]["message"] == "stats 本地文件读写失败: No space left on device"
 	assert sensitive_path not in result.output
 	assert payload["error"]["recoverable"] is False
 	# recovery_action 说的「确认目标路径可写 / 磁盘空间正常」是给真人的自然语言；
@@ -145,7 +145,7 @@ def test_decorated_local_io_error_does_not_expose_path():
 	assert result.exit_code == 1
 	assert payload["command"]
 	assert payload["error"]["code"] == "LOCAL_IO_ERROR"
-	assert payload["error"]["message"] == "export 本地文件读写失败"
+	assert payload["error"]["message"] == "export 本地文件读写失败: No space left on device"
 	assert payload["error"]["recoverable"] is False
 	assert "不要自动重试" in payload["error"]["recovery_action"]
 	assert sensitive_path not in result.output
