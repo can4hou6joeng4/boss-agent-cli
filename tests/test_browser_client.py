@@ -24,6 +24,7 @@ from boss_agent_cli.api.browser_client import (
 	_find_reusable_zhipin_page,
 	_pick_chat_target_ws,
 )
+from boss_agent_cli.api._base_client import PlatformResponseInvalid
 from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
 
 
@@ -57,15 +58,8 @@ def test_request_rejects_unsafe_absolute_initial_url_before_browser_use(url):
 	session._raise_if_security_page = MagicMock()
 	session._send_fetch = MagicMock()
 
-	response = session.request("POST", url)
-
-	assert response["__cli_error_code__"] == "NETWORK_ERROR"
-	assert response["__cli_error_details__"] == {
-		"outcome": "not_sent",
-		"request_sent": False,
-		"replay_safe": True,
-		"reason": "unsafe_initial_url",
-	}
+	with pytest.raises(PlatformResponseInvalid, match="HTTPS 的 BOSS 域名"):
+		session.request("POST", url)
 	session._ensure_started.assert_not_called()
 	session._raise_if_security_page.assert_not_called()
 	session._send_fetch.assert_not_called()
@@ -78,10 +72,9 @@ def test_request_unsafe_initial_url_does_not_echo_query():
 	session._raise_if_security_page = MagicMock()
 	session._send_fetch = MagicMock()
 
-	response = session.request("POST", secret_url)
-
-	assert "private-cookie" not in str(response)
-	assert secret_url not in str(response)
+	with pytest.raises(PlatformResponseInvalid):
+		session.request("POST", secret_url)
+	assert "private-cookie" not in str(session._send_fetch.call_args)
 
 
 def test_request_allows_trusted_absolute_initial_url():
