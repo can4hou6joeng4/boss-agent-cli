@@ -70,7 +70,7 @@ def test_watch_add_rejects_unencodable_text_before_write(tmp_path, inputs):
 		DEFAULT_ACTIONS["candidate_watch"](context, inputs, {})
 
 	assert exc_info.value.code == "INVALID_PARAM"
-	assert exc_info.value.recoverable is True
+	assert exc_info.value.recoverable is False
 	assert _saved(tmp_path) == []
 
 
