@@ -67,6 +67,20 @@ def test_valid_error_envelope_retains_recovery_fields():
 	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
 
 
+@pytest.mark.parametrize(("code", "outcome_unknown", "expected_recoverable"), [
+	("INVALID_PARAM", False, False),
+	("NETWORK_ERROR", False, True),
+	("NETWORK_ERROR", True, False),
+	("ACTION_UNCONFIRMED", False, False),
+	("CLI_ERROR", False, False),
+])
+def test_cli_failure_recoverable_uses_error_code_registry(code, outcome_unknown, expected_recoverable):
+	error = mcp_server._cli_failure(
+		("wizard",), code, "失败", outcome_unknown=outcome_unknown,
+	)
+	assert error["error"]["recoverable"] is expected_recoverable
+
+
 @pytest.mark.parametrize(
 	"error",
 	[
