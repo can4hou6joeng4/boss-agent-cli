@@ -41,7 +41,13 @@ from boss_agent_cli.display import (
 	shell_argument,
 )
 from boss_agent_cli.hooks import create_hook_bus
-from boss_agent_cli.output import LOG_LEVELS, is_local_io_error, Logger, set_exit_codes_mode
+from boss_agent_cli.output import (
+	LOG_LEVELS,
+	Logger,
+	is_local_io_error,
+	local_io_error_reason,
+	set_exit_codes_mode,
+)
 from boss_agent_cli.platforms import list_platforms
 from boss_agent_cli.services.private_files import (
 	ensure_private_directory,
@@ -1140,14 +1146,18 @@ class BossCliGroup(click.Group):
 			code = "LOCAL_IO_ERROR" if is_local_io_error(exc) else "NETWORK_ERROR"
 			# 本地 IO 失败要给出可执行的下一步：recovery_action 里说的「确认目标路径
 			# 可写 / 磁盘空间正常」对 Agent 只是自然语言，没有一条能直接跑的命令。
-			# 全量路径带本机绝对路径，只在 details 里保留，message 不进敏感位置信息
-			# （与其他错误码一致：message 说原因，details 说位置）。
+			# OSError 的字符串通常包含本机绝对路径；本地 IO 信封只输出固定原因。
+			local_io_reason = local_io_error_reason(exc)
 			report_error(
 				command,
 				code=code,
-				message=f"{command} 本地文件读写失败: {exc}"
-				if code == "LOCAL_IO_ERROR"
-				else f"{command} 失败: {exc}",
+				message=(
+					f"{command} 本地文件读写失败: {local_io_reason}"
+					if code == "LOCAL_IO_ERROR" and local_io_reason
+					else f"{command} 本地文件读写失败"
+					if code == "LOCAL_IO_ERROR"
+					else f"{command} 失败: {exc}"
+				),
 				hints={
 					"operator_actions": ["确认目标路径在可写目录下、磁盘空间充足后重新执行原命令"]
 				}
