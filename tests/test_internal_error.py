@@ -107,9 +107,10 @@ def test_uncaught_oserror_reports_actual_command_name(tmp_path, monkeypatch):
 	兜底；这里让写入阶段本身抛 OSError，继续覆盖兜底的 command 归属。
 	"""
 	target = tmp_path / "report.html"
+	sensitive_path = "/private/synthetic/user-secrets/export.json"
 
 	def _fail_write(*args, **kwargs):
-		raise OSError(28, "No space left on device", str(target))
+		raise OSError(28, "No space left on device", sensitive_path)
 
 	monkeypatch.setattr("boss_agent_cli.commands.stats.write_text_atomic", _fail_write)
 	result = CliRunner().invoke(cli, [
@@ -120,7 +121,8 @@ def test_uncaught_oserror_reports_actual_command_name(tmp_path, monkeypatch):
 	assert result.exit_code == 1
 	assert payload["command"] == "stats"
 	assert payload["error"]["code"] == "LOCAL_IO_ERROR"
-	assert payload["error"]["message"].startswith("stats 本地文件读写失败: ")
+	assert payload["error"]["message"] == "stats 本地文件读写失败"
+	assert sensitive_path not in result.output
 	assert payload["error"]["recoverable"] is False
 	# recovery_action 说的「确认目标路径可写 / 磁盘空间正常」是给真人的自然语言；
 	# hints.operator_actions 才是信封里可读的下一步，此前这里是 null。
