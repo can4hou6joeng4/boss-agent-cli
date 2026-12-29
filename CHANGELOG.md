@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [4.2.25] - 2026-12-29
+
+[4.2.25 发行说明 / Release notes](docs/releases/4.2.25.md)
+
 ### Fixed
 
 - doctor 的 CDP 诊断不再输出 WebSocket path 或 query token。
