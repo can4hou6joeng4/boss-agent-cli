@@ -285,11 +285,16 @@ def _find_logged_in_context(
 	（见 ``_account_fingerprint``）。cookie 一律由调用方在导航后重读，不在此处返回
 	早期快照，避免调用方误用过期值。
 	"""
+	conflict_seen = False
 	for index, context in enumerate(contexts):
-		cookies = _matching_cookies(context, cookie_domain=cookie_domain)
-		for cookie in cookies:
-			if cookie.get("name") == success_cookie and cookie.get("value"):
-				return context, index, _account_fingerprint(cookie["value"])
+		_cookies, value = _unique_primary_cookie(context, cookie_domain=cookie_domain, success_cookie=success_cookie)
+		if value is None:
+			conflict_seen = True
+			continue
+		if value:
+			return context, index, _account_fingerprint(value)
+	if conflict_seen:
+		raise ValueError("CDP 浏览器 context 中的登录 Cookie 无法唯一确认，拒绝复用")
 	return None, -1, ""
 
 
@@ -832,8 +837,10 @@ def login_via_cdp(
 				_raise_if_security_page(page, is_cdp=True)
 				# 裸 ctx.cookies() 让异常传播：轮询中途 CDP target 死掉时立即报真实连接错误，
 				# 而不是被吞成 [] 继续空转到超时，误报成「扫码超时」（与最终读取同一规则）。
-				cookies = [c for c in ctx.cookies() if _is_cookie_domain(c.get("domain", ""), cookie_domain)]
-				if any(c.get("name") == success_cookie and c.get("value") for c in cookies):
+				_cookies, primary_value = _unique_primary_cookie(
+					ctx, cookie_domain=cookie_domain, success_cookie=success_cookie
+				)
+				if primary_value:
 					print("[boss] 已识别到扫码确认，正在校验并保存凭证…", file=sys.stderr)
 					break
 				if i > 0 and i % 15 == 0:
@@ -897,10 +904,10 @@ def login_via_cdp(
 		# 页面提取前记录主 Cookie，后面只有同一账号才可使用页面来源的 stoken。
 		# 不能用吞异常的 _matching_cookies：CDP 断连必须传播，不能当成空快照继续。
 		stage = "read_credentials"
-		all_cookies = {
-			c["name"]: c["value"] for c in ctx.cookies() if _is_cookie_domain(c.get("domain", ""), cookie_domain)
-		}
-		primary_before = _credential_string(all_cookies.get(success_cookie))
+		initial_cookies, primary_before = _unique_primary_cookie(
+			ctx, cookie_domain=cookie_domain, success_cookie=success_cookie
+		)
+		all_cookies = {c["name"]: c["value"] for c in initial_cookies}
 		if not primary_before:
 			raise RuntimeError(f"登录态校验失败：最终读取未拿到主 cookie（{success_cookie}），凭证不落盘")
 		page_stoken = ""
@@ -921,13 +928,15 @@ def login_via_cdp(
 		# 这之后才是最终快照；裸读取使 CDP 断连失败，绝不保存早期快照。
 		_raise_if_security_page(page, is_cdp=True)
 		try:
-			all_cookies = {
-				c["name"]: c["value"] for c in ctx.cookies() if _is_cookie_domain(c.get("domain", ""), cookie_domain)
-			}
+			final_cookies, primary_after = _unique_primary_cookie(
+				ctx, cookie_domain=cookie_domain, success_cookie=success_cookie
+			)
+			all_cookies = {c["name"]: c["value"] for c in final_cookies}
 		finally:
 			# 本机 Cookie 读取也会驱动页面事件；风险优先于缺失凭据或读取错误。
 			_raise_if_security_page(page, is_cdp=True)
-		primary_after = _credential_string(all_cookies.get(success_cookie))
+		if primary_after is None:
+			raise RuntimeError("登录态校验失败：最终读取的主 Cookie 不唯一，凭证不落盘")
 		if not primary_after:
 			raise RuntimeError(f"登录态校验失败：最终读取未拿到主 cookie（{success_cookie}），凭证不落盘")
 		stoken = ""

@@ -15,6 +15,7 @@
 - 浏览器请求在启动浏览器或发送凭据前拒绝不安全的绝对目标地址。
 - 浏览器复用上下文时拒绝冲突的重复 `wt2` Cookie，消除账号判断的顺序依赖。
 - stoken 刷新只复用唯一且与本地 `wt2` 匹配的 CDP context；多 context 歧义或 Cookie 冲突时停止刷新，避免跨账号写回 stoken。
+- CDP 登录导入与最终凭证快照要求 `wt2` 唯一一致，避免重复 Cookie 导致账号混淆或错误落盘。
 - 向导对无法在当前 workflow 内修复的确定性参数错误停止自动重试。
 - Pages 发布工作流只允许从 `master` 分支部署公开演示内容。
 - 发版工作流把稳定版 GHCR latest 与 GitHub Release latest 晋升改为串行选择已公开的最高稳定 SemVer，避免并行旧 run 回退默认版本。
