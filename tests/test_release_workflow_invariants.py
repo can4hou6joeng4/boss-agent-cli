@@ -55,6 +55,7 @@ def test_every_release_job_has_a_bounded_timeout():
 		"publish-pypi": 15,
 		"container": 15,
 		"release": 15,
+		"promote-latest": 15,
 		"registry": 15,
 	}
 
@@ -129,17 +130,11 @@ def test_only_the_final_job_creates_a_github_release():
 
 def test_prerelease_does_not_push_ghcr_latest():
 	job = _workflow()["jobs"]["container"]
-	build = job["steps"][-1]
 	run = _run_text(job)
-	guard = 'if [[ "$PRERELEASE" != "true" ]]'
 
-	assert build["env"]["PRERELEASE"] == "${{ needs.preflight.outputs.prerelease }}"
+	assert job["needs"] == "preflight"
 	assert 'docker push "$image:$VERSION"' in run
-	assert 'docker push "$image:latest"' in run
-	first = run.index(guard)
-	second = run.index(guard, first + 1)
-	assert first < run.index('tags+=(-t "$image:latest")')
-	assert second < run.index('docker push "$image:latest"')
+	assert 'docker push "$image:latest"' not in run
 
 
 def test_github_release_uses_versioned_body_and_generated_notes():
@@ -151,7 +146,28 @@ def test_github_release_uses_versioned_body_and_generated_notes():
 	assert options["generate_release_notes"] is True
 	assert options["draft"] is True
 	assert options["prerelease"] == "${{ needs.preflight.outputs.prerelease == 'true' }}"
-	assert options["make_latest"] == "${{ needs.preflight.outputs.prerelease == 'false' }}"
+	assert options["make_latest"] is False
+
+
+def test_latest_promotion_is_serialized_and_selects_highest_published_stable_release():
+	jobs = _workflow()["jobs"]
+	promote = jobs["promote-latest"]
+	release = jobs["release"]
+	container = jobs["container"]
+
+	assert promote["needs"] == ["preflight", "container", "release"]
+	assert promote["if"] == "${{ needs.preflight.outputs.prerelease == 'false' }}"
+	assert promote["concurrency"]["group"] == "release-latest-${{ github.repository }}"
+	assert promote["concurrency"]["cancel-in-progress"] is False
+	assert promote["permissions"] == {"contents": "write", "packages": "write"}
+	promote_run = _run_text(promote)
+	assert promote_run.index('docker push "$image:latest"') < promote_run.index("make_latest=true")
+	assert "--paginate" in _run_text(promote)
+	assert "select(.draft == false and .prerelease == false)" in _run_text(promote)
+	assert "sort -V" in _run_text(promote)
+	assert 'docker push "$image:latest"' not in _run_text(container)
+	action = _action(release, "softprops/action-gh-release@")
+	assert action["with"]["make_latest"] is False
 
 
 def test_github_release_publishes_draft_only_after_assets_are_present():

@@ -135,9 +135,13 @@ def test_all_publishers_receive_the_verified_batch():
 	assert steps[verify + 1]["id"] == "handoff"
 	assert steps[verify + 1]["uses"].startswith("actions/upload-artifact@")
 	assert preflight["outputs"]["artifact_id"] == "${{ steps.handoff.outputs.artifact-id }}"
-	for name, job in jobs.items():
-		if name == "preflight":
-			continue
+	artifact_consumers = {
+		name: job
+		for name, job in jobs.items()
+		if any(step.get("uses", "").startswith("actions/download-artifact@") for step in job.get("steps", []))
+	}
+	assert set(artifact_consumers) == {"publish-pypi", "container", "release", "registry"}
+	for name, job in artifact_consumers.items():
 		needs = job["needs"]
 		assert "preflight" in (needs if isinstance(needs, list) else [needs])
 		steps = job["steps"]
