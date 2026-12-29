@@ -7,6 +7,7 @@
 ### Fixed
 
 - doctor 的 CDP 诊断不再输出 WebSocket path 或 query token。
+- doctor live probe 普通失败详情不再回显求职者或招聘者接口的原始平台消息。
 
 ## [4.2.24] - 2026-12-29
 

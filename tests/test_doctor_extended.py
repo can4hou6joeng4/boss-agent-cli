@@ -841,6 +841,8 @@ def _run_live_probe(
 	platform_is_success=True,
 	platform_parse_error=None,
 	recruiter_side_effect=None,
+	recruiter_is_success=True,
+	recruiter_parse_error=None,
 ):
 	"""执行 doctor --live-probe，返回 (信封, platform mock, recruiter mock, 原始输出)。"""
 	paths = _base_patches()
@@ -874,7 +876,9 @@ def _run_live_probe(
 		recruiter = mock_recruiter_cls.return_value
 		recruiter.__enter__ = lambda self: self
 		recruiter.__exit__ = lambda self, *a: None
-		recruiter.is_success.return_value = True
+		recruiter.is_success.return_value = recruiter_is_success
+		if recruiter_parse_error is not None:
+			recruiter.parse_error.return_value = recruiter_parse_error
 		if recruiter_side_effect is not None:
 			recruiter.list_jobs.side_effect = recruiter_side_effect
 		else:
@@ -960,6 +964,37 @@ def test_doctor_live_probe_risk_response_does_not_continue(tmp_path):
 	assert parsed["data"]["live_probe_risk"] == "ENVIRONMENT_RISK"
 	assert any("不要刷新 Token" in action for action in parsed["hints"]["operator_actions"])
 	platform.is_success.assert_called_once()
+
+
+def test_doctor_live_probe_candidate_failure_does_not_echo_platform_message(tmp_path):
+	private_text = "synthetic candidate profile detail"
+	parsed, _, _, output = _run_live_probe(
+		tmp_path,
+		platform_user_info={"code": 9999, "message": private_text},
+		platform_is_success=False,
+		platform_parse_error=("UNKNOWN", private_text),
+	)
+
+	check = _find_check(parsed["data"]["checks"], "candidate_live_user_info")
+	assert check["status"] == "warn"
+	assert "UNKNOWN" in check["detail"]
+	assert private_text not in check["detail"]
+	assert private_text not in output
+
+
+def test_doctor_live_probe_recruiter_failure_does_not_echo_platform_message(tmp_path):
+	private_text = "synthetic recruiter response detail"
+	parsed, _, _, output = _run_live_probe(
+		tmp_path,
+		recruiter_is_success=False,
+		recruiter_parse_error=("UNKNOWN", private_text),
+	)
+
+	check = _find_check(parsed["data"]["checks"], "recruiter_live_read")
+	assert check["status"] == "warn"
+	assert "UNKNOWN" in check["detail"]
+	assert private_text not in check["detail"]
+	assert private_text not in output
 
 
 def test_doctor_live_probe_refreshes_risk_lock_after_risk(tmp_path):
