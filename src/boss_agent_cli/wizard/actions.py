@@ -699,7 +699,7 @@ def _expand_search_sources(
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				f"预设{problem}",
-				recoverable=True,
+				recoverable=False,
 				recovery_action="换一个只含普通 Unicode 文本的预设名后重试；用 preset list 查看已有预设",
 			)
 		try:
@@ -731,7 +731,7 @@ def _expand_search_sources(
 			raise WorkflowActionError(
 				"INVALID_PARAM",
 				str(exc),
-				recoverable=True,
+				recoverable=False,
 				recovery_action="换成完整的 BOSS 直聘搜索页链接，或改为提供搜索关键词 / preset 后重试",
 			) from exc
 		raw_query = _optional_str_strict(merged, "query")
@@ -1920,7 +1920,7 @@ def _ai_assist(context: ActionContext, inputs: Mapping[str, Any], prior: Mapping
 		raise WorkflowActionError(
 			"INVALID_PARAM",
 			message,
-			recoverable=True,
+			recoverable=False,
 			recovery_action=f"{recovery}；用 {_hint_command(context, 'resume list')} 查看已有简历",
 		)
 	resume, load_error = ResumeStore(context.data_dir / "resumes").get_with_error(resume_name)
