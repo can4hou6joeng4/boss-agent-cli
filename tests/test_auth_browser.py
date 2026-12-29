@@ -12,6 +12,7 @@ from boss_agent_cli.auth.browser import (
 	_NETWORKIDLE_GRACE_MS,
 	_is_cookie_domain,
 	_find_logged_in_context,
+	_unique_primary_cookie,
 	_raise_if_security_page,
 	_safe_user_agent,
 	_find_zhipin_page,
@@ -147,6 +148,28 @@ def test_login_via_cdp_raises_when_final_cookie_read_fails(mock_sleep, mock_prob
 
 	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher):
 		with pytest.raises(RuntimeError):
+			login_via_cdp(timeout=1, platform="zhipin")
+
+
+@patch("boss_agent_cli.auth.browser.probe_cdp", return_value="ws://localhost/devtools/browser")
+@patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
+def test_login_via_cdp_refuses_conflicting_final_wt2_snapshot(mock_sleep, mock_probe_cdp):
+	context = MagicMock()
+	context.pages = []
+	unique = [{"name": "wt2", "value": "account-a", "domain": ".zhipin.com"}]
+	conflicting = [
+		{"name": "wt2", "value": "account-a", "domain": ".zhipin.com", "path": "/"},
+		{"name": "wt2", "value": "account-b", "domain": "www.zhipin.com", "path": "/wapi"},
+	]
+	context.cookies.side_effect = [unique, unique, conflicting]
+	mock_launcher, _, mock_page = _mock_cdp_playwright(context)
+	mock_page.evaluate.return_value = "UA"
+
+	with (
+		patch("boss_agent_cli.auth.browser.sync_playwright", return_value=mock_launcher),
+		patch("boss_agent_cli.auth.browser._extract_stoken", return_value="page-stoken"),
+	):
+		with pytest.raises(RuntimeError, match="主 Cookie 不唯一"):
 			login_via_cdp(timeout=1, platform="zhipin")
 
 
@@ -456,6 +479,31 @@ def test_find_logged_in_context_rejects_malformed_cookie_without_fallback() -> N
 		)
 
 	other_account.cookies.assert_not_called()
+
+
+@pytest.mark.parametrize(
+	("cookies", "expected"),
+	[
+		([
+			{"name": "wt2", "value": "account-a", "domain": ".zhipin.com", "path": "/"},
+			{"name": "wt2", "value": "account-a", "domain": "www.zhipin.com", "path": "/wapi"},
+		], "account-a"),
+		([
+			{"name": "wt2", "value": "account-a", "domain": ".zhipin.com", "path": "/"},
+			{"name": "wt2", "value": "account-b", "domain": "www.zhipin.com", "path": "/wapi"},
+		], None),
+		([ {"name": "wt2", "value": "", "domain": ".zhipin.com"} ], None),
+		([], ""),
+	],
+)
+def test_unique_primary_cookie_snapshot_requires_one_consistent_value(cookies, expected) -> None:
+	context = MagicMock()
+	context.cookies.return_value = cookies
+
+	_matching, value = _unique_primary_cookie(context, cookie_domain="zhipin.com", success_cookie="wt2")
+
+	assert _matching == cookies
+	assert value == expected
 
 
 def test_find_zhipin_page_rejects_http_tabs() -> None:

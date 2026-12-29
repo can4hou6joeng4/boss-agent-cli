@@ -19,8 +19,9 @@ class FakePage:
 
 
 class FakeContext:
-	def __init__(self, pages: list[FakePage] | None = None) -> None:
+	def __init__(self, pages: list[FakePage] | None = None, cookies: list[dict[str, str]] | None = None) -> None:
 		self.pages = pages or []
+		self._cookies = cookies or []
 		self.created_pages: list[FakePage] = []
 
 	def new_page(self) -> FakePage:
@@ -29,7 +30,7 @@ class FakeContext:
 		return page
 
 	def cookies(self) -> list[dict[str, str]]:
-		return []
+		return self._cookies
 
 
 class FakeBrowser:
@@ -120,15 +121,58 @@ def test_auto_policy_still_creates_a_context_when_none_exists(fake_cdp) -> None:
 
 
 def test_stored_cookie_still_refreshes_in_an_existing_context(fake_cdp) -> None:
-	browser, _ = fake_cdp([FakeContext()])
+	context = FakeContext(cookies=[{"name": "wt2", "value": "local-account", "domain": ".zhipin.com"}])
+	browser, _ = fake_cdp([context])
 
 	token = browser_module.refresh_stoken_via_cdp(
-		"http://127.0.0.1:9222", policy=POLICIES["stored-cookie"]
+		"http://127.0.0.1:9222", policy=POLICIES["stored-cookie"], expected_wt2="local-account"
 	)
 
 	assert token == "fresh-stoken"
 	assert browser.new_context_calls == 0
 	assert len(browser.contexts[0].created_pages) == 1
+
+
+@pytest.mark.parametrize(
+	"contexts",
+	[
+		[FakeContext(cookies=[{"name": "wt2", "value": "other-account", "domain": ".zhipin.com"}])],
+		[
+			FakeContext(cookies=[{"name": "wt2", "value": "local-account", "domain": ".zhipin.com"}]),
+			FakeContext(cookies=[{"name": "wt2", "value": "local-account", "domain": "www.zhipin.com"}]),
+		],
+		[
+			FakeContext(
+				cookies=[
+					{"name": "wt2", "value": "local-account", "domain": ".zhipin.com"},
+					{"name": "wt2", "value": "other-account", "domain": "www.zhipin.com"},
+				]
+			),
+		],
+		[
+			FakeContext(cookies=[{"name": "wt2", "value": "local-account", "domain": ".zhipin.com"}]),
+			FakeContext(cookies=[{"name": "wt2", "value": None, "domain": "www.zhipin.com"}]),
+		],
+	],
+	ids=[
+		"different-account-only",
+		"ambiguous-contexts",
+		"conflicting-cookies",
+		"malformed-wt2-with-valid-context",
+	],
+)
+def test_stored_cookie_refuses_ambiguous_or_mismatched_refresh_contexts(fake_cdp, contexts) -> None:
+	browser, playwright = fake_cdp(contexts)
+
+	with pytest.raises(BrowserSourceUnavailable):
+		browser_module.refresh_stoken_via_cdp(
+			"http://127.0.0.1:9222",
+			policy=POLICIES["stored-cookie"],
+			expected_wt2="local-account",
+		)
+
+	assert all(not context.created_pages for context in contexts)
+	assert playwright.stopped is True
 
 
 def test_force_refresh_passes_the_source_policy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
