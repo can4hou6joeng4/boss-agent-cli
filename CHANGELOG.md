@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 认证浏览器诊断日志清理 ESC/OSC/CSI/C0/C1 控制字符，同时保留凭据脱敏。
+- MCP 子 CLI 错误信封拒绝非对象 `pagination` 和未知 `error` 顶层字段，保留 `details` 扩展。
+
 ## [4.2.25] - 2026-12-29
 
 [4.2.25 发行说明 / Release notes](docs/releases/4.2.25.md)
