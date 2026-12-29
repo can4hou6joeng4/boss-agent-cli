@@ -523,6 +523,10 @@ class AuthManager:
 				raise
 			except (BrowserSourceUnavailable, TokenRefreshFailed, ProxyConfigurationError):
 				raise
+			except RefreshLockBusy:
+				# CAS 提交仍可能在短锁等待上限后失败；交给外层统一映射为
+				# REQUEST_BUDGET_EXHAUSTED，保留 request_sent=False 语义。
+				raise
 			except OSError:
 				raise
 			except Exception as error:
