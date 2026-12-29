@@ -80,7 +80,7 @@ After connecting MCP, an agent can run a chain such as search -> detail -> local
 - Roadmap: https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/ROADMAP.md
 - Open issues labeled `good first issue`: https://github.com/can4hou6joeng4/boss-agent-cli/labels/good%20first%20issue
 
-MIT licensed. Data stays local by default; only explicit AI API calls or model downloads leave the machine. Questions, PRs, and bug reports are welcome.
+MIT licensed. Data stays local by default; it leaves the machine only for platform or AI API requests you explicitly initiate, or for model downloads. Questions, PRs, and bug reports are welcome.
 
 ---
 

@@ -95,7 +95,7 @@ MCP 配置示例：
 - PyPI: https://pypi.org/project/boss-agent-cli/
 - Roadmap: https://github.com/can4hou6joeng4/boss-agent-cli/blob/master/ROADMAP.md
 
-如果你也在找 Agent 开发的真实场景，欢迎 Star/Fork/提 Issue。MIT 开源；登录态、缓存、简历与配置默认留在本机，只有显式 AI API 调用或模型下载才会外发相关内容。
+如果你也在找 Agent 开发的真实场景，欢迎 Star/Fork/提 Issue。MIT 开源；登录态、缓存、简历与配置默认留在本机，只有用户显式发起平台或 AI API 请求，或下载模型时，相关内容才会发往对应服务。
 
 ---
 
