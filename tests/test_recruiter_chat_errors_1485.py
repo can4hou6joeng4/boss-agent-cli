@@ -129,6 +129,52 @@ def test_friend_detail_platform_code_reaches_parse_error(action, payload, expect
 	client.close()
 
 
+def test_chat_failure_diagnostics_redact_sensitive_text_and_security_id():
+	client = BossRecruiterClient(FakeAuth())
+	payload = client._chat_action_failure_data(
+		action="reply",
+		friend_id=FRIEND_ID,
+		error="securityId=SECURITY-PRIVATE-123 token=tok_private phone=13800138000",
+		expected_bits=["你好"],
+		result={
+			"log": ["security_id=SECURITY-PRIVATE-123", "phone=13800138000"],
+		},
+		extra={"history_error": {"securityId": "SECURITY-PRIVATE-123"}},
+	)
+	response = client._chat_action_failure_response(
+		message="failed securityId=SECURITY-PRIVATE-123",
+		payload=payload,
+		error_code="ACTION_UNCONFIRMED",
+	)
+	serialized = json.dumps(response, ensure_ascii=False)
+	for leaked in ("SECURITY-PRIVATE-123", "tok_private", "13800138000"):
+		assert leaked not in serialized
+	assert response["__cli_error_code__"] == "ACTION_UNCONFIRMED"
+	client.close()
+
+
+@pytest.mark.parametrize(
+	("code", "expected"),
+	[(401, "AUTH_EXPIRED"), (9, "RATE_LIMITED"), (37, "TOKEN_REFRESH_FAILED")],
+)
+def test_platform_failure_keeps_code_without_raw_zpdata(code, expected):
+	client = BossRecruiterClient(FakeAuth())
+	result = client._chat_action_failure_response(
+		message="stoken 已过期，请重新登录" if code == 37 else "平台错误",
+		payload={"action": "reply", "error": "securityId=SECURITY-PRIVATE-123", "log": []},
+		platform_response={
+			"code": code,
+			"message": "stoken 已过期，请重新登录" if code == 37 else "平台错误",
+			"zpData": {"private": "SECURITY-PRIVATE-123"},
+		},
+	)
+	assert result["code"] == code
+	assert "zpData" not in result
+	assert "SECURITY-PRIVATE-123" not in json.dumps(result, ensure_ascii=False)
+	assert BossRecruiterPlatform(client).parse_error(result)[0] == expected
+	client.close()
+
+
 @pytest.mark.parametrize("action", ["reply", "exchange"])
 def test_friend_detail_without_unique_match_is_contact_not_found(action):
 	"""friend_detail 成功但没有唯一匹配：CONTACT_NOT_FOUND，浏览器动作不执行。"""
