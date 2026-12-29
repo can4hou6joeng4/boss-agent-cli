@@ -17,7 +17,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 from types import TracebackType
 from typing import Any, Callable, Mapping
 from patchright.sync_api import sync_playwright
@@ -37,6 +37,7 @@ from boss_agent_cli.api.browser_urls import (
 	is_secure_zhipin_url,
 	is_valid_cdp_http_url,
 	is_valid_cdp_ws_url,
+	safe_cdp_endpoint,
 )
 from boss_agent_cli.api.endpoints_loader import EndpointSpec, endpoint_for_request
 from boss_agent_cli.api.httpx_helpers import new_trace_id
@@ -105,19 +106,6 @@ class BrowserNavigationError(RuntimeError):
 		if cause_text:
 			payload["cause"] = cause_text
 		return payload
-
-
-def safe_cdp_endpoint(url: str) -> str:
-	"""日志与错误文案只保留调试端点的 scheme / host / port。"""
-	try:
-		parsed = urlparse(url)
-		host = parsed.hostname
-		if not host:
-			return "<cdp-endpoint>"
-		port = f":{parsed.port}" if parsed.port is not None else ""
-		return f"{parsed.scheme}://{host}{port}"
-	except ValueError:
-		return "<cdp-endpoint>"
 
 
 class ChatTabCdpUnreachable(RuntimeError):
