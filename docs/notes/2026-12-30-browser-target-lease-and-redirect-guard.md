@@ -24,3 +24,7 @@ CDP `Fetch` response-stage 拦截是 target/page 级能力，单个 session 或�
 - 新增浏览器通道或改变通道所有权时，必须重新证明 target 独占性，否则不得在 `_evaluate_fetch` 上放开。
 - 逐跳原始 `Location` 校验（Fetch response-stage）尚未实现；本笔记只记录 target 独占边界，不覆盖重定向逐跳校验本身。
 - 若平台或 CDP 提供可靠的跨进程 target 独占证明（例如带租约的调试端点），可重新讨论共享 CDP 路径的放开条件。
+
+## 后续修正（2026-12-30）
+
+逐跳原始 `Location` 校验（Fetch response-stage）已由 PR #3873 在 4.2.27 实现，上文「尚未实现」的条款不再成立，按体例保留原文。mock 层覆盖见 `tests/test_browser_redirect_guard_3832.py`；真实 Chromium E2E 覆盖见 `tests/test_browser_redirect_guard_e2e_3832.py`（需设 `BOSS_E2E_CHROMIUM=1` opt-in 启用）。
