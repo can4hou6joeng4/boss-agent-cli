@@ -77,8 +77,10 @@ def test_owned_headless_requires_target_identity_before_runtime_evaluate() -> No
 	session._headless_owned = True
 	cdp = session._context.new_cdp_session.return_value
 	cdp.send.return_value = {}
-	with pytest.raises(RequestNotSentError):
-		session._evaluate_fetch({"method": "GET", "url": "https://example.invalid/"})
+	# example.invalid 非 BOSS 域：逐跳守卫在租约接管前拒绝（确定未发出），
+	# owned 分支补一次 detach 释放已创建的 CDP 会话（Issue #3832）。
+	with pytest.raises(RequestNotSentError, match="redirect URL is invalid"):
+		session._evaluate_fetch({"method": "GET", "url": "https://example.invalid/", "traceId": "t-1"})
 	runtime_calls = [call for call in cdp.send.call_args_list if call.args and call.args[0] == "Runtime.evaluate"]
 	assert runtime_calls == []
 	cdp.detach.assert_called_once()
