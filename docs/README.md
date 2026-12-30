@@ -13,7 +13,7 @@ boss-agent-cli 的公开文档都收在这里。第一次接触先从「入门�
 - [能力矩阵](capability-matrix.md) — CLI / JSON / MCP / Python API 的能力对照
 - [架构](architecture.md) — 模块分层、平台抽象、workflow 与状态
 - [平台抽象](platform-abstraction.md) — Platform / RecruiterPlatform 双注册表
-- 发布说明 — 逐版本变更见 [CHANGELOG](../CHANGELOG.md) 与 [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases)；完整版本索引与迁移节点见 [发布说明索引](release-notes.md)
+- 发布说明 — 逐版本变更见 [CHANGELOG](../CHANGELOG.md) 与 [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases)，3.x 及更早历史见 [CHANGELOG 归档](changelog-archive.md)；完整版本索引与迁移节点见 [发布说明索引](release-notes.md)
 
 ## Agent 接入
 

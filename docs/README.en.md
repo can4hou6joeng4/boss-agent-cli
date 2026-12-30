@@ -13,7 +13,7 @@ Every public document for boss-agent-cli lives here. Start with "Getting started
 - [Capability matrix](capability-matrix.en.md) — capability parity across CLI / JSON / MCP / Python API
 - [Architecture](architecture.en.md) — module layering, platform abstraction, workflows and state
 - [Platform abstraction](platform-abstraction.en.md) — the Platform / RecruiterPlatform registries
-- Release notes — per-version changes live in [CHANGELOG](../CHANGELOG.md) and [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases); the full version index and migration milestones are in the [release notes index](release-notes.en.md)
+- Release notes — per-version changes live in [CHANGELOG](../CHANGELOG.md) and [GitHub Releases](https://github.com/can4hou6joeng4/boss-agent-cli/releases), with 3.x and earlier history in the [CHANGELOG archive](changelog-archive.md); the full version index and migration milestones are in the [release notes index](release-notes.en.md)
 
 ## Agent integration
 
