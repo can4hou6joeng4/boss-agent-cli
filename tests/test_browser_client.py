@@ -708,8 +708,7 @@ def test_try_connect_creates_page_when_no_open_zhipin_tab():
 
 
 def test_request_does_not_hang_when_new_page_navigation_stalled():
-	"""新建 CDP 页签 goto 超时（_page_ready=False）时，request() 不得对仍在导航的页面
-	evaluate（永久挂起，同 #390）；先有界恢复，仍卡住则抛出 BrowserNavigationError。"""
+	"""新建 shared-CDP 页签恢复后也必须 fail closed，不得执行受保护 fetch。"""
 	session = BrowserSession(cookies={}, user_agent="")
 	session._pw = MagicMock()
 	mock_browser = MagicMock()
@@ -733,12 +732,14 @@ def test_request_does_not_hang_when_new_page_navigation_stalled():
 		session.request("GET", "https://www.zhipin.com/wapi/zpgeek/search/joblist.json")
 	mock_new_page.evaluate.assert_not_called()
 
-	# 页面恢复：有界 wait 成功后正常 evaluate，_page_ready 复位
+	# 页面恢复：有界 wait 成功后仍拒绝 shared-CDP fetch，避免未取得 target lease
 	mock_new_page.wait_for_load_state.side_effect = None
 	mock_new_page.wait_for_load_state.return_value = None
 	mock_ctx.new_cdp_session.return_value.send.return_value = {"result": {"value": {"code": 0, "zpData": {}}}}
 	res2 = session.request("GET", "https://www.zhipin.com/wapi/zpgeek/job/detail.json")
-	assert res2["code"] == 0
+	assert res2["code"] == -1
+	assert res2["__cli_error_details__"] == {"outcome": "not_sent", "request_sent": False, "replay_safe": True}
+	mock_ctx.new_cdp_session.return_value.send.assert_not_called()
 
 
 def test_try_connect_resets_page_ready_on_reuse_after_prior_stall():

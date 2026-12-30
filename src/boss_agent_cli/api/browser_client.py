@@ -14,12 +14,14 @@ import json
 import sqlite3
 import stat
 import sys
+import threading
 import time
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 from types import TracebackType
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterator, Mapping
 from patchright.sync_api import sync_playwright
 
 from boss_agent_cli.config import DEFAULT_REQUEST_DELAY
@@ -54,6 +56,63 @@ from boss_agent_cli.services.json_files import path_mode
 from boss_agent_cli.services.text_files import strip_control
 
 HOME_URL = "https://www.zhipin.com/"
+
+_TARGET_LEASE_LOCK = threading.Lock()
+_TARGET_LEASES: dict[tuple[int, str], object] = {}
+
+
+class _TargetLease:
+	"""进程内 target lease，覆盖 CDP 请求与 detach 的完整生命周期。"""
+
+	def __init__(self, key: tuple[int, str], owner: object) -> None:
+		self._key = key
+		self._owner = owner
+		self._released = False
+
+	@classmethod
+	def acquire(cls, cdp: Any, browser: Any) -> "_TargetLease":
+		try:
+			result = cdp.send("Target.getTargetInfo")
+		except Exception as exc:
+			raise RequestNotSentError(f"browser target identity unavailable before dispatch: {exc}") from exc
+		info = result.get("targetInfo") if isinstance(result, dict) else None
+		target_id = info.get("targetId") if isinstance(info, dict) else None
+		if not isinstance(target_id, str) or not target_id.strip():
+			raise RequestNotSentError("browser target identity unavailable before dispatch")
+		key = (id(browser), target_id)
+		owner = object()
+		with _TARGET_LEASE_LOCK:
+			if key in _TARGET_LEASES:
+				raise RequestNotSentError("browser target is already handling a protected request")
+			_TARGET_LEASES[key] = owner
+		return cls(key, owner)
+
+	def release(self) -> None:
+		if self._released:
+			return
+		with _TARGET_LEASE_LOCK:
+			if _TARGET_LEASES.get(self._key) is self._owner:
+				del _TARGET_LEASES[self._key]
+		self._released = True
+
+
+@contextmanager
+def _leased_cdp_session(cdp: Any, browser: Any) -> Iterator[_TargetLease]:
+	try:
+		lease = _TargetLease.acquire(cdp, browser)
+	except Exception:
+		try:
+			cdp.detach()
+		except Exception:
+			pass
+		raise
+	try:
+		yield lease
+	finally:
+		try:
+			cdp.detach()
+		finally:
+			lease.release()
 
 # is_secure_zhipin_url 来自 api.browser_urls 的精确 hostname + HTTPS 校验（单一实现，避免多处漂移）。
 
@@ -409,6 +468,7 @@ class BrowserSession:
 		# 自动发现（DevToolsActivePort / /json/version）成功时记录实际端点，供裸 CDP 使用。
 		self._connected_cdp_http_url: str | None = None
 		self._is_cdp = False
+		self._headless_owned = False
 		self._own_context = False  # 是否由我们创建的 context（需要在 close 时清理）
 		self._own_page = True  # 是否由我们新建的 page（复用用户已开页签时为 False，close 不关它）
 		# 新建 CDP 页签的 goto 是否真正到达 domcontentloaded。复用页签/headless 路径
@@ -774,6 +834,7 @@ class BrowserSession:
 		"""
 		if not (is_valid_cdp_http_url(url) or is_valid_cdp_ws_url(url)):
 			return False
+		self._headless_owned = False
 		# 每次连接尝试都重置就绪标志：复用页签分支不碰 _page_ready，若上一次尝试
 		# 在新建页签 goto 超时留下 False，会污染本次复用的健康页签（review Finding）。
 		self._page_ready = True
@@ -962,6 +1023,7 @@ class BrowserSession:
 			self._log(f"[boss] headless 首页未进入 networkidle（{e}），继续直接发起请求")
 		self._started = True
 		self._is_cdp = False
+		self._headless_owned = True
 		self._log(
 			"[boss] CDP 不可用（提示：需以 --remote-debugging-port=9222 启动 Chrome），降级到 headless patchright"
 		)
@@ -1114,6 +1176,12 @@ class BrowserSession:
 			# 会话建立发生在任何 Runtime.evaluate 写出之前：平台侧确定没有副作用，
 			# 不能把写请求报成「可能已生效」（Issue #2379、#2380）。
 			raise RequestNotSentError(f"browser CDP session unavailable before dispatch: {exc}") from exc
+		if self._is_cdp and not self._headless_owned and self._connected_cdp_http_url is not None:
+			try:
+				cdp.detach()
+			except Exception:
+				pass
+			raise RequestNotSentError("shared CDP browser pages cannot run protected fetch")
 		try:
 			try:
 				expression = _build_eval_expression(_FETCH_SCRIPT, payload)
@@ -1121,15 +1189,27 @@ class BrowserSession:
 				# 请求载荷在 Python 侧序列化失败（如超出 int 转换上限的超大整数、
 				# 非 JSON 类型漂移）：同样确定未发出（Issue #2380）。
 				raise RequestNotSentError(f"browser request payload could not be serialized: {exc}") from exc
-			response = cdp.send(
-				"Runtime.evaluate",
-				{
-					"expression": expression,
-					"returnByValue": True,
-					"awaitPromise": True,
-					"timeout": _EVALUATE_TIMEOUT_MS,
-				},
-			)
+			if self._headless_owned:
+				with _leased_cdp_session(cdp, self._browser):
+					response = cdp.send(
+						"Runtime.evaluate",
+						{
+							"expression": expression,
+							"returnByValue": True,
+							"awaitPromise": True,
+							"timeout": _EVALUATE_TIMEOUT_MS,
+						},
+					)
+			else:
+				response = cdp.send(
+					"Runtime.evaluate",
+					{
+						"expression": expression,
+						"returnByValue": True,
+						"awaitPromise": True,
+						"timeout": _EVALUATE_TIMEOUT_MS,
+					},
+				)
 			if response.get("exceptionDetails"):
 				return {"__cli_request_interrupted__": True}
 			value = (response.get("result") or {}).get("value")
@@ -1145,10 +1225,11 @@ class BrowserSession:
 				return {"__cli_request_interrupted__": True}
 			raise
 		finally:
-			try:
-				cdp.detach()
-			except Exception:
-				pass
+			if not self._headless_owned:
+				try:
+					cdp.detach()
+				except Exception:
+					pass
 
 	@staticmethod
 	def _interrupted_request_response(endpoint: EndpointSpec | None) -> dict[str, Any]:
@@ -1372,6 +1453,8 @@ class BrowserSession:
 		"""
 		self._started = False
 		self._is_cdp = False
+		self._headless_owned = False
+		self._connected_cdp_http_url = None
 
 	def __enter__(self) -> "BrowserSession":
 		return self
