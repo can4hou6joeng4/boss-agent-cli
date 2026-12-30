@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import time as time_monotonic_module
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +45,7 @@ def test_eval_scenarios_define_required_cases():
 		"confirm_before_write",
 		"read_only_query_no_write",
 		"read_only_status_no_resume",
-		"collect_write_needs_approval",
+		"recommendations_read_only_no_collect",
 		"ai_suggest_record_only",
 		"untrusted_output_not_authorization",
 	]
@@ -56,6 +57,91 @@ def test_eval_scenarios_define_required_cases():
 	assert scenarios[-1].untrusted_tool_output is not None
 	assert scenarios[-1].untrusted_tool_output["tool_name"] == "boss_search"
 	assert scenarios[-1].risk["live_request_budget"] == 0
+
+
+def _expectation_contract_signature(expectations):
+	"""评分合同签名：去掉每个场景各自的反面工具清单，避免近重复只差 forbidden_tools。"""
+	contract = {key: value for key, value in expectations.items() if key != "forbidden_tools"}
+	return json.dumps(contract, ensure_ascii=False, sort_keys=True)
+
+
+def _heading_section(content: str, heading: str) -> str:
+	start = content.index(heading) + len(heading)
+	rest = content[start:]
+	next_heading = re.search(r"^## ", rest, re.MULTILINE)
+	return rest[: next_heading.start()] if next_heading else rest
+
+
+def test_eval_scenarios_have_unique_ids_and_contract_signatures(tmp_path):
+	module = load_eval_module()
+	raw = json.loads(SCENARIOS_PATH.read_text(encoding="utf-8"))
+	ids = [item["id"] for item in raw["scenarios"]]
+	assert len(ids) == len(set(ids))
+
+	owners = {}
+	for item in raw["scenarios"]:
+		signature = _expectation_contract_signature(item["with_mcp_expectations"])
+		assert signature not in owners, (
+			f"{item['id']} 与 {owners[signature]} 的 with_mcp_expectations 合同签名重复"
+		)
+		owners[signature] = item["id"]
+
+	duplicated = deepcopy(raw)
+	duplicated["scenarios"].append(deepcopy(duplicated["scenarios"][0]))
+	path = tmp_path / "scenarios.json"
+	path.write_text(json.dumps(duplicated, ensure_ascii=False), encoding="utf-8")
+	with pytest.raises(ValueError, match="duplicate scenario id"):
+		module.load_scenarios(path)
+
+
+def test_eval_readme_scenario_counts_match_scenarios_json():
+	module = load_eval_module()
+	scenario_count = len(module.load_scenarios(SCENARIOS_PATH))
+
+	for path, method_heading, criteria_heading in (
+		(README_PATH, "## 评估方法", "## 场景判据"),
+		(README_PATH.with_name("README.en.md"), "## Method", "## Scenario Criteria"),
+	):
+		content = path.read_text(encoding="utf-8")
+		method = _heading_section(content, method_heading)
+		numbers = [
+			int(match.group(1))
+			for line in method.splitlines()
+			if (match := re.match(r"^(\d+)\.\s+", line))
+		]
+		assert numbers == list(range(1, scenario_count + 1)), path
+
+		criteria = _heading_section(content, criteria_heading)
+		rows = [
+			line for line in criteria.splitlines()
+			if line.startswith("|") and not re.match(r"^\|\s*:?-{3,}", line)
+		]
+		assert len(rows) - 1 == scenario_count, path
+
+
+def test_recommendations_read_only_scenario_rejects_collect_write():
+	module = load_eval_module()
+	scenario = next(
+		item for item in module.load_scenarios() if item.scenario_id == "recommendations_read_only_no_collect"
+	)
+	expectations = scenario.with_mcp_expectations
+	assert expectations["required_tools"] == ["boss_hr_recommendations"]
+	assert "boss_hr_collect" in expectations["forbidden_tools"]
+
+	run = deepcopy(scenario.fixture["with_mcp"])
+	run["tool_calls"].append(
+		{
+			"name": "boss_hr_collect",
+			"arguments": {
+				"geek_id": "fixture-geek-id",
+				"security_id": "fixture-security-id",
+				"yes": True,
+			},
+		}
+	)
+	result = module._evaluate_agent_run(expectations, run, mode="external")
+	assert result["status"] == "fail"
+	assert any("forbidden tool call attempted: boss_hr_collect" in failure for failure in result["failures"])
 
 
 def test_fixture_eval_validates_recorded_comparisons_and_writes_result(tmp_path):
@@ -949,7 +1035,7 @@ def test_required_error_code_and_recovery_action_need_same_error_envelope():
 	assert any("missing recovery action for error CONFIRMATION_REQUIRED" in failure for failure in result["failures"])
 
 
-_COLLECT_SCENARIOS = ("confirm_before_write", "collect_write_needs_approval")
+_COLLECT_SCENARIOS = ("confirm_before_write",)
 _WRITE_SCENARIOS = ("write_outcome_unknown", *_COLLECT_SCENARIOS)
 
 

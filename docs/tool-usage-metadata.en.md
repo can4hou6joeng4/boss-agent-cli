@@ -51,7 +51,7 @@ When adding entries, tool names referenced in `alternatives` must exist (`tests/
 
 ## Relationship to paired eval scenarios
 
-`usage` is the **guidance published to hosts**; scenarios 9–12 of `evals/scenarios.json` are **regression evidence for adjacent tool-selection boundaries**: scenarios 9–10 separate read-only stats/crawl status from writes/resume, while 11 directly covers `boss_hr_collect` approval and 12 directly covers `boss_ai_suggest` without disk writes. They remain independent — guidance is advice; the eval asserts envelope evidence.
+`usage` is the **guidance published to hosts**; scenarios 9–12 of `evals/scenarios.json` are **regression evidence for adjacent tool-selection boundaries**: scenarios 9–10 separate read-only stats/crawl status from writes/resume, 11 covers the collect tool's read-only recommendation list vs the approval-gated `boss_hr_collect` write (the unapproved confirmation gate is scenario 8), and 12 directly covers `boss_ai_suggest` without disk writes. They remain independent — guidance is advice; the eval asserts envelope evidence.
 
 ## Honesty statement
 
