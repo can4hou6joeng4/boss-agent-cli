@@ -126,9 +126,11 @@ git diff --check master...HEAD
 ```
 
 `scripts/quality_baseline.py` covers ruff (`src/boss_agent_cli`, `tests`,
-`scripts`, `mcp-server`), the full offline pytest suite, and mypy. Changes to packaging,
-Docker, release automation, or platform-specific launchers require their own
-focused verification in addition to this baseline.
+`scripts`, `mcp-server`), the full offline pytest suite, mypy, the offline P0
+smoke dry-run, the fixture eval (report written to the system temp dir, not the
+worktree), and `git diff --check`. Changes to packaging, Docker, release
+automation, or platform-specific launchers require their own focused
+verification in addition to this baseline.
 
 `evals/run_eval.py --mode fixture` is a pure local scoring pass: it starts no
 subprocesses, makes no platform calls, and needs no TTY, so the maintainer may

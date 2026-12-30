@@ -336,6 +336,10 @@ def test_release_preflight_runs_blocking_gates_before_build():
 		"uv run pre-commit run --all-files",
 		"uv run boss --help",
 		"uv run boss schema --format native",
+		"uv run pytest tests/ -v --tb=short",
+		"BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py",
+		'uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"',
+		"git diff --check",
 	]
 	positions = [content.index(gate) for gate in gates]
 	assert positions == sorted(positions)
@@ -344,8 +348,25 @@ def test_release_preflight_runs_blocking_gates_before_build():
 	assert max(positions) < build
 	assert 'RELEASE_PYTHON: "3.11.15"' in content
 	assert 'uv python install "$RELEASE_PYTHON"' in content
+	# fixture eval 必须把报告写到 runner 临时目录，不能落回工作树里的 evals/results/。
+	assert "evals/results" not in content
 	# tag 与 receipt 必须来自工作流上下文，不能在发布脚本里写死某个版本。
 	assert 'bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"' in content
+
+
+def test_ci_lint_job_runs_release_preflight_gates():
+	"""CI lint 任务必须与 release preflight 跑同一套离线阻断门禁。"""
+	lint_job = load_yaml(".github/workflows/ci.yml")["jobs"]["lint"]
+	run = "\n".join(str(step.get("run", "")) for step in lint_job["steps"])
+	gates = [
+		"BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py",
+		'uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"',
+		"git diff --check",
+	]
+	positions = [run.index(gate) for gate in gates]
+	assert positions == sorted(positions)
+	# fixture eval 必须写入 runner 临时目录，不能污染工作树。
+	assert "evals/results" not in run
 
 
 def test_architecture_docs_exist_and_are_linked():
@@ -1016,6 +1037,10 @@ def test_quality_baseline_script_matches_blocking_p0_commands():
 	assert '("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "mcp-server", "--output-format=concise"))' in content
 	assert '("pytest", ("pytest", "-q"))' in content
 	assert '("mypy", ("mypy", "src/boss_agent_cli"))' in content
+	assert '("smoke-dry-run", ("python", "scripts/smoke_p0.py"))' in content
+	assert '"--results-dir"' in content
+	assert '("diff-check", ("git", "diff", "--check"))' in content
+	assert '"BOSS_SMOKE_DRY_RUN": "1"' in content
 	assert 'uv = shutil.which("uv")' in content
 	assert 'return (uv, "run", "--locked", *command)' in content
 	assert "--skip-mypy" in content

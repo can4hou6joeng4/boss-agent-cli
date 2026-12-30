@@ -2,8 +2,9 @@
 """Run the local P0 quality baseline for boss-agent-cli.
 
 The baseline is intentionally offline and deterministic: it checks linting,
-the full offline test suite, and type checking in one place so agents, humans,
-and CI can verify a change before opening a PR.
+the full offline test suite, type checking, the offline smoke dry-run, the
+fixture MCP eval, and whitespace errors in one place so agents, humans, and CI
+can verify a change before opening a PR.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -24,13 +26,32 @@ from typing import IO, Any, Sequence
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# fixture eval 默认写入 evals/results/；基线改用系统临时目录，避免污染工作树。
+EVAL_RESULTS_DIR = Path(tempfile.gettempdir()) / "boss-eval-results"
 DEFAULT_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 	("ruff", ("ruff", "check", "src/boss_agent_cli", "tests", "scripts", "mcp-server", "--output-format=concise")),
 	("pytest", ("pytest", "-q")),
 	("mypy", ("mypy", "src/boss_agent_cli")),
+	("smoke-dry-run", ("python", "scripts/smoke_p0.py")),
+	(
+		"fixture-eval",
+		(
+			"python",
+			"evals/run_eval.py",
+			"--mode",
+			"fixture",
+			"--results-dir",
+			str(EVAL_RESULTS_DIR),
+		),
+	),
+	("diff-check", ("git", "diff", "--check")),
 )
+# 步骤级环境变量：冒烟步骤强制干跑，保证离线且不访问真实平台。
+_STEP_ENV: dict[str, dict[str, str]] = {
+	"smoke-dry-run": {"BOSS_SMOKE_DRY_RUN": "1"},
+}
 # 全量离线测试在慢机器上约需 8 分钟；单步默认 20 分钟覆盖 pytest 峰值，
-# 总预算 45 分钟覆盖三步的最坏组合，同时避免无界挂起。
+# 总预算 45 分钟覆盖全部步骤的最坏组合，同时避免无界挂起。
 DEFAULT_TIMEOUT_SECONDS = 1200
 DEFAULT_DEADLINE_SECONDS = 2700
 MAX_TIMEOUT_SECONDS = 3600
@@ -74,6 +95,9 @@ class StepResult:
 
 
 def _resolve_command(command: Sequence[str]) -> tuple[str, ...]:
+	# git 不在 uv 管理的工具链里，直接执行；其余命令统一经 `uv run --locked` 锁定环境。
+	if command and command[0] == "git":
+		return tuple(command)
 	uv = shutil.which("uv")
 	if uv:
 		return (uv, "run", "--locked", *command)
@@ -397,6 +421,7 @@ def run_step(
 		)
 	env = os.environ.copy()
 	env.setdefault("PYTHONUTF8", "1")
+	env.update(_STEP_ENV.get(name, {}))
 	if _is_injected_subprocess_run():
 		returncode, stdout, stderr, timed_out = _compat_run_subprocess(
 			resolved, cwd=ROOT, env=env, timeout=timeout

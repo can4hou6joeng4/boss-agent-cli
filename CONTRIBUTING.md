@@ -42,7 +42,7 @@ Python **≥ 3.11** 是最低要求。项目使用 [`uv`](https://github.com/ast
 uv run python scripts/check_changed.py --list-only
 ```
 
-跨多个改动面、需要一次跑完 ruff + 全量离线测试 + mypy，或发布前完整门禁时，再跑一键门禁：
+跨多个改动面、需要一次跑完 ruff + 全量离线测试 + mypy + 离线冒烟干跑 + fixture eval + `git diff --check`，或发布前完整门禁时，再跑一键门禁：
 
 ```bash
 uv run python scripts/quality_baseline.py

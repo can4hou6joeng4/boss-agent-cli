@@ -94,6 +94,17 @@ jobs:
       - name: Run tests
         run: uv run pytest tests/ -v --tb=short
 
+      - name: Smoke P0 dry run
+        run: BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
+
+      - name: Fixture eval
+        # 报告写到 runner 临时目录：默认结果目录在工作树内，会弄脏仓库，
+        # 后面的 verify_release.py --require-clean 会因此失败。
+        run: uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"
+
+      - name: Diff whitespace check
+        run: git diff --check
+
       - name: Build from tracked release inputs
         run: bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"
 

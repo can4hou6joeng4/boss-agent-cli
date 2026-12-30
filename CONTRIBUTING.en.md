@@ -42,7 +42,7 @@ For everyday commits, run only the checks relevant to what you changed per the L
 uv run python scripts/check_changed.py --list-only
 ```
 
-When a change spans several surfaces, when you need ruff + the full offline test suite + mypy in one go, or before a release, run the one-shot gate:
+When a change spans several surfaces, when you need ruff + the full offline test suite + mypy + the offline smoke dry-run + the fixture eval + `git diff --check` in one go, or before a release, run the one-shot gate:
 
 ```bash
 uv run python scripts/quality_baseline.py
