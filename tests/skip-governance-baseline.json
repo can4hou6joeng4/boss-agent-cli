@@ -2,9 +2,9 @@
   "_comment": "测试 skip 治理基线（tests/test_skip_governance.py 维护）。每类平台/环境相关的合法 skip 登记容量上限与复核期限：同类计数超过 count 即失败（新增同类 skip 必须走登记评审，更新本文件并给出理由）；review-by 过期即失败（到期必须人工复核该类 skip 是否仍必要，续期或删减）。基线只许收紧不许放宽：调大 count 或延后 review-by 的提交必须在评审中说明原因。",
   "categories": {
     "windows-nt": {
-      "count": 71,
+      "count": 77,
       "review-by": "2027-03-31",
-      "reason": "Windows 专属行为差异（路径语义、控制台编码、taskkill 等）以及 POSIX 进程组清理语义在对应平台无法验证，跳过属预期；定期复核能否用 mock/契约测试替代。本批次新增 5 条 POSIX 子进程/进程组清理测试（启动新会话、后代持管道、PID 复用与根进程退出场景，Windows 上跳过）已评审登记。"
+      "reason": "Windows 专属行为差异（路径语义、控制台编码、taskkill 等）以及 POSIX 进程组清理语义在对应平台无法验证，跳过属预期；定期复核能否用 mock/契约测试替代。本批次新增 5 条 POSIX 子进程/进程组清理测试（启动新会话、后代持管道、PID 复用与根进程退出场景，Windows 上跳过）已评审登记。别名解析后首次可见的 6 条 POSIX-only 跳过（tests/test_file_lock.py 4 条、tests/test_audit_services_batch_1849.py 2 条，均为 @posix_only 模块级别名）已登记。"
     },
     "fs-feature": {
       "count": 38,
@@ -12,9 +12,9 @@
       "reason": "依赖文件系统特性（FIFO、符号链接、硬链接、大小写敏感、非 UTF-8 文件名），CI 镜像或本地 FS 不支持时跳过属预期。"
     },
     "environment-capability": {
-      "count": 13,
+      "count": 18,
       "review-by": "2027-03-31",
-      "reason": "依赖运行环境能力（git 工作副本、SQLite dbstat、pwd 数据库、/dev/zero、解释器整数上限、macOS 文件旗标、锁定 Click 版本等），环境不满足时跳过属预期。"
+      "reason": "依赖运行环境能力（git 工作副本、SQLite dbstat、pwd 数据库、/dev/zero、解释器整数上限、macOS 文件旗标、锁定 Click 版本等），环境不满足时跳过属预期。本次新增 5 条 tests/test_browser_redirect_guard_e2e_3832.py 的真实 Chromium 逐跳重定向守卫 E2E（未设 BOSS_E2E_CHROMIUM=1 时跳过属预期），已评审登记。"
     },
     "external-tool": {
       "count": 23,

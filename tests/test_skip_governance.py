@@ -92,6 +92,9 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 		pytest_mark_names = _pytest_mark_names(tree)
 		pytest_marker_names = _pytest_marker_names(tree)
 		imported_skip_names = _imported_skip_names(tree)
+		skip_aliases = _module_skip_aliases(
+			tree, pytest_names, pytest_mark_names, pytest_marker_names
+		)
 		for statement in tree.body:
 			if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
 				continue
@@ -136,19 +139,16 @@ def _scan_skips() -> list[tuple[str, int, str, str]]:
 		for node in ast.walk(tree):
 			if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
 				for decorator in node.decorator_list:
-					if not _is_skip_decorator(
-						decorator, pytest_names, pytest_mark_names, pytest_marker_names
-					):
-						continue
-					condition = (
-						ast.unparse(decorator.args[0])
-						if decorator.args
-						else ast.unparse(decorator)
+					details = _skip_decorator_details(
+						decorator,
+						skip_aliases,
+						pytest_names,
+						pytest_mark_names,
+						pytest_marker_names,
 					)
-					reason = ""
-					for keyword in decorator.keywords:
-						if keyword.arg == "reason":
-							reason = ast.unparse(keyword.value)
+					if details is None:
+						continue
+					condition, reason = details
 					found.append(
 						(
 							path.relative_to(ROOT).as_posix(),
@@ -254,6 +254,66 @@ def _is_skip_decorator(
 	return False
 
 
+def _module_skip_aliases(
+	tree: ast.Module,
+	pytest_names: set[str],
+	pytest_mark_names: set[str],
+	pytest_marker_names: set[str],
+) -> dict[str, ast.expr]:
+	"""收集模块级别名到 skip 装饰器表达式的映射。
+
+	例如 ``_requires_chromium = pytest.mark.skipif(...)``。只收集 tree.body 顶层
+	赋值，且右侧本身必须是 skip 装饰器；``pytestmark`` 由独立的模块级标记逻辑处理。
+	"""
+	aliases: dict[str, ast.expr] = {}
+	for statement in tree.body:
+		if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+			continue
+		if statement.value is None:
+			continue
+		if not _is_skip_decorator(
+			statement.value, pytest_names, pytest_mark_names, pytest_marker_names
+		):
+			continue
+		targets = (
+			statement.targets
+			if isinstance(statement, ast.Assign)
+			else [statement.target]
+		)
+		for target in targets:
+			if isinstance(target, ast.Name) and target.id != "pytestmark":
+				aliases[target.id] = statement.value
+	return aliases
+
+
+def _skip_decorator_details(
+	decorator: ast.expr,
+	aliases: dict[str, ast.expr],
+	pytest_names: set[str],
+	pytest_mark_names: set[str],
+	pytest_marker_names: set[str],
+) -> tuple[str, str] | None:
+	"""装饰器为 skip/skipif（含模块级别名）时返回 (condition, reason)，否则 None。"""
+	marker = decorator
+	if isinstance(decorator, ast.Name) and decorator.id in aliases:
+		marker = aliases[decorator.id]
+	if not _is_skip_decorator(
+		marker, pytest_names, pytest_mark_names, pytest_marker_names
+	):
+		return None
+	condition = (
+		ast.unparse(marker.args[0])
+		if isinstance(marker, ast.Call) and marker.args
+		else ast.unparse(marker)
+	)
+	reason = ""
+	if isinstance(marker, ast.Call):
+		for keyword in marker.keywords:
+			if keyword.arg == "reason":
+				reason = ast.unparse(keyword.value)
+	return condition, reason
+
+
 def _load_baseline() -> dict[str, dict[str, object]]:
 	data = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
 	categories = data["categories"]
@@ -355,3 +415,81 @@ def test_alias():
 			rows.append("call")
 
 	assert rows == ["decorator", "call", "call"]
+
+
+def test_skip_scanner_resolves_module_level_marker_alias() -> None:
+	tree = ast.parse(
+		"""
+import os
+import pytest
+from pytest.mark import skipif as s
+
+_requires_chromium = pytest.mark.skipif(
+	os.environ.get("BOSS_E2E_CHROMIUM") != "1",
+	reason="真实 Chromium E2E 需要 BOSS_E2E_CHROMIUM=1",
+)
+_always_skip = pytest.mark.skip(reason="条件性跳过")
+_from_import_skip = s(False, reason="from-import 别名")
+_annotated_skip: object = pytest.mark.skipif(True, reason="AnnAssign 别名")
+_regular_decorator = mock.patch("module.attr")
+_custom_mark = pytest.mark.slow
+
+@_requires_chromium
+def test_requires_chromium():
+	pass
+
+@_always_skip
+def test_always_skip():
+	pass
+
+@_from_import_skip
+def test_from_import_skip():
+	pass
+
+@_annotated_skip
+def test_annotated_skip():
+	pass
+
+@_regular_decorator
+@_custom_mark
+def test_regular_decorator():
+	pass
+"""
+	)
+	pytest_names = _pytest_names(tree)
+	pytest_mark_names = _pytest_mark_names(tree)
+	pytest_marker_names = _pytest_marker_names(tree)
+	aliases = _module_skip_aliases(
+		tree, pytest_names, pytest_mark_names, pytest_marker_names
+	)
+	assert set(aliases) == {
+		"_requires_chromium",
+		"_always_skip",
+		"_from_import_skip",
+		"_annotated_skip",
+	}
+	rows: list[tuple[str, str, str]] = []
+	for node in ast.walk(tree):
+		if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+			for decorator in node.decorator_list:
+				details = _skip_decorator_details(
+					decorator,
+					aliases,
+					pytest_names,
+					pytest_mark_names,
+					pytest_marker_names,
+				)
+				if details is not None:
+					rows.append((node.name, *details))
+
+	assert rows == [
+		(
+			"test_requires_chromium",
+			"os.environ.get('BOSS_E2E_CHROMIUM') != '1'",
+			"'真实 Chromium E2E 需要 BOSS_E2E_CHROMIUM=1'",
+		),
+		("test_always_skip", "pytest.mark.skip(reason='条件性跳过')", "'条件性跳过'"),
+		("test_from_import_skip", "False", "'from-import 别名'"),
+		("test_annotated_skip", "True", "'AnnAssign 别名'"),
+	]
+	assert _classify(rows[0][1], rows[0][2]) == "environment-capability"
