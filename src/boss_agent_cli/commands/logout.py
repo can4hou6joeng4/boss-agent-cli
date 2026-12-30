@@ -8,6 +8,7 @@ from boss_agent_cli.display import (
 	render_action_result,
 )
 from boss_agent_cli.auth.manager import AuthManager
+from boss_agent_cli.auth.token_store import RefreshLockBusy
 
 
 @click.command("logout")
@@ -28,6 +29,18 @@ def logout_cmd(ctx: click.Context) -> None:
 			hints={"next_actions": [login_cmd]},
 		)
 	except Exception as e:
+		if isinstance(e, RefreshLockBusy):
+			recoverable, recovery_action = error_contract_for_code("REQUEST_BUDGET_EXHAUSTED")
+			handle_error_output(
+				ctx,
+				"logout",
+				code="REQUEST_BUDGET_EXHAUSTED",
+				message="登录态刷新锁正被占用，本次未修改登录态",
+				recoverable=recoverable,
+				recovery_action=recovery_action,
+				details={"request_sent": False},
+			)
+			return
 		# logout 只清除本地登录态，失败不是网络问题；按登记表给出可执行的恢复动作。
 		recoverable, recovery_action = error_contract_for_code("LOGOUT_FAILED")
 		handle_error_output(

@@ -15,6 +15,9 @@
 - CDP stoken 刷新在返回前复核 context 登录账号，检测换号或歧义时拒绝保存。
 - MCP 子 CLI 对登记为不可安全重放的错误拒绝伪造 `recoverable=true`，避免结果未知错误被自动重试。
 
+- stoken 刷新使用短提交 CAS，避免陈旧刷新结果覆盖并发登录或退出登录态。
+- stoken 刷新使用独立协调锁串行化浏览器阶段，并在等待后复核完整会话，避免重复刷新和注销态复活。
+- 登录、Chrome/cURL 导入和登出遇刷新锁争用时统一返回 `REQUEST_BUDGET_EXHAUSTED`，并标明请求未发送。
 ## [4.2.25] - 2026-12-29
 
 [4.2.25 发行说明 / Release notes](docs/releases/4.2.25.md)

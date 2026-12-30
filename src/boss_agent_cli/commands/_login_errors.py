@@ -8,6 +8,7 @@ import click
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
 from boss_agent_cli.auth.browser import ChromeSessionImportError, IncompleteCDPSessionError
+from boss_agent_cli.auth.token_store import RefreshLockBusy
 from boss_agent_cli.display import (
 	boss_command_for_ctx,
 	error_contract_for_code,
@@ -61,6 +62,17 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 				"operator_actions": operator_actions,
 			},
 		}
+
+	if isinstance(exc, RefreshLockBusy):
+		result = payload(
+			"REQUEST_BUDGET_EXHAUSTED",
+			"登录态保存正在等待刷新锁，本次未修改登录态",
+			[],
+			["等待其他登录态刷新完成后，再重新执行登录或导入"],
+			recovery="等待刷新锁释放后重试登录",
+		)
+		result["details"] = {"request_sent": False}
+		return result
 
 	if isinstance(exc, IncompleteCDPSessionError):
 		from boss_agent_cli.commands._doctor_checks import _doctor_command
