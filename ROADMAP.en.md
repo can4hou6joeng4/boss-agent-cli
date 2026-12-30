@@ -48,7 +48,7 @@ This document tracks the medium-term and long-term direction and completed miles
 - [ ] decide later whether to pursue [awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) (that repo accepts Web UI issue forms only and forbids the gh CLI)
 - [x] English contribution guide (`CONTRIBUTING.en.md`, v1.8.3)
 
-## Long-term vision
+## 💡 Long-term vision
 
 **Make AI agents feel like real job-search copilots**, not just tool-call wrappers:
 
@@ -56,7 +56,7 @@ This document tracks the medium-term and long-term direction and completed miles
 - users should only need to describe a target, such as "find remote Python roles above 30K", and let the agent execute the workflow
 - all data should remain local-first, with privacy and compliance treated as primary constraints
 
-## How to contribute
+## 🤝 How to contribute
 
 1. Pick up an item labeled `good first issue` or `help wanted`
 2. Open an issue when you want to discuss a direction or design before implementation
