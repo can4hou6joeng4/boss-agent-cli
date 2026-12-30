@@ -64,6 +64,16 @@ jobs:
           uv run boss --json schema --format native \
             | python3 -c "import sys, json; d = json.load(sys.stdin); assert d['ok'], d; print('schema commands:', len(d['data']['commands']))"
 
+      - name: Smoke P0 dry run
+        run: BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
+
+      - name: Fixture eval
+        # 报告写到 runner 临时目录，避免污染工作树。
+        run: uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"
+
+      - name: Diff whitespace check
+        run: git diff --check
+
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest

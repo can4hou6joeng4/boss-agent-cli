@@ -349,3 +349,59 @@ def test_env_timeout_is_validated_and_used(monkeypatch) -> None:
 	monkeypatch.setenv(module._TIMEOUT_ENV, "0")
 	with pytest.raises(ValueError, match=module._TIMEOUT_ENV):
 		module._resolve_limits(None, None)
+
+
+def test_default_steps_cover_release_preflight_gates() -> None:
+	"""默认基线必须覆盖 release preflight 的纯离线快速门禁且不污染工作树。"""
+	module = _load_quality_module()
+	steps = dict(module.DEFAULT_STEPS)
+
+	assert steps["smoke-dry-run"] == ("python", "scripts/smoke_p0.py")
+	assert steps["diff-check"] == ("git", "diff", "--check")
+	eval_command = steps["fixture-eval"]
+	assert eval_command[:4] == ("python", "evals/run_eval.py", "--mode", "fixture")
+	results_dir = Path(eval_command[eval_command.index("--results-dir") + 1])
+	assert results_dir.is_absolute()
+	assert module.ROOT not in results_dir.parents
+	assert module._STEP_ENV["smoke-dry-run"] == {"BOSS_SMOKE_DRY_RUN": "1"}
+
+
+def test_smoke_dry_run_step_forces_offline_dry_run(monkeypatch) -> None:
+	"""冒烟步骤必须覆盖外部环境强制干跑，避免基线触达真实平台。"""
+	module = _load_quality_module()
+	seen_env: dict[str, str] = {}
+
+	def fake_which(name: str) -> str | None:
+		return "/usr/bin/python" if name == "python" else None
+
+	def fake_run(*args, **kwargs):
+		seen_env.update(kwargs["env"])
+		return MagicMock(returncode=0, stdout="", stderr="")
+
+	monkeypatch.setattr(module.shutil, "which", fake_which)
+	monkeypatch.setattr(module.subprocess, "run", fake_run)
+	monkeypatch.setenv("BOSS_SMOKE_DRY_RUN", "0")
+
+	result = module.run_step("smoke-dry-run", ("python", "scripts/smoke_p0.py"))
+
+	assert result.status == "ok"
+	assert seen_env["BOSS_SMOKE_DRY_RUN"] == "1"
+
+
+def test_resolve_command_keeps_git_out_of_uv(monkeypatch) -> None:
+	"""git 不在 uv 管理的工具链里，不能包成 `uv run --locked git ...`。"""
+	module = _load_quality_module()
+	monkeypatch.setattr(
+		module.shutil,
+		"which",
+		lambda name: "/usr/local/bin/uv" if name == "uv" else None,
+	)
+
+	assert module._resolve_command(("git", "diff", "--check")) == ("git", "diff", "--check")
+	assert module._resolve_command(("pytest", "-q")) == (
+		"/usr/local/bin/uv",
+		"run",
+		"--locked",
+		"pytest",
+		"-q",
+	)
