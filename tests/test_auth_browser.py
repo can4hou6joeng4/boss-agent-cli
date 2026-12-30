@@ -1189,6 +1189,67 @@ def test_login_via_browser_rejects_empty_final_cookie_read(mock_sleep):
 	mock_browser.close.assert_called_once()
 
 
+@patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
+def test_login_via_browser_rejects_empty_final_stoken(mock_sleep):
+	"""最终读取有主 cookie 但页面与 cookie jar 均无可用 stoken 时不得返回空凭证，避免覆盖有效登录态。"""
+	mock_page = MagicMock()
+	mock_page.wait_for_load_state.return_value = None
+	mock_page.evaluate.side_effect = lambda script, *args: "UA" if script == "navigator.userAgent" else ""
+
+	mock_context = MagicMock()
+	mock_context.new_page.return_value = mock_page
+	mock_context.cookies.side_effect = [
+		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
+		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
+	]
+
+	mock_browser = MagicMock()
+	mock_browser.new_context.return_value = mock_context
+
+	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=_mock_playwright_context(mock_browser)):
+		with pytest.raises(RuntimeError, match="stoken") as caught:
+			login_via_browser(timeout=2, platform="zhipin")
+
+	assert "凭证不落盘" in str(caught.value)
+	# 主 cookie 校验通过后才走到 stoken 守卫
+	assert mock_context.cookies.call_count == 2
+	mock_browser.close.assert_called_once()
+
+
+@patch("boss_agent_cli.auth.browser.time.sleep", return_value=None)
+def test_login_via_browser_allows_empty_stoken_for_non_zhipin_platform(mock_sleep):
+	"""stoken 守卫仅适用于 zhipin：其他平台保持空 stoken 返回契约。"""
+	mock_page = MagicMock()
+	mock_page.wait_for_load_state.return_value = None
+	mock_page.evaluate.side_effect = lambda script, *args: "UA" if script == "navigator.userAgent" else ""
+
+	mock_context = MagicMock()
+	mock_context.new_page.return_value = mock_page
+	mock_context.cookies.side_effect = [
+		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
+		[{"name": "wt2", "value": "token", "domain": ".zhipin.com"}],
+	]
+
+	mock_browser = MagicMock()
+	mock_browser.new_context.return_value = mock_context
+	config = {
+		"login_page_url": LOGIN_PAGE_URL,
+		"home_url": HOME_URL,
+		"cookie_domain": "zhipin.com",
+		"success_cookie": "wt2",
+	}
+
+	with (
+		patch("boss_agent_cli.auth.browser._get_platform_config", return_value=config),
+		patch("boss_agent_cli.auth.browser.sync_playwright", return_value=_mock_playwright_context(mock_browser)),
+	):
+		result = login_via_browser(timeout=2, platform="legacy")
+
+	assert result["stoken"] == ""
+	assert result["cookies"] == {"wt2": "token"}
+	mock_browser.close.assert_called_once()
+
+
 def test_browser_diag_redacts_credential_like_values(monkeypatch, capsys):
 	"""_browser_diag 输出经统一脱敏：token/zp_token 值被 [REDACTED] 替换后再进 stderr。"""
 	monkeypatch.setenv("BOSS_BROWSER_VERBOSE", "1")
