@@ -179,6 +179,33 @@ def test_force_refresh_reports_refresh_lock_busy_as_retryable(tmp_path, monkeypa
 	assert "请稍后重试" in str(exc_info.value)
 
 
+def test_force_refresh_maps_cas_lock_busy_as_retryable(tmp_path, monkeypatch):
+	from boss_agent_cli.auth import manager as manager_module
+
+	class _Store:
+		def load(self) -> dict[str, Any]:
+			return {"cookies": {"wt2": "fixture"}, "stoken": "old"}
+
+		@contextmanager
+		def refresh_lock(self):
+			yield
+
+		def save_if_current(self, expected: dict[str, Any], replacement: dict[str, Any]) -> bool:
+			raise RefreshLockBusy("CAS 提交等待刷新锁超时")
+
+	manager = AuthManager(tmp_path)
+	manager._store = _Store()  # type: ignore[assignment]
+	monkeypatch.setattr(manager_module, "probe_cdp", lambda *args, **kwargs: False)
+	monkeypatch.setattr(manager_module, "refresh_stoken", lambda *args, **kwargs: "fresh")
+
+	with pytest.raises(RequestBudgetExceeded) as exc_info:
+		manager.force_refresh()
+
+	assert exc_info.value.code == "REQUEST_BUDGET_EXHAUSTED"
+	assert exc_info.value.details["request_sent"] is False
+	assert "CAS 提交等待刷新锁超时" in str(exc_info.value)
+
+
 # ── Issue #1553：浏览器启动失败 ────────────────────────────────
 
 

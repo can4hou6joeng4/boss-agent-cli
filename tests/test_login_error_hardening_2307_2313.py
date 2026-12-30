@@ -17,6 +17,7 @@ from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.proxy import ProxyConfigurationError
 from boss_agent_cli.auth.cookie_extract import _try_extract
 from boss_agent_cli.auth.curl_import import parse_curl_auth
+from boss_agent_cli.auth.token_store import RefreshLockBusy
 from boss_agent_cli.commands._login_errors import classify_login_error
 from boss_agent_cli.main import cli
 
@@ -98,6 +99,56 @@ def test_curl_import_proxy_error_points_at_proxy_env(tmp_path):
 
 	body = json.loads(result.stdout)
 	assert "HTTPS_PROXY" in body["error"]["recovery_action"]
+
+
+@pytest.mark.parametrize(
+	"args",
+	[([], None), (["--curl-file", "-"], _CURL)],
+	ids=["login", "curl-import"],
+)
+def test_login_lock_busy_is_request_budget_exhausted(tmp_path, args):
+	mock_auth = MagicMock()
+	if args[1] is None:
+		mock_auth.login.side_effect = RefreshLockBusy("refresh lock busy")
+	else:
+		mock_auth.import_curl.side_effect = RefreshLockBusy("refresh lock busy")
+	with patch("boss_agent_cli.commands.login.AuthManager", return_value=mock_auth):
+		result = _invoke(tmp_path, args[0], input_text=args[1])
+
+	assert result.exit_code == 1, result.output
+	body = json.loads(result.stdout)
+	assert body["error"]["code"] == "REQUEST_BUDGET_EXHAUSTED"
+	assert body["error"]["recoverable"] is True
+	assert body["error"]["details"]["request_sent"] is False
+
+
+def test_logout_lock_busy_is_request_budget_exhausted(tmp_path):
+	mock_auth = MagicMock()
+	mock_auth.logout.side_effect = RefreshLockBusy("refresh lock busy")
+	with patch("boss_agent_cli.commands.logout.AuthManager", return_value=mock_auth):
+		result = CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "logout"])
+
+	assert result.exit_code == 1, result.output
+	body = json.loads(result.stdout)
+	assert body["error"]["code"] == "REQUEST_BUDGET_EXHAUSTED"
+	assert body["error"]["recoverable"] is True
+	assert body["error"]["details"]["request_sent"] is False
+
+
+def test_existing_chrome_import_lock_busy_is_request_budget_exhausted(tmp_path):
+	mock_auth = MagicMock()
+	mock_auth.import_existing_chrome.side_effect = RefreshLockBusy("refresh lock busy")
+	with (
+		patch("boss_agent_cli.commands.login.AuthManager", return_value=mock_auth),
+		patch("boss_agent_cli.commands.login._confirm_chrome_connection", return_value="ws://127.0.0.1:9222/devtools/browser/test"),
+	):
+		result = _invoke(tmp_path, ["--existing-chrome", "--chrome-cdp-url", "ws://127.0.0.1:9222/devtools/browser/test"])
+
+	assert result.exit_code == 1, result.output
+	body = json.loads(result.stdout)
+	assert body["error"]["code"] == "REQUEST_BUDGET_EXHAUSTED"
+	assert body["error"]["recoverable"] is True
+	assert body["error"]["details"]["request_sent"] is False
 
 
 # ── #2309：文本启发式的词边界与限流口径 ────────────────────────────

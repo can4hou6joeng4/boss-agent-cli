@@ -275,7 +275,7 @@ def _create_salt_exclusive(salt_path: Path, payload: bytes) -> bytes:
 	return payload
 
 
-def load_or_create_private_salt(auth_dir: Path) -> bytes:
+def load_or_create_private_salt(auth_dir: Path, *, lock_held: bool = False) -> bytes:
 	"""读取共享 salt；缺失时由唯一创建者生成，禁止覆盖已有值。
 
 	salt 决定 session.enc 与 ai/api_key.enc 的派生密钥：两个进程首次运行
@@ -294,6 +294,11 @@ def load_or_create_private_salt(auth_dir: Path) -> bytes:
 		raise OSError(errno.EINVAL, str(exc), str(auth_dir)) from exc
 	tighten_private_directory(auth_dir)
 	salt_path = auth_dir / "salt"
+	if lock_held:
+		raw = _read_salt(salt_path)
+		if raw is None:
+			raw = _create_salt(salt_path)
+		return _validated_salt(raw, salt_path)
 	with exclusive_file_lock(auth_dir / "refresh.lock") as acquired:
 		if acquired:
 			raw = _read_salt(salt_path)

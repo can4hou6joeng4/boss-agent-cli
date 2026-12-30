@@ -10,6 +10,7 @@ from boss_agent_cli.api.proxy import ProxyConfigurationError
 from boss_agent_cli.auth._chrome_cdp import is_chrome_loopback_endpoint, normalize_chrome_loopback_endpoint
 from boss_agent_cli.auth.browser import ChromeSessionImportError
 from boss_agent_cli.auth.manager import MAX_KEEP_OPEN_SECONDS, MAX_LOGIN_TIMEOUT_SECONDS, AuthManager
+from boss_agent_cli.auth.token_store import RefreshLockBusy
 from boss_agent_cli.commands._login_errors import classify_login_error
 from boss_agent_cli.display import (
 	INTERNAL_ERROR_TYPES,
@@ -208,7 +209,9 @@ def login_cmd(
 			hints={"next_actions": next_actions},
 		)
 	except Exception as e:
-		if isinstance(e, PlatformRiskError):
+		if isinstance(e, RefreshLockBusy):
+			handle_error_output(ctx, "login", **classify_login_error(e, ctx))
+		elif isinstance(e, PlatformRiskError):
 			handle_error_output(ctx, "login", **classify_login_error(e, ctx))
 		elif isinstance(e, (PlatformRateLimitError, ProxyConfigurationError)):
 			# 限流 / 代理配置错误带专用契约；curl 分支不能把它们兜成通用的
