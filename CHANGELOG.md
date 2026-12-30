@@ -5,6 +5,19 @@
 ## [Unreleased]
 
 
+## [4.2.29] - 2026-12-30
+
+[4.2.29 发行说明 / Release notes](docs/releases/4.2.29.md)
+
+### Changed
+
+- skip 治理扫描器识别模块级 skip/skipif 装饰器别名并提取 condition/reason；如实登记别名解析后首次可见的跳过：`environment-capability` 13 → 18（4.2.28 的 5 条 Chromium E2E）、`windows-nt` 71 → 77（6 条 `@posix_only` 跳过）。
+- 新增决策笔记索引守卫 `tests/test_decision_notes_guard.py`；`docs/notes/README.md` 补全 2026-12-30 笔记索引并按日期降序，该笔记追加「后续修正」说明逐跳 `Location` 校验已在 4.2.27 实现。
+- CHANGELOG 历史归档：3.x 及更早的 411 个版本段移入 `docs/changelog-archive.md`，`CHANGELOG.md` 只保留 `[Unreleased]` 与 4.x 段；新增互斥、降序、体积与段数守卫。
+- 新增发行说明结构守卫（首行标题、中英文段、安装命令、版本挂接、索引降序、候选记录集合）；补齐 4.2.27 的 CHANGELOG 与发行说明互补记录。
+- 发布门禁对齐：`release.yml` preflight 与 `ci.yml` lint 补 `smoke_p0.py` 干跑、`evals/run_eval.py --mode fixture`（结果写临时目录）与 `git diff --check`；`scripts/quality_baseline.py` 的 `DEFAULT_STEPS` 同步新增三步。
+
+
 ## [4.2.28] - 2026-12-30
 
 [4.2.28 发行说明 / Release notes](docs/releases/4.2.28.md)
