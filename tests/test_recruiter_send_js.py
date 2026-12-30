@@ -30,8 +30,17 @@ const runs = {{ sends: 0 }};
 const input = {{ innerHTML: '' }};
 const args = {{ content: 'hello\\nworld', targetFriendId: 101 }};
 const log = [];
+const startedAt = Date.now();
 {setup}
-process.stdout.write(JSON.stringify({{ result, sends: runs.sends, html: input.innerHTML }}));
+process.stdout.write(JSON.stringify({{
+	result,
+	sends: runs.sends,
+	html: input.innerHTML,
+	draft: editor.draft,
+	keyups: runs.keyups || 0,
+	cleared: runs.cleared === true,
+	elapsed: Date.now() - startedAt,
+}}));
 """
 	path = tmp_path / "send.mjs"
 	path.write_text(probe)
@@ -91,7 +100,7 @@ def test_send_refuses_when_conversation_switches_away(tmp_path):
 const editor = {{
 	disabled: false, ['conversationLoading$']: false, uniqueId: 'u1', draft: {{}},
 	conversation$: {{ friendId: 202 }},
-	handleKeyup() {{}},
+	handleKeyup() {{ runs.keyups = (runs.keyups || 0) + 1; }},
 	sendText() {{ runs.sends += 1; return {{ ok: true }}; }},
 }};
 {_ACTION}
@@ -101,6 +110,10 @@ const editor = {{
 	assert data["result"]["ok"] is False
 	assert "switched away" in data["result"]["error"]
 	assert data["sends"] == 0
+	# 入口错位时连草稿与编辑器回调都不能碰，避免污染另一位候选人的会话。
+	assert data["html"] == ""
+	assert data["draft"] == {}
+	assert data["keyups"] == 0
 
 
 def test_send_refuses_while_conversation_is_loading(tmp_path):
@@ -119,3 +132,56 @@ const editor = {{
 
 	assert data["result"]["ok"] is False
 	assert data["sends"] == 0
+
+
+def test_send_aborts_during_disabled_wait_when_conversation_switches_away(tmp_path):
+	"""等待 disabled 清除期间会话被切走：立即放弃，不等满 3 秒，也不调用 sendText。"""
+	data = _run(
+		tmp_path,
+		f"""
+const editor = {{
+	disabled: true, ['conversationLoading$']: false, uniqueId: 'u1', draft: {{}},
+	conversation$: {{ friendId: 101 }},
+	handleKeyup() {{
+		runs.keyups = (runs.keyups || 0) + 1;
+		setTimeout(() => {{ editor.conversation$ = {{ friendId: 202 }}; }}, 250);
+		setTimeout(() => {{ editor.disabled = false; runs.cleared = true; }}, 800);
+	}},
+	sendText() {{ runs.sends += 1; return {{ ok: true }}; }},
+}};
+{_ACTION}
+""",
+	)
+
+	assert data["result"]["ok"] is False
+	assert "switched away" in data["result"]["error"]
+	assert data["sends"] == 0
+	assert data["keyups"] == 1
+	assert data["cleared"] is False
+	assert data["elapsed"] < 800
+	assert any("switched away while waiting" in line for line in data["result"]["log"])
+
+
+def test_send_aborts_during_disabled_wait_when_conversation_starts_loading(tmp_path):
+	"""等待 disabled 清除期间会话进入加载：立即放弃，不把仍加载中的页面当成就绪。"""
+	data = _run(
+		tmp_path,
+		f"""
+const editor = {{
+	disabled: true, ['conversationLoading$']: false, uniqueId: 'u1', draft: {{}},
+	conversation$: {{ friendId: 101 }},
+	handleKeyup() {{
+		setTimeout(() => {{ editor['conversationLoading$'] = true; }}, 250);
+		setTimeout(() => {{ editor.disabled = false; runs.cleared = true; }}, 800);
+	}},
+	sendText() {{ runs.sends += 1; return {{ ok: true }}; }},
+}};
+{_ACTION}
+""",
+	)
+
+	assert data["result"]["ok"] is False
+	assert "loading" in data["result"]["error"]
+	assert data["sends"] == 0
+	assert data["cleared"] is False
+	assert data["elapsed"] < 800
