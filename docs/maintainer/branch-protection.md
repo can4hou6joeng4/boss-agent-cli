@@ -122,15 +122,17 @@ uv sync --all-extras
 uv run python scripts/quality_baseline.py
 BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py
 uv run python evals/run_eval.py --mode fixture
-git diff --check master...HEAD
+uv run python scripts/check_diff_whitespace.py --base origin/master
 ```
 
 `scripts/quality_baseline.py` covers ruff (`src/boss_agent_cli`, `tests`,
 `scripts`, `mcp-server`), the full offline pytest suite, mypy, the offline P0
 smoke dry-run, the fixture eval (report written to the system temp dir, not the
-worktree), and `git diff --check`. Changes to packaging, Docker, release
-automation, or platform-specific launchers require their own focused
-verification in addition to this baseline.
+worktree), and the whitespace gate (`scripts/check_diff_whitespace.py --base
+origin/master`, covering unstaged, staged and committed changes relative to the
+merge-base). Changes to packaging, Docker, release automation, or
+platform-specific launchers require their own focused verification in addition
+to this baseline.
 
 `evals/run_eval.py --mode fixture` is a pure local scoring pass: it starts no
 subprocesses, makes no platform calls, and needs no TTY, so the maintainer may

@@ -244,14 +244,22 @@ def test_release_notes_select_release_workflow_invariants() -> None:
 def test_tooling_scripts_select_their_guard_tests() -> None:
 	"""增量门禁与质量基线脚本改动选中各自守卫测试。"""
 	module = _load_module()
-	for path in ("scripts/check_changed.py", "scripts/quality_baseline.py"):
+	for path in (
+		"scripts/check_changed.py",
+		"scripts/quality_baseline.py",
+		"scripts/check_diff_whitespace.py",
+	):
 		assert "tooling" in module.match_rules([path]), path
 	check_joined = " ".join(_selected_labels(module, ["scripts/check_changed.py"]))
 	assert "tests/test_check_changed.py" in check_joined
 	assert "tests/test_open_source_docs.py" in check_joined
+	assert "tests/test_check_diff_whitespace.py" in check_joined
 	baseline_joined = " ".join(_selected_labels(module, ["scripts/quality_baseline.py"]))
 	assert "tests/test_quality_baseline.py" in baseline_joined
 	assert "tests/test_open_source_docs.py" in baseline_joined
+	whitespace_joined = " ".join(_selected_labels(module, ["scripts/check_diff_whitespace.py"]))
+	assert "tests/test_check_diff_whitespace.py" in whitespace_joined
+	assert "tests/test_quality_baseline.py" in whitespace_joined
 
 
 def _matrix_rule_names(path: str, heading: str, name_header: str) -> list[str]:

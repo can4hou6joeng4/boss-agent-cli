@@ -4,7 +4,7 @@
 
 ## quality_baseline.py
 
-本地 P0 门禁：一次跑完 `ruff check`、全量离线测试、`mypy`、离线冒烟干跑、fixture eval 与 `git diff --check`，给 Agent、真人和 CI 同一份确定性结果。提交前先跑这个，再按需单步定位。
+本地 P0 门禁：一次跑完 `ruff check`、全量离线测试、`mypy`、离线冒烟干跑、fixture eval 与空白检查（`check_diff_whitespace.py`，覆盖未暂存、已暂存与相对 `origin/master` 的已提交改动），给 Agent、真人和 CI 同一份确定性结果。提交前先跑这个，再按需单步定位。
 
 ```bash
 uv run python scripts/quality_baseline.py
@@ -17,6 +17,17 @@ uv run python scripts/quality_baseline.py --timeout 1200 --deadline 2700
 - 冒烟步骤固定传入 `BOSS_SMOKE_DRY_RUN=1`，完全离线、不访问真实平台；fixture eval 的 `--results-dir` 指向系统临时目录下的 `boss-eval-results`，报告不会写进工作树的 `evals/results/`。
 - 超时会终止整个进程组（POSIX 进程组 `SIGKILL`，Windows `taskkill /T /F` 尽力清理），并通过可中断的读取线程与有限宽限关闭管道，避免脱离进程组的后代持管道阻塞调用方；已知父进程先退出时可能残留孤立后代。超时返回 `status: "timeout"`；总预算耗尽但尚未启动的步骤记为 `deadline_exceeded`，均使退出码为 1。
 - stdout/stderr 每个流只保留末尾 1 MiB，避免异常输出耗尽内存。
+
+## check_diff_whitespace.py
+
+空白门禁：不带修订的 `git diff --check` 只比较工作区与暂存区，干净 checkout 上永远是绿的；本脚本固定检查未暂存改动（`git diff --check`）、已暂存改动（`git diff --cached --check`），并在给 `--base` 时额外检查相对基线的已提交改动（经 `merge-base` 比较，落后分支不会因 “no merge base” 崩溃；空 base、全零 `before`（首推）或取不到的 base 会回退到 `HEAD^` 并在 stderr 说明，根提交则与空树比较）。
+
+```bash
+uv run python scripts/check_diff_whitespace.py                        # 未暂存 + 已暂存
+uv run python scripts/check_diff_whitespace.py --base origin/master  # 追加相对基线的已提交改动
+```
+
+CI 的 lint job（PR 用 `pull_request.base.sha`，push 用 `event.before`）与 release preflight（上一版本 tag，没有则父提交）都调用它；`quality_baseline.py` 的 `diff-check` 步骤默认带 `--base origin/master`。
 
 ## check_changed.py
 

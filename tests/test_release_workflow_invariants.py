@@ -114,6 +114,18 @@ def test_preflight_fresh_installs_the_accepted_wheel_before_final_receipt_check(
 	assert preflight.get("permissions", _workflow()["permissions"]) == {"contents": "read"}
 
 
+def test_preflight_whitespace_gate_compares_against_previous_release_tag():
+	"""空白门禁必须对比上一版本 tag（没有则父提交），干净 checkout 上不能假绿。"""
+	preflight = _workflow()["jobs"]["preflight"]
+	step = next(step for step in preflight["steps"] if step.get("name") == "Diff whitespace check")
+	run = step["run"]
+
+	assert "scripts/check_diff_whitespace.py --base \"$base\"" in run
+	assert "git describe --tags --abbrev=0 --match 'v[0-9]*' \"${tag}^\"" in run
+	assert 'base="${tag}^"' in run
+	assert "git diff --check" not in run
+
+
 def test_github_release_runs_only_after_pypi_and_ghcr():
 	jobs = _workflow()["jobs"]
 	release = jobs["release"]

@@ -189,12 +189,13 @@ RULES: tuple[Rule, ...] = (
 	),
 	Rule(
 		name="tooling",
-		matched="scripts/check_changed.py, scripts/quality_baseline.py",
+		matched="scripts/check_changed.py, scripts/quality_baseline.py, scripts/check_diff_whitespace.py",
 		facets=("工具脚本",),
 		tests=(
 			"tests/test_check_changed.py",
 			"tests/test_quality_baseline.py",
 			"tests/test_open_source_docs.py",
+			"tests/test_check_diff_whitespace.py",
 		),
 	),
 )
