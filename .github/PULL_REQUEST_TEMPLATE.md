@@ -69,7 +69,7 @@ Closes #
 
 - [ ] 如新增命令：已更新 `src/boss_agent_cli/schema/data.py`
 - [ ] 如变更 CLI 行为：已更新 `README.md` 和 `docs/capability-matrix.md`
-- [ ] 如新增 MCP 工具：已更新 `src/boss_agent_cli/mcp_tools.py`、`mcp_args.py`、`mcp-server/server.py` 和 `mcp-server/README.md`
+- [ ] 如新增 MCP 工具：已在 `src/boss_agent_cli/schema/tool_catalog.py` 补充工具定义（`mcp_tools.py` 的 `TOOLS` 由 `build_tool_catalog()` 构建），并在 `mcp_args.py` 的 `invocation_plan()` 补齐参数映射；按需更新 `mcp_tools.py`（合规覆盖 / 适配层）、`mcp_server.py` 与 `mcp-server/server.py`（兼容再导出）和 `mcp-server/README.md`（工具总数变化时同步 `README.en.md` 等计数）
 - [ ] 如新增错误码：已添加到 `src/boss_agent_cli/schema/error_codes.py` 的 `ERROR_CODES`
 - [ ] 已更新 `CHANGELOG.md` 的 `[Unreleased]` 段落
 - [ ] 如变更 Agent 主卖点或安装路径：已同步更新 README / landing 的 MCP 接入说明、PyPI 版本与 GitHub Release 说明

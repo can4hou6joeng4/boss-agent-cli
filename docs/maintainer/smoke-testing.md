@@ -39,6 +39,27 @@ BOSS_SMOKE_SECURITY_ID=<security_id_from_recent_search> \
 uv run python scripts/smoke_p0.py
 ```
 
+## Opt-in Chromium E2E
+
+`tests/test_browser_redirect_guard_e2e_3832.py` is a real-browser acceptance test for the hop-by-hop redirect guard (Issue #3832). It launches headless Chromium through Patchright's Playwright API (`playwright.chromium.launch(headless=True)`) and validates `Fetch.requestPaused` CDP events produced against a local `127.0.0.1` loopback server.
+
+The file is skipped by default and is not enabled in public CI. Opt in explicitly:
+
+```bash
+BOSS_E2E_CHROMIUM=1 uv run pytest tests/test_browser_redirect_guard_e2e_3832.py -q
+```
+
+Preconditions:
+
+- A local Patchright Chromium kernel is installed. Run `uv run python -m patchright install chromium` (installs both Chromium and the headless shell by default); to install only the headless shell used by `headless=True`, run `uv run python -m patchright install chromium-headless-shell`.
+- `tests/conftest.py` isolates `HOME` to a temporary directory for the whole pytest session, so Playwright's default cache under the real home is invisible. Point `PLAYWRIGHT_BROWSERS_PATH` at the installed cache, e.g. `PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright" BOSS_E2E_CHROMIUM=1 uv run pytest tests/test_browser_redirect_guard_e2e_3832.py -q` on macOS (`~/.cache/ms-playwright` on Linux, `%LOCALAPPDATA%\ms-playwright` on Windows).
+- No account, cookies, or external network access are required.
+
+Boundaries:
+
+- The test only talks to `127.0.0.1` loopback; it never contacts the real recruitment platform, never reads cookies, and never logs in.
+- Without `BOSS_E2E_CHROMIUM=1` every test in the file is skipped, which is the expected state in public CI.
+
 ## Output Shape
 
 The script prints one JSON object:
