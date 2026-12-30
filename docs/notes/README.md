@@ -68,6 +68,7 @@ Status: proposed | implemented | rejected
 
 | 日期 | 笔记 | 来源 |
 | --- | --- | --- |
+| 2026-12-30 | [浏览器受保护请求的 target 独占与逐跳重定向校验](2026-12-30-browser-target-lease-and-redirect-guard.md) | Issue #3832 / PR #3869 |
+| 2026-12-23 | [hr collect 写派发后限流按结果未知收口](2026-12-23-collect-rate-limit-unconfirmed.md) | Issue #3573 / PR #3580 |
 | 2026-11-22 | [CSV 公式前缀判定前剥离前导控制字符与空白](2026-11-22-csv-formula-leading-escape.md) | Issue #2459 / PR #2460，Issue #3558 |
 | 2026-11-20 | [自由文本脱敏按小写转大写补键边界](2026-11-20-redact-camelcase-key-boundary.md) | Issue #2231 / #2232 / PR #2233 |
-| 2026-12-23 | [hr collect 写派发后限流按结果未知收口](2026-12-23-collect-rate-limit-unconfirmed.md) | Issue #3573 / PR #3580 |
