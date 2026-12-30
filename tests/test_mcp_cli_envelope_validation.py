@@ -159,6 +159,7 @@ def test_non_replay_safe_registered_error_accepts_proven_unsent_override(code):
 	"details",
 	[
 		{"replay_safe": True, "outcome_unknown": False},
+		{"replay_safe": True, "request_sent": False},
 		{"replay_safe": True, "request_sent": True, "outcome_unknown": False},
 		{"replay_safe": True, "request_sent": False, "outcome_unknown": True},
 		{"replay_safe": True, "request_sent": 0, "outcome_unknown": False},
@@ -172,6 +173,25 @@ def test_non_replay_safe_registered_error_rejects_unproven_safe_override(details
 		"recoverable": False,
 		"recovery_action": "不要自动重试",
 		"details": details,
+	}
+	wire = _success_wire(ok=False, error=error)
+	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	assert result["error"]["code"] == "CLI_ERROR"
+
+
+@pytest.mark.parametrize("success_key", ["sent", "applied", "greeted"])
+def test_local_state_write_failed_rejects_success_evidence_with_safe_override(success_key):
+	error = {
+		"code": "LOCAL_STATE_WRITE_FAILED",
+		"message": "本地状态写入失败",
+		"recoverable": False,
+		"recovery_action": "核对平台实际状态",
+		"details": {
+			"replay_safe": True,
+			"request_sent": False,
+			"outcome_unknown": False,
+			success_key: True,
+		},
 	}
 	wire = _success_wire(ok=False, error=error)
 	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
@@ -196,6 +216,32 @@ def test_non_replay_safe_registered_error_accepts_strict_false(code):
 	}
 	wire = _success_wire(ok=False, error=error)
 	assert mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1) == json.loads(wire)
+
+
+@pytest.mark.parametrize("code", [
+	"ACTION_UNCONFIRMED",
+	"RESUME_ACCEPT_RESULT_UNKNOWN",
+	"GREET_RESULT_UNKNOWN",
+	"LOCATION_RESULT_UNKNOWN",
+	"UNKNOWN",
+	"LOCAL_STATE_WRITE_FAILED",
+])
+def test_non_replay_safe_registered_error_rejects_recoverable_true(code):
+	error = {
+		"code": code,
+		"message": "结果未确认",
+		"recoverable": True,
+		"recovery_action": "重试",
+		"details": {
+			"replay_safe": True,
+			"request_sent": False,
+			"outcome_unknown": False,
+		},
+	}
+	wire = _success_wire(ok=False, error=error)
+	result = mcp_server._parse_cli_output(("wizard", "--resume", "synthetic"), wire, "", returncode=1)
+	assert result["error"]["code"] == "CLI_ERROR"
+	assert result["error"]["details"]["replay_safe"] is False
 
 
 @pytest.mark.parametrize("code", [
