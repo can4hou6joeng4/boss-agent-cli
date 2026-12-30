@@ -1,6 +1,6 @@
 # boss-agent-cli 推广素材整理
 
-> 本文对应源码版本 `4.2.27`。对外发布前请核对 GitHub Releases 与 PyPI 的公开版本，重建图像并逐页复核。
+> 本文对应源码版本 `4.2.28`。对外发布前请核对 GitHub Releases 与 PyPI 的公开版本，重建图像并逐页复核。
 >
 > 唯一注册平台：BOSS 直聘（`zhipin`）。
 

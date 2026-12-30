@@ -5,6 +5,21 @@
 ## [Unreleased]
 
 
+## [4.2.28] - 2026-12-30
+
+[4.2.28 发行说明 / Release notes](docs/releases/4.2.28.md)
+
+### Added
+
+- 新增 `tests/test_browser_redirect_guard_e2e_3832.py`：真实 Chromium + 127.0.0.1 loopback 的逐跳重定向守卫 E2E 验收，用真实 `Fetch.requestPaused` 事件校验 response-stage 顶层 `responseStatusCode` / `responseHeaders` 与未规范化的原始 `Location`，验证 `Fetch.failRequest` 真实阻断下一跳（loopback 终址命中数为 0）、`Fetch.continueRequest` 放行安全跳转；同时验证 `_validated_redirect_location` 对真实事件里的带 userinfo `Location` 与非 zhipin 域相对跳转均返回拒绝。默认 skip，设 `BOSS_E2E_CHROMIUM=1` 启用；全程只访问 loopback，不读取 Cookie、不登录账号（Issue #3832 验收补全）。
+
+### Changed
+
+- 发布说明索引收敛为 `docs/release-notes.md` / `docs/release-notes.en.md`：逐版本链接只在这两份索引维护；`docs/README.md` / `docs/README.en.md` 不再堆叠逐版本链接，只保留迁移节点（4.0.0 / 4.1.0 / 4.2.0）与 CHANGELOG、GitHub Releases 入口。
+- 发布说明索引守卫改为校验 `docs/release-notes.md` / `docs/release-notes.en.md` 覆盖全部 `docs/releases/*.md`，并新增断言禁止 `docs/README.md` / `docs/README.en.md` 堆叠迁移节点之外的逐版本链接。
+- `README.en.md` 将 Changelog 与 Juejin column 链接标注为 `(Chinese)`；`ROADMAP.en.md` 的 `Long-term vision` / `How to contribute` 标题补齐 emoji 前缀（`## 💡 Long-term vision`、`## 🤝 How to contribute`），`tests/test_agent_docs.py` 断言同步。
+
+
 ## [4.2.27] - 2026-12-30
 
 [4.2.27 发行说明 / Release notes](docs/releases/4.2.27.md)
