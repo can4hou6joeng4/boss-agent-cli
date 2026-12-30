@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 浏览器业务 fetch 在本进程专用 headless Chromium 上按 target 加租约串行化；共享 CDP 页面在任何 `Runtime.evaluate` 写出前 fail closed，返回确定未发出的错误，不执行受保护请求（Issue #3832 第一阶段）。
+
 
 ## [4.2.26] - 2026-12-30
 
