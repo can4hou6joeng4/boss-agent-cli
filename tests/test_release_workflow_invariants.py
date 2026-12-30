@@ -17,6 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_PATH = ROOT / ".github/workflows/release.yml"
 REPO_URL = "https://github.com/can4hou6joeng4/boss-agent-cli"
 
+# 4.0.0 / 4.1.0 是宿主迁移节点记录，写于「安装或升级」区块约定之前，只描述迁移
+# 路径与兼容宿主 3.9.98，不提供本版本安装命令；作为历史文档不改写，仅豁免安装
+# 命令断言（首行标题与中英文段仍校验）。
+_LEGACY_RELEASE_NOTES_WITHOUT_INSTALL = frozenset({"4.0.0", "4.1.0"})
+
 
 def _workflow() -> dict:
 	return yaml.safe_load(WORKFLOW_PATH.read_text(encoding="utf-8"))
@@ -33,6 +38,13 @@ def _run_text(job: dict) -> str:
 
 def _action(job: dict, prefix: str) -> dict:
 	return next(step for step in job["steps"] if str(step.get("uses", "")).startswith(prefix))
+
+
+def _current_version() -> str:
+	init = (ROOT / "src" / "boss_agent_cli" / "__init__.py").read_text(encoding="utf-8")
+	matches = re.findall(r'^__version__ = "([^"]+)"$', init, re.MULTILINE)
+	assert len(matches) == 1, "src/boss_agent_cli/__init__.py 应声明唯一的 __version__"
+	return matches[0]
 
 
 def test_preflight_classifies_tags_and_validates_release_notes():
@@ -280,6 +292,94 @@ def test_docs_index_covers_every_release_note():
 		assert linked == releases, (
 			f"{index_path} 的发布说明索引与 docs/releases 不一致："
 			f"缺少 {sorted(releases - linked)}，多余 {sorted(linked - releases)}"
+		)
+
+
+def test_release_notes_follow_bilingual_structure():
+	"""每份 docs/releases/*.md 都必须是可独立发布的双语文档。
+
+	4.0.0 / 4.1.0 是宿主迁移节点记录，写于「安装或升级」区块约定之前：只描述
+	迁移路径与兼容宿主 3.9.98，不提供本版本安装命令。历史发行说明不改写，因此
+	显式豁免这两份的安装命令断言，首行标题与中英文段仍照常校验。
+	"""
+	paths = sorted((ROOT / "docs" / "releases").glob("*.md"))
+	assert paths, "docs/releases 应至少有一份发行说明"
+	for path in paths:
+		version = path.stem
+		text = path.read_text(encoding="utf-8")
+		lines = text.splitlines()
+		assert lines, f"{path.name} 不能为空"
+		assert lines[0] == f"# boss-agent-cli {version}", (
+			f"{path.name} 首行必须是 `# boss-agent-cli {version}`，实际为 {lines[0]!r}"
+		)
+		headings = {line.strip() for line in lines}
+		assert "## 中文" in headings, f"{path.name} 缺少 `## 中文` 段"
+		assert "## English" in headings, f"{path.name} 缺少 `## English` 段"
+		if version in _LEGACY_RELEASE_NOTES_WITHOUT_INSTALL:
+			continue
+		install = re.search(
+			rf"uv tool install[^\n]*boss-agent-cli=={re.escape(version)}(?![0-9.])",
+			text,
+		)
+		assert install, f"{path.name} 缺少 `boss-agent-cli=={version}` 安装命令"
+
+
+def test_current_version_release_note_is_wired_into_changelog_and_indexes():
+	"""当前 __version__ 必须有发行说明，并挂在 CHANGELOG 最新段与双语索引上。"""
+	version = _current_version()
+	note = ROOT / "docs" / "releases" / f"{version}.md"
+	assert note.is_file(), f"缺少当前版本发行说明 docs/releases/{version}.md"
+
+	changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+	sections = list(re.finditer(r"^## \[([^\]]+)\]", changelog, re.MULTILINE))
+	released = [match for match in sections if match.group(1) != "Unreleased"]
+	assert released, "CHANGELOG.md 没有任何已发布版本段"
+	latest = released[0]
+	assert latest.group(1) == version, (
+		f"CHANGELOG 最新已发布段是 {latest.group(1)}，与 __version__ {version} 不一致"
+	)
+	following = next((match for match in sections if match.start() > latest.start()), None)
+	section = changelog[latest.start() : following.start() if following else len(changelog)]
+	assert f"](docs/releases/{version}.md)" in section, (
+		f"CHANGELOG 最新段缺少指向 docs/releases/{version}.md 的链接"
+	)
+
+	for index_path in ("docs/release-notes.md", "docs/release-notes.en.md"):
+		index = (ROOT / index_path).read_text(encoding="utf-8")
+		assert f"](releases/{version}.md)" in index, (
+			f"{index_path} 未链接当前版本发行说明 releases/{version}.md"
+		)
+
+
+def test_release_notes_index_versions_are_strictly_descending():
+	"""双语索引的「全部版本」行必须严格 semver 降序且无重复。"""
+	markers = {
+		"docs/release-notes.md": "全部版本（新→旧）：",
+		"docs/release-notes.en.md": "All versions (newest first):",
+	}
+	for index_path, marker in markers.items():
+		index = (ROOT / index_path).read_text(encoding="utf-8")
+		line = next((line for line in index.splitlines() if marker in line), None)
+		assert line is not None, f"{index_path} 缺少 `{marker}` 行"
+		versions = re.findall(r"\]\(releases/([0-9]+\.[0-9]+\.[0-9]+)\.md\)", line)
+		assert versions, f"{index_path} 的版本行没有任何 semver 链接"
+		assert len(versions) == len(set(versions)), f"{index_path} 的版本行存在重复版本"
+		keys = [tuple(int(part) for part in version.split(".")) for version in versions]
+		assert all(previous > current for previous, current in zip(keys, keys[1:])), (
+			f"{index_path} 的版本行必须严格 semver 降序: {versions}"
+		)
+
+
+def test_release_notes_index_links_exactly_the_release_candidates():
+	"""未公开候选记录链接集合必须与 docs/release-candidates/*.md 完全一致。"""
+	candidates = {path.stem for path in (ROOT / "docs" / "release-candidates").glob("*.md")}
+	assert candidates, "docs/release-candidates 应至少有候选记录"
+	for index_path in ("docs/release-notes.md", "docs/release-notes.en.md"):
+		index = (ROOT / index_path).read_text(encoding="utf-8")
+		linked = set(re.findall(r"\]\(release-candidates/([^)]+)\.md\)", index))
+		assert linked == candidates, (
+			f"{index_path} 的候选记录链接与 docs/release-candidates 不一致："
+			f"缺少 {sorted(candidates - linked)}，多余 {sorted(linked - candidates)}"
 		)
 
 
