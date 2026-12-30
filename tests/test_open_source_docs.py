@@ -739,6 +739,50 @@ def test_pull_request_template_requires_quality_and_risk_checks():
 	assert "产物验证" in template
 
 
+def test_pull_request_template_mcp_checklist_matches_contributing_entrypoints():
+	"""新增 MCP 工具的入口真源是 schema/tool_catalog.py，PR 清单不能停留在旧适配层。
+
+	CONTRIBUTING 的「添加新命令」第 9 步是贡献者照着做的 MCP 入口清单；PR 模板的
+	MCP 勾选项必须列出同一组关键入口，否则新增工具时会漏改真源或包装层。
+	"""
+	template = read(".github/PULL_REQUEST_TEMPLATE.md")
+	contributing = read("CONTRIBUTING.md")
+
+	items = [line for line in template.splitlines() if line.startswith("- [ ] 如新增 MCP 工具")]
+	assert len(items) == 1, f"PR 模板应保留唯一的 MCP 工具勾选项: {items}"
+	mcp_item = items[0]
+	assert "schema/tool_catalog.py" in mcp_item
+	assert "build_tool_catalog()" in mcp_item
+	assert "mcp-server/README.md" in mcp_item
+
+	steps = [line for line in contributing.splitlines() if line.startswith("9. 如果命令需要通过 MCP 暴露")]
+	assert len(steps) == 1, "CONTRIBUTING 缺少「添加新命令」第 9 步的 MCP 入口说明"
+	mcp_step = steps[0]
+	for entry in (
+		"schema/tool_catalog.py",
+		"mcp_args.py",
+		"mcp_tools.py",
+		"mcp_server.py",
+		"mcp-server/server.py",
+	):
+		assert entry in mcp_step, f"CONTRIBUTING MCP 步骤未提到入口: {entry}"
+		assert entry in mcp_item, f"PR 模板 MCP 勾选项与 CONTRIBUTING 入口不一致，缺少: {entry}"
+
+
+def test_maintainer_smoke_testing_docs_document_opt_in_chromium_e2e():
+	"""真实 Chromium E2E 默认 skip：维护者文档必须说明 opt-in 开关与测试文件，避免失联。"""
+	content = read("docs/maintainer/smoke-testing.md")
+
+	assert "BOSS_E2E_CHROMIUM" in content
+	assert "tests/test_browser_redirect_guard_e2e_3832.py" in content
+	assert "BOSS_E2E_CHROMIUM=1 uv run pytest tests/test_browser_redirect_guard_e2e_3832.py -q" in content
+	assert 'PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright"' in content
+	assert "127.0.0.1" in content
+
+	e2e_test = read("tests/test_browser_redirect_guard_e2e_3832.py")
+	assert "BOSS_E2E_CHROMIUM" in e2e_test
+
+
 def test_update_contributors_pr_runs_required_checks():
 	workflow = load_yaml(".github/workflows/update-contributors.yml")
 	create_pr = workflow["jobs"]["update-contributors"]["steps"][2]["with"]
