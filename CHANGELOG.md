@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+
+## [4.2.26] - 2026-12-30
+
+[4.2.26 发行说明 / Release notes](docs/releases/4.2.26.md)
+
 ### Fixed
 
 - 认证浏览器诊断日志清理 ESC/OSC/CSI/C0/C1 控制字符，同时保留凭据脱敏。
@@ -18,6 +23,7 @@
 - stoken 刷新使用短提交 CAS，避免陈旧刷新结果覆盖并发登录或退出登录态。
 - stoken 刷新使用独立协调锁串行化浏览器阶段，并在等待后复核完整会话，避免重复刷新和注销态复活。
 - 登录、Chrome/cURL 导入和登出遇刷新锁争用时统一返回 `REQUEST_BUDGET_EXHAUSTED`，并标明请求未发送。
+
 ## [4.2.25] - 2026-12-29
 
 [4.2.25 发行说明 / Release notes](docs/releases/4.2.25.md)
