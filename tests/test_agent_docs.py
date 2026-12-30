@@ -682,7 +682,8 @@ def test_english_roadmap_exists_and_readme_en_links_to_it():
 	assert "## 📦 Releases and changes" in roadmap_en
 	assert "## ✅ Completed milestones" in roadmap_en
 	assert "## 🔮 Mid term (v4.x+)" in roadmap_en
-	assert "## Long-term vision" in roadmap_en
+	assert "## 💡 Long-term vision" in roadmap_en
+	assert "## 🤝 How to contribute" in roadmap_en
 	assert "[awesome-agents](https://github.com/kyrolabs/awesome-agents)" in roadmap_en
 
 

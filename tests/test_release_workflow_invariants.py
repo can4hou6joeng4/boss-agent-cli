@@ -265,16 +265,32 @@ def test_release_notes_have_no_relative_links_and_pin_repo_links_to_tag():
 
 
 def test_docs_index_covers_every_release_note():
-	"""所有 docs/releases/*.md 都必须从双语文档索引可达，且索引不能指向不存在的版本。"""
+	"""所有 docs/releases/*.md 都必须从双语发布说明索引可达，且索引不能指向不存在的版本。
+
+	逐版本链接集中在 docs/release-notes(.en).md；docs/README 只保留迁移节点与
+	指向 CHANGELOG / Releases 的链接，避免索引随每个补丁版本膨胀（用户明确要求
+	不在 README / 文档索引里堆版本说明）。
+	"""
 	releases = {path.stem for path in (ROOT / "docs/releases").glob("*.md")}
 	assert releases, "docs/releases 应至少有一份发行说明"
 
-	for index_path in ("docs/README.md", "docs/README.en.md"):
+	for index_path in ("docs/release-notes.md", "docs/release-notes.en.md"):
 		index = (ROOT / index_path).read_text(encoding="utf-8")
 		linked = set(re.findall(r"\]\(releases/([^)]+)\.md\)", index))
 		assert linked == releases, (
 			f"{index_path} 的发布说明索引与 docs/releases 不一致："
 			f"缺少 {sorted(releases - linked)}，多余 {sorted(linked - releases)}"
+		)
+
+
+def test_docs_readme_does_not_stack_per_version_release_links():
+	"""docs/README 不再逐版本堆链接：只允许迁移节点（4.0.0 / 4.1.0 / 4.2.0）。"""
+	milestone_versions = {"4.0.0", "4.1.0", "4.2.0"}
+	for index_path in ("docs/README.md", "docs/README.en.md"):
+		index = (ROOT / index_path).read_text(encoding="utf-8")
+		linked = set(re.findall(r"\]\(releases/([^)]+)\.md\)", index))
+		assert linked <= milestone_versions, (
+			f"{index_path} 仍堆叠逐版本发布链接: {sorted(linked - milestone_versions)}"
 		)
 
 
