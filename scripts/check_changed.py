@@ -131,7 +131,10 @@ RULES: tuple[Rule, ...] = (
 	),
 	Rule(
 		name="docs",
-		matched="README*, CONTRIBUTING*, docs/, llms.txt, .github/PULL_REQUEST_TEMPLATE.md",
+		matched=(
+			"README*, CONTRIBUTING*, CHANGELOG.md, ROADMAP*.md, SECURITY.md, SUPPORT*.md, "
+			"CODE_OF_CONDUCT.md, docs/, llms.txt, .github/PULL_REQUEST_TEMPLATE.md"
+		),
 		facets=("文档",),
 		tests=(
 			"tests/test_agent_docs.py",
@@ -140,11 +143,23 @@ RULES: tuple[Rule, ...] = (
 		git_diff_check=True,
 	),
 	Rule(
+		name="notes",
+		matched="docs/notes/",
+		facets=("决策笔记",),
+		tests=("tests/test_decision_notes_guard.py",),
+	),
+	Rule(
+		name="changelog",
+		matched="CHANGELOG.md, docs/changelog-archive.md",
+		facets=("CHANGELOG 结构",),
+		tests=("tests/test_changelog_structure.py",),
+	),
+	Rule(
 		name="release",
 		matched=(
-			".github/workflows/, release-receipts/*.toml, scripts/verify_release.py, "
-			"scripts/check_receipt_tags.py, scripts/build_accepted_dist.sh, "
-			"scripts/release_receipt.py, scripts/_release_probe.py"
+			".github/workflows/, release-receipts/*.toml, CHANGELOG.md, docs/releases/, "
+			"docs/release-notes*.md, scripts/verify_release.py, scripts/check_receipt_tags.py, "
+			"scripts/build_accepted_dist.sh, scripts/release_receipt.py, scripts/_release_probe.py"
 		),
 		facets=("发布 / CI",),
 		tests=(
@@ -171,6 +186,16 @@ RULES: tuple[Rule, ...] = (
 		matched="pyproject.toml, uv.lock, release-receipts/*.constraints",
 		facets=("依赖",),
 		lock_check=True,
+	),
+	Rule(
+		name="tooling",
+		matched="scripts/check_changed.py, scripts/quality_baseline.py",
+		facets=("工具脚本",),
+		tests=(
+			"tests/test_check_changed.py",
+			"tests/test_quality_baseline.py",
+			"tests/test_open_source_docs.py",
+		),
 	),
 )
 

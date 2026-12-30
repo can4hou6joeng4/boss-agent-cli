@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -176,6 +177,113 @@ def test_dependency_change_selects_lock_check_only() -> None:
 		assert "dependency" in hits, path
 	labels = _selected_labels(module, ["uv.lock"])
 	assert labels == ["uv lock --check"]
+
+
+def test_root_docs_select_docs_guards() -> None:
+	"""根文档改动选中双语文档守卫与 git diff --check。"""
+	module = _load_module()
+	for path in (
+		"CHANGELOG.md",
+		"ROADMAP.md",
+		"ROADMAP.en.md",
+		"SECURITY.md",
+		"SUPPORT.md",
+		"SUPPORT.en.md",
+		"CODE_OF_CONDUCT.md",
+		".github/PULL_REQUEST_TEMPLATE.md",
+	):
+		assert "docs" in module.match_rules([path]), path
+		joined = " ".join(_selected_labels(module, [path]))
+		assert "tests/test_agent_docs.py" in joined, path
+		assert "tests/test_open_source_docs.py" in joined, path
+		assert "git diff --check" in joined, path
+
+
+def test_changelog_and_archive_select_structure_guards() -> None:
+	"""CHANGELOG 选中结构守卫与发布不变量；归档选中结构守卫。"""
+	module = _load_module()
+	changelog_labels = _selected_labels(module, ["CHANGELOG.md"])
+	changelog_joined = " ".join(changelog_labels)
+	assert "tests/test_changelog_structure.py" in changelog_joined
+	assert "tests/test_release_workflow_invariants.py" in changelog_joined
+	assert "tests/test_agent_docs.py" in changelog_joined
+	assert "tests/test_open_source_docs.py" in changelog_joined
+	assert len([label for label in changelog_labels if label.startswith("pytest ")]) == 1
+
+	archive_joined = " ".join(_selected_labels(module, ["docs/changelog-archive.md"]))
+	assert "tests/test_changelog_structure.py" in archive_joined
+	assert "tests/test_agent_docs.py" in archive_joined
+	assert "tests/test_open_source_docs.py" in archive_joined
+
+
+def test_decision_notes_select_decision_notes_guard() -> None:
+	"""决策笔记改动选中决策笔记守卫，同时保留文档守卫。"""
+	module = _load_module()
+	for path in ("docs/notes/README.md", "docs/notes/2026-01-01-example.md"):
+		assert "notes" in module.match_rules([path]), path
+		joined = " ".join(_selected_labels(module, [path]))
+		assert "tests/test_decision_notes_guard.py" in joined, path
+		assert "tests/test_agent_docs.py" in joined, path
+		assert "tests/test_open_source_docs.py" in joined, path
+
+
+def test_release_notes_select_release_workflow_invariants() -> None:
+	"""docs/releases 与双语发布说明索引改动选中发布工作流不变量。"""
+	module = _load_module()
+	for path in (
+		"docs/releases/4.2.29.md",
+		"docs/release-notes.md",
+		"docs/release-notes.en.md",
+	):
+		joined = " ".join(_selected_labels(module, [path]))
+		assert "tests/test_release_workflow_invariants.py" in joined, path
+		assert "tests/test_agent_docs.py" in joined, path
+		assert "tests/test_open_source_docs.py" in joined, path
+
+
+def test_tooling_scripts_select_their_guard_tests() -> None:
+	"""增量门禁与质量基线脚本改动选中各自守卫测试。"""
+	module = _load_module()
+	for path in ("scripts/check_changed.py", "scripts/quality_baseline.py"):
+		assert "tooling" in module.match_rules([path]), path
+	check_joined = " ".join(_selected_labels(module, ["scripts/check_changed.py"]))
+	assert "tests/test_check_changed.py" in check_joined
+	assert "tests/test_open_source_docs.py" in check_joined
+	baseline_joined = " ".join(_selected_labels(module, ["scripts/quality_baseline.py"]))
+	assert "tests/test_quality_baseline.py" in baseline_joined
+	assert "tests/test_open_source_docs.py" in baseline_joined
+
+
+def _matrix_rule_names(path: str, heading: str, name_header: str) -> list[str]:
+	"""解析分层检查矩阵的规则名列，按表格行序返回规则名。"""
+	lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
+	start = lines.index(heading)
+	table: list[str] = []
+	for line in lines[start + 1 :]:
+		if line.startswith("## "):
+			break
+		if line.startswith("|"):
+			table.append(line)
+	assert len(table) >= 3, f"{path} 缺少分层检查矩阵表格"
+	header = [cell.strip() for cell in table[0].strip("|").split("|")]
+	assert name_header in header, f"{path} 矩阵表缺少「{name_header}」列：{header}"
+	index = header.index(name_header)
+	names: list[str] = []
+	for row in table[2:]:
+		cells = [cell.strip() for cell in row.strip("|").split("|")]
+		assert len(cells) == len(header), f"{path} 矩阵行列数不一致：{row}"
+		names.extend(re.findall(r"`([a-z][a-z0-9_-]*)`", cells[index]))
+	return names
+
+
+def test_contributing_matrix_rule_names_match_rules() -> None:
+	"""CONTRIBUTING 分层检查矩阵的规则名列必须与 RULES 逐行同序一致（中英文同步）。"""
+	module = _load_module()
+	expected = [rule.name for rule in module.RULES]
+	zh_names = _matrix_rule_names("CONTRIBUTING.md", "## 分层检查矩阵", "规则名")
+	en_names = _matrix_rule_names("CONTRIBUTING.en.md", "## Layered Check Matrix", "Rule name")
+	assert zh_names == expected, (zh_names, expected)
+	assert en_names == expected, (en_names, expected)
 
 
 def test_no_match_selects_nothing() -> None:
