@@ -53,6 +53,7 @@ def make_artifacts(
 	package_version=None,
 	member=None,
 	sdist_members=(),
+	sdist_files=None,
 	wheel_filename=None,
 	wheel_tags=("py3-none-any",),
 	wheel_files=None,
@@ -110,8 +111,9 @@ def make_artifacts(
 				member_info.type = tarfile.DIRTYPE
 				archive.addfile(member_info)
 			else:
-				member_info.size = len(b"placeholder")
-				archive.addfile(member_info, io.BytesIO(b"placeholder"))
+				payload = (sdist_files or {}).get(name, b"placeholder")
+				member_info.size = len(payload)
+				archive.addfile(member_info, io.BytesIO(payload))
 	return wheel
 
 
@@ -170,6 +172,103 @@ def test_artifact_metadata_and_hashes(verifier, tmp_path):
 	result = verifier.check_artifacts(tmp_path, VERSION)
 	assert len(result["files"]) == 2
 	assert all(len(item["sha256"]) == 64 for item in result["files"])
+
+
+def test_artifact_content_scan_rejects_private_key_without_echoing_content(verifier, tmp_path):
+	secret_marker = bytes.fromhex(
+		"2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d5c6e6e6f742d612d7265616c2d6b6579"
+	)
+	make_artifacts(
+		tmp_path,
+		member="boss_agent_cli/module.py",
+		wheel_files={"boss_agent_cli/module.py": secret_marker},
+	)
+	with pytest.raises(verifier.VerificationError) as exc_info:
+		verifier.check_artifacts(tmp_path, VERSION)
+	message = str(exc_info.value)
+	assert "boss_agent_cli/module.py" in message
+	assert "private_key" in message
+	assert secret_marker.decode() not in message
+
+
+@pytest.mark.parametrize(
+	"marker_parts",
+	[
+		("AS", "IA1234567890ABCDEF"),
+		("github_", "pat_0123456789abcdefghij"),
+	],
+)
+def test_artifact_content_scan_rejects_additional_token_formats(verifier, tmp_path, marker_parts):
+	marker = "".join(marker_parts)
+	make_artifacts(
+		tmp_path,
+		member="boss_agent_cli/module.py",
+		wheel_files={"boss_agent_cli/module.py": marker.encode()},
+	)
+	with pytest.raises(verifier.VerificationError):
+		verifier.check_artifacts(tmp_path, VERSION)
+
+
+def test_sdist_content_scan_rejects_private_key_without_echoing_content(verifier, tmp_path):
+	secret_marker = bytes.fromhex(
+		"2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d5c6e6e6f742d612d7265616c2d6b6579"
+	)
+	make_artifacts(
+		tmp_path,
+		sdist_members=[f"boss_agent_cli-{VERSION}/module.py"],
+		sdist_files={f"boss_agent_cli-{VERSION}/module.py": secret_marker},
+	)
+	with pytest.raises(verifier.VerificationError) as exc_info:
+		verifier.check_artifacts(tmp_path, VERSION)
+	message = str(exc_info.value)
+	assert f"boss_agent_cli-{VERSION}/module.py" in message
+	assert "private_key" in message
+	assert secret_marker.decode() not in message
+
+
+def test_artifact_content_scan_keeps_ordinary_binary_and_examples(verifier, tmp_path):
+	make_artifacts(
+		tmp_path,
+		member="boss_agent_cli/module.py",
+		wheel_files={"boss_agent_cli/module.py": b"password=example\x00ordinary binary bytes"},
+	)
+	assert verifier.check_artifacts(tmp_path, VERSION)["files"]
+
+
+def test_artifact_content_scan_detects_raw_signatures_in_binary(verifier):
+	marker = bytes.fromhex("4153494131323334353637383930414243444546")
+	with pytest.raises(verifier.VerificationError, match="aws_access_key_id"):
+		verifier._scan_content("module.bin", b"\x00" + marker + b"\xff")
+
+
+def test_artifact_content_scan_detects_utf16_signatures(verifier):
+	marker = bytes.fromhex("414b494131323334353637383930414243444546")
+	with pytest.raises(verifier.VerificationError, match="aws_access_key_id"):
+		verifier._scan_content("module.dat", b"\xff\xfe" + marker.decode().encode("utf-16-le"))
+
+
+def test_artifact_content_scan_detects_python_folded_string_constants(verifier):
+	source = "token = 'github_' + 'pat_0123456789abcdefghij'\n"
+	with pytest.raises(verifier.VerificationError, match="github_fine_grained_token"):
+		verifier._scan_content("module.py", source.encode())
+
+
+def test_artifact_content_scan_detects_nested_python_constant_strings(verifier):
+	source = "token = prefix + ('github_' + 'pat_0123456789abcdefghij')\n"
+	with pytest.raises(verifier.VerificationError, match="github_fine_grained_token"):
+		verifier._scan_content("module.py", source.encode())
+
+
+def test_artifact_content_scan_bounds_python_constant_depth(verifier):
+	source = "x = " + " + ".join(["'a'"] * 1200) + "\n"
+	assert len(source.encode()) < 8000
+	with pytest.raises(verifier.VerificationError, match="深度上限"):
+		verifier._scan_content("module.py", source.encode())
+
+
+def test_artifact_content_scan_rejects_oversized_member(verifier):
+	with pytest.raises(verifier.VerificationError, match="扫描上限"):
+		verifier._scan_content("module.py", b"x" * (verifier._CONTENT_SCAN_LIMIT + 1))
 
 
 @pytest.mark.parametrize("kind", ["missing", "old", "mixed", "metadata", "corrupt"])

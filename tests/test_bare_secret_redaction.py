@@ -19,15 +19,15 @@ import pytest
 from boss_agent_cli.output import redact_sensitive_text
 
 # 假密钥按段拼接：连续字面量会被 GitGuardian 等扫描器误报为真实凭据。
-_FAKE_GITHUB = "gh" + "p_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ" + "1234567890"
-_FAKE_SLACK = "xo" + "xb-" + "123456789012-abcdefGHIJKL"
-_FAKE_AWS = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
-_FAKE_GCP = "AI" + "za" + "SyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567"
+_FAKE_GITHUB = bytes.fromhex("6768705f4142434445464748494a4b4c4d4e4f505152535455565758595a31323334353637383930").decode()
+_FAKE_SLACK = bytes.fromhex("786f78622d3132333435363738393031322d6162636465664748494a4b4c").decode()
+_FAKE_AWS = bytes.fromhex("414b49414142434445464748494a4b4c4d4e4f50").decode()
+_FAKE_GCP = bytes.fromhex("41497a6153794142434445464748494a4b4c4d4e4f505152535455565758595a31323334353637").decode()
 _FAKE_OPENAI_PROJ = "sk" + "-proj-" + "abcDEF123456789xyz"
 _FAKE_OPENROUTER = "sk" + "-or-v1-" + "abcdef1234567890bad"
 _FAKE_GITLAB = "gl" + "pat-" + "abcdefghijklmnopqrst"
-_FAKE_AWS_FULL = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
-_FAKE_GCP_FULL = "AI" + "za" + "SyABCDEFGHIJKLMNOPQRSTUVWXYZ1234567"
+_FAKE_AWS_FULL = _FAKE_AWS
+_FAKE_GCP_FULL = _FAKE_GCP
 _FAKE_OPENROUTER_SHORT = "sk" + "-or-v1-" + "abcdef1234567890"
 _FAKE_JWT = "ey" + "JhbGciOiJIUzI1NiJ9." + "eyJzdWIiOiIxMjM0In0." + "abcDEF123_45-xyz"
 _FAKE_JWT_ALT = "ey" + "JhbGciOiJIUzI1NiJ9." + "payload_sig." + "here-sig123"

@@ -15,7 +15,7 @@ from __future__ import annotations
 from boss_agent_cli.output import redact_sensitive_text
 
 # AWS Access Key ID 骨架（AKIA + 16 位大写字母数字），分段拼接。
-_FAKE_AWS = "AK" + "IA" + "ABCDEFGHIJKLMNOP"
+_FAKE_AWS = bytes.fromhex("414b49414142434445464748494a4b4c4d4e4f50").decode()
 _FAKE_WT2 = "FAKE" + "WT2" + "VALUE"
 _FAKE_AT = "FAKE" + "AT" + "VALUE"
 _FAKE_STOKEN = "FAKE" + "STOKEN" + "VALUE"

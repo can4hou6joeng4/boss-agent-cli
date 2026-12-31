@@ -60,6 +60,19 @@ _TIMEOUT_CLEANUP_GRACE_SECONDS = 5.0
 _SENSITIVE_ENV_PARTS = frozenset(
 	{"TOKEN", "SECRET", "KEY", "COOKIE", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS"}
 )
+#: 普通文本成员的最大扫描大小；过大的文本无法证明未含凭据，因此拒绝产物。
+_CONTENT_SCAN_LIMIT = 8 * 1024 * 1024
+_PYTHON_AST_NODE_LIMIT = 100_000
+_PYTHON_CONSTANT_DEPTH_LIMIT = 64
+_PYTHON_CONSTANT_FOLD_NODE_LIMIT = 100_000
+_CONTENT_CREDENTIAL_PATTERNS = (
+	("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII)),
+	("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", re.ASCII)),
+	("github_fine_grained_token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b", re.ASCII)),
+	("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b", re.ASCII)),
+	("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b", re.ASCII)),
+	("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", re.ASCII)),
+)
 
 
 def _redact_credentials(line: str) -> str:
@@ -434,6 +447,94 @@ def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, versi
 	}
 
 
+def _scan_text(name: str, text: str) -> None:
+	for rule, pattern in _CONTENT_CREDENTIAL_PATTERNS:
+		if pattern.search(text):
+			raise VerificationError(f"产物文件内容疑似包含敏感凭据：{name}（规则 {rule}）")
+
+
+def _constant_string(
+	node: ast.expr,
+	*,
+	depth: int = 0,
+	fold_budget: list[int],
+) -> str | bytes | None:
+	fold_budget[0] += 1
+	if fold_budget[0] > _PYTHON_CONSTANT_FOLD_NODE_LIMIT:
+		raise VerificationError("Python 常量折叠超过扫描节点上限")
+	if depth > _PYTHON_CONSTANT_DEPTH_LIMIT:
+		raise VerificationError("Python 常量折叠超过扫描深度上限")
+	if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+		return node.value
+	if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+		left = _constant_string(node.left, depth=depth + 1, fold_budget=fold_budget)
+		right = _constant_string(node.right, depth=depth + 1, fold_budget=fold_budget)
+		if type(left) is type(right) and isinstance(left, (str, bytes)) and isinstance(right, (str, bytes)):
+			combined = left + right
+			if len(combined) <= _CONTENT_SCAN_LIMIT:
+				return combined
+	return None
+
+
+def _scan_python_constants(name: str, text: str) -> None:
+	try:
+		module = ast.parse(text)
+	except SyntaxError:
+		return
+	except RecursionError as exc:
+		raise VerificationError("Python 源码超过 AST 扫描深度上限") from exc
+
+	pending: list[ast.AST] = [module]
+	node_count = 0
+	fold_budget = [0]
+	while pending:
+		node = pending.pop()
+		node_count += 1
+		children = list(ast.iter_child_nodes(node))
+		if node_count + len(pending) + len(children) > _PYTHON_AST_NODE_LIMIT:
+			raise VerificationError("Python 源码超过 AST 扫描节点上限")
+		if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+			value = node.value
+		elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+			value = _constant_string(node, fold_budget=fold_budget)
+		else:
+			value = None
+		if isinstance(value, str):
+			_scan_text(name, value)
+		elif isinstance(value, bytes):
+			_scan_text(name, value.decode("latin-1"))
+		pending.extend(children)
+
+
+def _scan_content(name: str, payload: bytes) -> None:
+	if len(payload) > _CONTENT_SCAN_LIMIT:
+		raise VerificationError(f"产物文件内容超过敏感扫描上限：{name}")
+	# All registered signatures are ASCII. Scan raw bytes regardless of NULs or
+	# text encoding, then decode common text formats for UTF-16 and Python escapes.
+	_scan_text(name, payload.decode("latin-1"))
+	texts: list[str] = []
+	if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
+		try:
+			texts.append(payload.decode("utf-16"))
+		except UnicodeDecodeError:
+			pass
+	elif b"\x00" in payload:
+		for encoding in ("utf-16-le", "utf-16-be"):
+			try:
+				texts.append(payload.decode(encoding))
+			except UnicodeDecodeError:
+				continue
+	else:
+		try:
+			texts.append(payload.decode("utf-8"))
+		except UnicodeDecodeError:
+			pass
+	for text in texts:
+		_scan_text(name, text)
+		if name.endswith(".py"):
+			_scan_python_constants(name, text)
+
+
 def check_artifacts(directory: Path, version: str, *, root: Path | None = None, timeout: float = 180) -> dict[str, Any]:
 	wheels = sorted(directory.glob("*.whl"))
 	sdists = sorted(directory.glob("*.tar.gz"))
@@ -461,6 +562,11 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			validate_wheel_archive(archive, wheel.name, version, allow_data=False)
 		except WheelValidationError as exc:
 			raise VerificationError(str(exc)) from exc
+		for member in wheel_members:
+			if not member.is_dir():
+				if member.file_size > _CONTENT_SCAN_LIMIT:
+					raise VerificationError(f"产物文件内容超过敏感扫描上限：{member.filename}")
+				_scan_content(member.filename, archive.read(member))
 		member_names.extend(item.filename for item in wheel_members if not item.is_dir())
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:
@@ -473,16 +579,27 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		sdist_duplicates = _duplicate_members([item.name for item in members])
 		if sdist_duplicates:
 			raise VerificationError(f"源码包含重复成员：{', '.join(sdist_duplicates[:5])}")
-		for member in members:
-			if member.type == tarfile.GNUTYPE_SPARSE or (member.isfile() and member.name.endswith("/")):
-				raise VerificationError(f"源码包包含不允许的成员类型或路径：{member.name}")
+		for sdist_member in members:
+			if sdist_member.type == tarfile.GNUTYPE_SPARSE or (
+				sdist_member.isfile() and sdist_member.name.endswith("/")
+			):
+				raise VerificationError(f"源码包包含不允许的成员类型或路径：{sdist_member.name}")
 			check_member(
-				member.name,
+				sdist_member.name,
 				version,
 				sdist=True,
-				link=not (member.isfile() or member.isdir()),
-				directory=member.isdir(),
+				link=not (sdist_member.isfile() or sdist_member.isdir()),
+				directory=sdist_member.isdir(),
 			)
+		for sdist_member in members:
+			if sdist_member.isfile():
+				if sdist_member.size > _CONTENT_SCAN_LIMIT:
+					raise VerificationError(f"产物文件内容超过敏感扫描上限：{sdist_member.name}")
+				stream = archive.extractfile(sdist_member)
+				if stream is None:
+					raise VerificationError(f"源码包成员读取失败：{sdist_member.name}")
+				with stream:
+					_scan_content(sdist_member.name, stream.read())
 		member_names.extend(item.name for item in members if item.isfile())
 		metadata_members = [
 			m for m in members if m.name == f"boss_agent_cli-{version}/PKG-INFO" and m.isfile()
