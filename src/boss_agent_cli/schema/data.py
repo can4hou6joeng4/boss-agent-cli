@@ -1099,7 +1099,7 @@ SCHEMA_DATA = {
 			},
 		},
 		"stats": {
-			"description": "投递转化漏斗统计（只读聚合打招呼/投递/候选池/监控）",
+			"description": "投递转化漏斗统计（只读聚合打招呼/投递/候选池/监控；today 为本地日历日今日计数）",
 			"args": [],
 			"options": {
 				"--days": {"type": "int", "default": 30, "minimum": 0, "maximum": 36500, "description": "统计窗口天数"},

@@ -14,7 +14,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any, cast
 
@@ -62,6 +62,44 @@ _AUTOMATION_DIR = "automation"
 _STOP_FILE = "stop.json"
 _JSONL_TAIL_CHUNK_BYTES = 64 * 1024
 _JSONL_TAIL_MAX_LINE_BYTES = 1024 * 1024
+
+
+def _local_date_for_ts(ts: object, *, tz: tzinfo | None = None) -> date | None:
+	"""把事件时间戳换算为本地日历日；空白、畸形或非字符串返回 None。
+
+	当前 ``automation.events.now_iso`` 写入带偏移的 UTC ISO 时间，先解析为
+	aware datetime 再换算到本机时区（或测试传入的 ``tz``）取日期。历史日志
+	可能留下无时区的本地时间，其墙上日期就是写入时的本地日历日，直接取
+	``date()``。无法解析的时间戳按不匹配处理，不能让状态查询崩溃。
+	"""
+	if not isinstance(ts, str):
+		return None
+	text = ts.strip()
+	if not text:
+		return None
+	try:
+		parsed = datetime.fromisoformat(text)
+	except ValueError:
+		return None
+	if parsed.tzinfo is None:
+		# 无时区历史值按本地墙上时间处理：date() 已是当时的本地日历日。
+		return parsed.date()
+	if tz is not None:
+		return parsed.astimezone(tz).date()
+	return parsed.astimezone().date()
+
+
+def _local_today(now: datetime | None = None, *, tz: tzinfo | None = None) -> date:
+	"""返回本地日历日今日日期；``now`` 为 aware datetime，缺省取当前 UTC 时间。"""
+	current = now if now is not None else datetime.now(timezone.utc)
+	if current.tzinfo is None:
+		if tz is not None:
+			current = current.replace(tzinfo=tz)
+		else:
+			current = current.astimezone()
+	if tz is not None:
+		return current.astimezone(tz).date()
+	return current.astimezone().date()
 
 
 @dataclass(frozen=True, slots=True)
@@ -987,7 +1025,7 @@ class AutomationStore:
 			raise AutomationStateError(path, f"面试线索表无法写入（{exc}）") from exc
 		return True
 
-	def stats(self) -> dict[str, Any]:
+	def stats(self, *, now: datetime | None = None, tz: tzinfo | None = None) -> dict[str, Any]:
 		events = self.read_jsonl("action-log.jsonl")
 		# 与 agent pending list / agent run 共用同一套行校验：统计页是熔断后的
 		# 恢复入口，若用原始 JSONL 行计数，坏 confidence / status 会被当作
@@ -995,7 +1033,7 @@ class AutomationStore:
 		reviews = [asdict(item) for item in self.read_reviews()]
 		pending = [asdict(item) for item in self.read_pending()]
 		state = self.read_state()
-		today = datetime.now(timezone.utc).date().isoformat()
+		today = _local_today(now, tz=tz)
 		recent_errors = [
 			item
 			for item in events[-20:]
@@ -1014,8 +1052,8 @@ class AutomationStore:
 			"today_executed": sum(
 				1
 				for item in events
-				if str(item.get("ts", "")).startswith(today)
-				and item.get("status") == "AUTO_EXECUTED"
+				if item.get("status") == "AUTO_EXECUTED"
+				and _local_date_for_ts(item.get("ts"), tz=tz) == today
 			),
 			"human_reviews": sum(1 for item in reviews if item.get("status") == "review"),
 			"pending_actions": sum(1 for item in pending if item.get("status") == "pending"),

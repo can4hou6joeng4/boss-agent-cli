@@ -4,12 +4,24 @@ import json
 import sqlite3
 import time
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from boss_agent_cli.commands import stats as stats_module
 from boss_agent_cli.main import cli
+
+
+_FIXED_NOW = datetime(2026, 12, 31, 12, 0, tzinfo=timezone.utc)
+_FIXED_TS = _FIXED_NOW.timestamp()
+
+
+@pytest.fixture(autouse=True)
+def _fixed_clock(monkeypatch):
+	"""固定 stats 读取的当前时间，今日统计与滚动窗口不依赖真实日期。"""
+	monkeypatch.setattr(stats_module.time, "time", lambda: _FIXED_TS)
 
 
 def _invoke(tmp_path: Path, *args):
@@ -73,6 +85,12 @@ def test_stats_empty_cache(tmp_path):
 		"shortlist": 0,
 		"watch_hits": 0,
 	}
+	assert parsed["data"]["today"] == {
+		"greeted": 0,
+		"applied": 0,
+		"shortlist": 0,
+		"watch_hits": 0,
+	}
 	assert parsed["data"]["conversion"] == {"apply_rate": 0.0, "shortlist_rate": 0.0}
 	assert parsed["data"]["window_days"] == 30
 	assert "缓存尚未建立" in parsed["data"]["note"]
@@ -94,6 +112,12 @@ def test_stats_funnel_counts(tmp_path):
 	assert funnel["applied"] == 3
 	assert funnel["shortlist"] == 2
 	assert parsed["data"]["window"] == {
+		"greeted": 10,
+		"applied": 3,
+		"shortlist": 2,
+		"watch_hits": 4,
+	}
+	assert parsed["data"]["today"] == {
 		"greeted": 10,
 		"applied": 3,
 		"shortlist": 2,
@@ -122,6 +146,81 @@ def test_stats_window_days_option(tmp_path):
 		"shortlist": 0,
 		"watch_hits": 0,
 	}
+	assert parsed["data"]["today"] == {
+		"greeted": 1,
+		"applied": 0,
+		"shortlist": 0,
+		"watch_hits": 0,
+	}
+
+
+def _insert_rows(
+	tmp_path: Path,
+	*,
+	greet: list[float] = (),
+	applied: list[float] = (),
+	shortlist: list[float] = (),
+	watch_hits: list[float] = (),
+):
+	"""向已初始化的缓存表插入指定时间戳的记录。"""
+	_seed_cache(tmp_path)
+	conn = sqlite3.connect(str(tmp_path / "cache" / "boss_agent.db"))
+	try:
+		for i, ts in enumerate(greet):
+			conn.execute(
+				"INSERT OR REPLACE INTO greet_records (security_id, job_id, greeted_at) VALUES (?, ?, ?)",
+				(f"sid-g-{i}", f"jid-g-{i}", ts),
+			)
+		for i, ts in enumerate(applied):
+			conn.execute(
+				"INSERT OR REPLACE INTO apply_records (security_id, job_id, applied_at) VALUES (?, ?, ?)",
+				(f"sid-a-{i}", f"jid-a-{i}", ts),
+			)
+		for i, ts in enumerate(shortlist):
+			conn.execute(
+				"INSERT OR REPLACE INTO shortlist_records "
+				"(security_id, job_id, title, company, city, salary, source, created_at) "
+				"VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				(f"sid-s-{i}", f"jid-s-{i}", "职位", "公司", "北京", "20-30K", "search", ts),
+			)
+		for i, ts in enumerate(watch_hits):
+			conn.execute(
+				"INSERT OR REPLACE INTO watch_hits VALUES (?, ?, ?, ?, ?)",
+				("daily", f"sid-w-{i}:jid-w-{i}", "{}", ts, ts),
+			)
+		conn.commit()
+	finally:
+		conn.close()
+
+
+def test_stats_today_uses_local_calendar_day_boundary(tmp_path):
+	"""today 按本地时区零点切分，UTC 日期相同的记录可能属于不同本地日。"""
+	cst = timezone(timedelta(hours=8))
+	now = datetime(2026, 12, 30, 17, 0, tzinfo=timezone.utc)  # 本地 2026-12-31 01:00
+	local_midnight_utc = datetime(2026, 12, 30, 16, 0, tzinfo=timezone.utc)
+	before_midnight_utc = local_midnight_utc - timedelta(seconds=1)
+	_insert_rows(
+		tmp_path,
+		greet=[before_midnight_utc.timestamp(), local_midnight_utc.timestamp(), now.timestamp()],
+		applied=[before_midnight_utc.timestamp(), (local_midnight_utc + timedelta(minutes=1)).timestamp()],
+		shortlist=[local_midnight_utc.timestamp()],
+		watch_hits=[before_midnight_utc.timestamp(), (local_midnight_utc + timedelta(minutes=2)).timestamp()],
+	)
+
+	data = stats_module._collect_stats(
+		tmp_path / "cache" / "boss_agent.db", 30, now=now, tz=cst
+	)
+
+	assert data["funnel"] == {"greeted": 3, "applied": 2, "shortlist": 1}
+	assert data["window"] == {"greeted": 3, "applied": 2, "shortlist": 1, "watch_hits": 2}
+	assert data["today"] == {"greeted": 2, "applied": 1, "shortlist": 1, "watch_hits": 1}
+
+
+def test_local_day_start_ts_converts_now_to_local_midnight():
+	cst = timezone(timedelta(hours=8))
+	now = datetime(2026, 12, 30, 17, 0, tzinfo=timezone.utc)
+	expected = datetime(2026, 12, 31, 0, 0, tzinfo=cst).timestamp()
+	assert stats_module._local_day_start_ts(now, tz=cst) == expected
 
 
 def test_stats_rejects_overflowing_days(tmp_path):
@@ -183,6 +282,7 @@ def test_stats_html_format_to_stdout(tmp_path):
 	assert "<title>boss-agent-cli 投递漏斗报表</title>" in result.output
 	# 数据点应嵌入到 HTML
 	assert ">3<" in result.output  # greeted 显示
+	assert "今日 3" in result.output
 	assert "33.33%" in result.output or "0.3333%" in result.output or "33.33" in result.output  # apply_rate
 
 
@@ -253,6 +353,12 @@ def test_stats_missing_tables_in_old_cache_keep_zero_counts(tmp_path):
 	payload = json.loads(result.stdout)
 	assert payload["data"]["funnel"] == {"greeted": 1, "applied": 0, "shortlist": 0}
 	assert payload["data"]["window"] == {"greeted": 1, "applied": 0, "shortlist": 0, "watch_hits": 0}
+	assert payload["data"]["today"] == {
+		"greeted": 1,
+		"applied": 0,
+		"shortlist": 0,
+		"watch_hits": 0,
+	}
 
 
 def test_stats_corrupt_cache_database_returns_envelope(tmp_path):
@@ -374,12 +480,15 @@ def test_render_stats_shows_funnel_counts(monkeypatch):
 		"window_days": 30,
 		"funnel": {"greeted": 12, "applied": 3, "shortlist": 8},
 		"window": {"greeted": 5, "applied": 1, "shortlist": 2, "watch_hits": 4},
+		"today": {"greeted": 4, "applied": 2, "shortlist": 1, "watch_hits": 3},
 		"conversion": {"apply_rate": 0.25, "shortlist_rate": 0.6667, "apply_rate_window": 0.2},
 	})
 	out = stream.getvalue()
 
 	assert "12" in out and "3" in out and "8" in out
 	assert "打招呼" in out
+	assert "今日（本地）" in out
+	assert "打招呼 4 / 投递 2 / 候选池 1 / 监控命中 3" in out
 	assert "{" not in out, "TTY 渲染不应出现 JSON"
 
 

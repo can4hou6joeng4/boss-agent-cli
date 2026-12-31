@@ -317,6 +317,8 @@ boss hr location 10001 --yes
 
 `boss agent stop --reason <原因>` 保存独立的停止标志，运行中的旧状态快照不能覆盖它。招聘者自动化在动作边界重新读取停止状态，每个已确认动作及时保存防重结果；风险、正常超时或中断时保存已取得的 checkpoint。平台请求已提交但没有确认结果时，先在官方页面核对，禁止自动重发。写动作派发前先落盘 `executing` 标记：请求发出后中断（Ctrl+C、进程被杀、页面风控）时该行保持 `executing`，下一轮按结果未知转成 `verification-required` 并打开熔断。停止判定同时读取 `automation/state.json` 的 `autonomy.circuit_breaker`：即使 `stop.json` 被手工移除，只要磁盘快照仍熔断，所有招聘写入口（`hr location`、`hr request-resume`、`hr reply`、`hr greet`、`hr accept-resume`、`hr resume` 的查看简历与 `--exchange`、`hr jobs online|offline`，以及 wizard / MCP 的同名写动作）都在派发前返回 `CIRCUIT_BREAKER_OPEN`；`--dry-run` 预览同样拦下（与 `hr location` 一致）。状态损坏同样按熔断处理（Issue #2612）。被熔断拦住的写命令只把只读的 `agent stats` 列入机器下一步，会关闭熔断的 `agent run --resume` 只作为 `operator_actions` 的人工指引（与预算熔断分支同口径，Issue #1520）。自动化的页面写动作返回 `ACTION_UNCONFIRMED` 时，本轮事件记为 `PLATFORM_VERIFICATION_REQUIRED` 并打开熔断，对应待执行项标记为 `verification-required` 退出 `pending` 队列；`--resume` 不会把它变回待执行，避免重发可能已生效的动作。
 
+`boss --role recruiter agent stats` 的 `today_executed` 按本地日历日统计：把 `action-log.jsonl` 中带时区的 ISO 时间戳换算到本地时区后与本地今日比较；历史无时区时间戳按其墙上日期视为本地日期，无法解析或非字符串的时间戳不计入。其余 `events` / `auto_executed` / `dry_run` 等计数口径不变。
+
 直接扫描路径（没有待执行队列行）同样在派发前把 `automation/state.json` 会话里的 `inflight_action`（动作、消息 hash、时间、会话 ref）落盘；发送成功后与 `questionnaire_sent_at` / `follow_up_sent_at` / `exchange_contact_at` 一起原子清除。发送后进程被杀或 checkpoint 撞控制锁时标记保留，下一轮不再凭 transcript 重新决策，直接转 `verification-required`、打开熔断并给出核对指引；只有确定请求未发出的异常（聊天页 / CDP 不可达、`request_sent=false` 的预算停止）才释放标记。暂停自动化周期并在官方聊天页核对结果。确认已发出时，先在 `automation/state.json` 写入该会话对应的 ISO 格式阶段时间（`questionnaire_sent_at` / `follow_up_sent_at` / `exchange_contact_at`）。如果 `automation/pending-actions.jsonl` 有对应队列行，再把它标记为 `executed`。确认未发出时，如果有对应队列行，把它恢复为 `pending`。完成上述更新后，删除该会话的 `inflight_action` 标记。只要还有 `verification-required` 队列行，自动化就会跳过该会话的扫描和队列写入（Issue #2452）。
 
 `--dry-run` 只预览决策，不改写任何业务状态：`automation/state.json` 里的对话阶段字段（`questionnaire_sent_at` / `follow_up_sent_at` / `exchange_contact_at`）与 `inflight_action` 标记不会因演练而更新，`pending-actions.jsonl` 里已批准项保持 `pending`，`interview-leads.csv` 也不会追加演练产生的线索。因此先 `--dry-run` 预览、再真实运行，得到的动作序列与从未预览过时一致。预览遇到上一轮中断遗留的 `executing` 行时同样不改写它、不打开熔断，只报告真实运行会把它转为 `verification-required` 并要求人工核对。
@@ -394,8 +396,10 @@ AI 命令同样读取 `--data-dir` 中的 AI 配置、`resumes/`、候选池与�
 |------|------|
 | `boss config list/set/reset` | 配置管理 |
 | `boss clean` | 清理缓存；`--all` 清理全部缓存并删除防重记录（含未过期搜索缓存、打招呼/投递记录、招聘者打招呼记录、职位描述缓存和工作地点发送记录），之后可能重复招呼或发送，不能用于只清理单个预约；`--risk-lock` 在用户确认官方目标业务页恢复后显式清除本地风险锁，`--dry-run` 不解除锁，不宣称平台解封；`--pending-claims <reference>` 按释放失败信封中的标识清除本次 greet/apply 预约；`--pending-recruiter-greet <geek_id> <job_id>` 按招聘者招呼信封中的标识清除该候选人的 pending 预约；`--pending-recruiter-location <friend_id>` 按招聘者工作地点信封中的会话标识清除 pending 预约；三个 `--pending-*` 选项只处理指定预约，不连带清理默认缓存或历史文件，且须单独执行，不能与 `--all` / `--privacy` / `--risk-lock` / 显式 `--days` 同时使用 |
-| `boss stats` | 投递转化漏斗统计（greeted/applied/shortlist） |
+| `boss stats` | 投递转化漏斗统计（累计 / 窗口 / 本地日历日今日计数：greeted、applied、shortlist、watch_hits） |
 | `boss export <query>` | 导出结果（CSV/JSON/HTML，支持 `--url` 网页筛选；`--welfare` / `--active` 与 `search` 同口径，逐个查详情后过滤） |
+
+`boss stats` 的 `data` 包含 `funnel`（累计）、`window`（最近 `--days` 天滚动窗口）、`today`（本地时区当日 00:00 至今）与 `conversion`；`today` 与 `window` 键集一致（`greeted` / `applied` / `shortlist` / `watch_hits`），按本地日历日划分，不受 UTC 日期或固定 86400 秒偏移影响。缓存尚未建立时 `today` 仍返回全 0，并保留 `note`；TTY 与 HTML 报表同步展示今日计数。
 
 `clean --dry-run` 返回的执行提示会去掉 `--dry-run`，保留本次 `--data-dir` 与清理范围：普通清理保留 `--all` / `--privacy` / `--days`，定向清理只保留对应的 `--pending-*` 标识，不附加 `--days`。路径会正确转义，照提示执行时仍操作预演的数据目录与清理范围。清理后的登录、自检提示也沿用该目录。带 `--risk-lock` 的预演只在 `hints.operator_actions` 提供保留范围的人工执行命令。
 
