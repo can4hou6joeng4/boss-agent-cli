@@ -11,7 +11,12 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from boss_agent_cli.api.endpoints import BASE_URL, CODE_ACCOUNT_RESTRICTED, CODE_IP_RESTRICTED, CODE_STOKEN_EXPIRED
-from boss_agent_cli.api.zhipin_errors import classify_code_37, is_platform_success_code, response_message
+from boss_agent_cli.api.zhipin_errors import (
+	classify_code_37,
+	classify_greet_response,
+	is_platform_success_code,
+	response_message,
+)
 from boss_agent_cli.platforms.base import Platform
 
 if TYPE_CHECKING:
@@ -84,6 +89,10 @@ class BossPlatform(Platform):
 		else:
 			normalized = raw
 		return self._classify_platform_error({**response, "code": normalized}, _ERROR_CODE_MAP)
+
+	def greet_outcome_override(self, response: Any) -> tuple[str, str] | None:
+		"""只在 greet 流程消费：识别 code=0 中的额度上限与开聊提醒不确定信号。"""
+		return classify_greet_response(response)
 
 	# ── P0 只读委托 ─────────────────────────────────────
 

@@ -189,6 +189,10 @@ class Platform(ABC):
 		所以它们出现在 ``SCHEMA_DATA["error_codes"]`` 里但不应加进这个列表。
 		"""
 
+	def greet_outcome_override(self, response: Any) -> tuple[str, str] | None:
+		"""只供 greet 流程使用的响应覆盖结论；默认无覆盖。"""
+		return None
+
 	@abstractmethod
 	def search_jobs(self, query: str, **filters: Any) -> dict[str, Any]:
 		"""搜索职位。"""

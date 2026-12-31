@@ -3,7 +3,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from boss_agent_cli.api.zhipin_errors import classify_code_37, is_platform_success_code
+from boss_agent_cli.api.zhipin_errors import (
+	classify_code_37,
+	classify_greet_response,
+	is_platform_success_code,
+	response_message,
+)
 from boss_agent_cli.platforms.zhipin import BossPlatform
 
 
@@ -85,3 +90,143 @@ def test_zhipin_platform_is_success_rejects_bool_code() -> None:
 	"""消费端回归：布尔不是状态码，is_success 不得把 code=false 判成功。"""
 	platform = BossPlatform(MagicMock())
 	assert platform.is_success({"code": False}) is False
+
+
+# ── response_message 安全叶子提取（Issue #2283）─────────────────────
+
+
+@pytest.mark.parametrize(
+	("response", "expected"),
+	[
+		({"message": "顶层文案", "zpData": {"bizData": {"toast": "嵌套"}}}, "顶层文案"),
+		({"msg": "msg 顶层", "zpData": {"toast": "zp toast"}}, "msg 顶层"),
+		({"message": "   ", "zpData": {"bizData": {"toast": "  嵌套 toast  "}}}, "嵌套 toast"),
+		({"zpData": {"toast": "zp toast"}}, "zp toast"),
+		({"zpData": {"bizData": {"chatRemindDialog": {"title": "开聊提醒", "content": "正文"}}}}, "开聊提醒"),
+		({"zpData": {"chatRemindDialog": {"content": "对话框正文", "text": "次级文本"}}}, "对话框正文"),
+		({"chatRemindDialog": {"subTitle": "副标题", "desc": "描述", "text": "正文"}}, "副标题"),
+		({"chatRemindDialog": {"desc": "描述"}}, "描述"),
+		({"chatRemindDialog": {"text": "正文"}}, "正文"),
+		({"code": 0, "message": "  正常提示  "}, "正常提示"),
+	],
+)
+def test_response_message_reads_known_safe_leaf_text(response: dict, expected: str) -> None:
+	assert response_message(response) == expected
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 0, "zpData": {"bizData": {"toast": {"token": "SECRET"}, "unknown": "SECRET"}}},
+		{"code": 0, "zpData": {"bizData": {"chatRemindDialog": {"title": ["SECRET"], "extra": "SECRET"}}}},
+		{"code": 0, "chatRemindDialog": {"title": {"token": "SECRET"}, "content": 123}},
+		{"code": 0, "zpData": {"bizData": {"toast": None}, "chatRemindDialog": "SECRET"}},
+	],
+)
+def test_response_message_never_serializes_unknown_or_container_values(response: dict) -> None:
+	assert response_message(response) == ""
+	assert "SECRET" not in response_message(response)
+
+
+def test_response_message_ignores_secret_siblings_of_safe_leaf() -> None:
+	response = {"code": 0, "zpData": {"bizData": {"toast": " 可公开提示 ", "secret": "SECRET"}}}
+	assert response_message(response) == "可公开提示"
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		None,
+		[],
+		"raw",
+		{},
+		{"zpData": None},
+		{"zpData": []},
+		{"zpData": {"bizData": "x"}},
+		{"zpData": {"bizData": {"toast": 123}}},
+		{"zpData": {"bizData": {"chatRemindDialog": "x"}}},
+	],
+)
+def test_response_message_ignores_malformed_shapes(response: object) -> None:
+	assert response_message(response) == ""  # type: ignore[arg-type]
+
+
+def test_response_message_dict_subclass_failure_returns_empty() -> None:
+	class BrokenDict(dict):
+		def get(self, key, default=None):  # type: ignore[override]
+			raise RuntimeError("broken mapping")
+
+	assert response_message(BrokenDict(code=37)) == ""
+	assert classify_greet_response(BrokenDict(code=0)) is None
+
+
+# ── greet 响应保守分类 ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+	("response", "expected_message"),
+	[
+		({"code": 0, "zpData": {"bizData": {"toast": "今日主动沟通人数已达上限"}}}, "今日主动沟通人数已达上限"),
+		({"code": 0, "zpData": {"chatRemindDialog": {"title": "今日沟通上限"}}}, "今日沟通上限"),
+		({"code": 0, "message": "今日沟通人数已达上限"}, "今日沟通人数已达上限"),
+		({"code": "0", "zpData": {"bizData": {"toast": "打招呼次数已达上限"}}}, "打招呼次数已达上限"),
+		({"code": 9, "zpData": {"bizData": {"toast": "今日主动沟通人数已达上限"}}}, "今日主动沟通人数已达上限"),
+	],
+)
+def test_classify_greet_response_detects_limit_including_nested(response: dict, expected_message: str) -> None:
+	assert classify_greet_response(response) == ("GREET_LIMIT", expected_message)
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 0, "zpData": {"bizData": {"chatRemindDialog": {"title": "开聊提醒", "content": "点击继续"}}}},
+		{"code": 0, "zpData": {"chatRemindDialog": {"content": "开聊提醒"}}},
+		{"code": 0, "chatRemindDialog": {"title": "开聊提醒"}},
+		{"code": 0, "message": "开聊提醒"},
+		{"code": "0", "zpData": {"bizData": {"toast": "开聊提醒"}}},
+	],
+)
+def test_classify_greet_response_chat_remind_is_unknown(response: dict) -> None:
+	result = classify_greet_response(response)
+	assert result is not None
+	assert result[0] == "ACTION_UNCONFIRMED"
+	assert "开聊提醒" in result[1]
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		{"code": 0, "zpData": {}},
+		{"code": 0, "zpData": {"bizData": {"toast": "打招呼成功"}}},
+		{"code": 0, "zpData": {"bizData": {"toast": "打招呼成功", "chatRemindDialog": {"title": "开聊提醒"}}}},
+		{"code": 0, "message": "发送成功"},
+		{"code": 9, "zpData": {"bizData": {"chatRemindDialog": {"title": "开聊提醒"}}}},
+		# 风控码优先于额度文案，不能把 ACCOUNT_RISK / ENVIRONMENT_RISK 改成 GREET_LIMIT。
+		{"code": 36, "zpData": {"bizData": {"toast": "今日主动沟通人数已达上限"}}},
+		{"code": "37", "zpData": {"bizData": {"chatRemindDialog": {"title": "开聊提醒"}}}},
+		{"code": False, "zpData": {"bizData": {"toast": "今日主动沟通人数已达上限"}}},
+		None,
+		[],
+		"raw",
+	],
+)
+def test_classify_greet_response_keeps_normal_success_and_ignores_non_greet_shapes(response: object) -> None:
+	assert classify_greet_response(response) is None
+	# 风控码仍由 parse_error 按原有硬边界归类。
+	if isinstance(response, dict) and response.get("code") in (36, "37"):
+		platform = BossPlatform(MagicMock())
+		assert platform.parse_error(response)[0] in {"ACCOUNT_RISK", "ENVIRONMENT_RISK", "TOKEN_REFRESH_FAILED"}
+
+
+def test_boss_platform_greet_outcome_override_only_changes_greet_flow() -> None:
+	platform = BossPlatform(MagicMock())
+	dialog_response = {"code": 0, "zpData": {"bizData": {"chatRemindDialog": {"title": "开聊提醒"}}}}
+	limit_response = {"code": 0, "zpData": {"bizData": {"toast": "今日主动沟通人数已达上限"}}}
+
+	assert platform.greet_outcome_override(limit_response) == ("GREET_LIMIT", "今日主动沟通人数已达上限")
+	assert platform.greet_outcome_override(dialog_response) == ("ACTION_UNCONFIRMED", "开聊提醒")
+	assert platform.greet_outcome_override({"code": 0, "zpData": {}}) is None
+	# 平台包络的 is_success 口径不变，只有 greet 流程显式消费 override。
+	assert platform.is_success(limit_response) is True
+	assert platform.is_success(dialog_response) is True
