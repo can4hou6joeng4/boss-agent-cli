@@ -119,6 +119,8 @@ pbpaste | boss login --curl-file -
 | `boss show <#>` | 按编号查看上次搜索结果 |
 | `boss cities` | 44 个支持城市（含不限城市的「全国」） |
 
+`boss detail` 输出的 `data` 含 `company_info` 对象，固定三个字符串字段：`industry`（行业）、`scale`（规模）、`stage`（融资阶段），分别归一自平台 `brandComInfo` 的 `industryName` / `scaleName` / `stageName`。字段缺失、类型漂移或纯空白时为空串，三个键始终存在；浏览器 `job_card` 兜底通道也输出同一形状，卡片未携带公司字段时三键均为空串，复用该映射的 `show` 与向导详情同样输出 `company_info`。TTY 详情面板仅在字段非空时展示 `industry` / `scale` / `stage`。
+
 `recommend` 的 `pagination.has_more` 只在平台返回布尔 `hasMore` 时取 `true` 或 `false`；缺失或类型不明确时为 `null`，`has_more_source=unknown`，不会给出下一页执行提示。仅 `true` 提示翻页；`false` 与 `null` 不触发额外探测。兼容字段 `total` 仍是本次返回条数，`total_kind=returned_page_count`，不代表全量职位数。下一页命令保留本次的 `--with-score`，翻页后仍返回 `match_score`。
 
 `search` 与 `recommend` 同一口径：信封 `pagination.has_more` 只在平台返回布尔 `hasMore` 时是 `true` / `false`，缺失或类型不明确时为 `null`、`has_more_source=unknown`，并在 `hints.operator_actions` 说明不能仅凭本页条数判断是否还有结果。`pagination.page` 优先使用平台响应里的有效 `page`（管线扫描多页时取最后扫描页），否则回显并钳制请求页；信封、下一页命令、索引快照与向导 `candidate_search` 步骤同源（Issue #3118）。`total_kind=returned_page_count`。向导 `candidate_search` 步骤的内嵌分页结构相同。

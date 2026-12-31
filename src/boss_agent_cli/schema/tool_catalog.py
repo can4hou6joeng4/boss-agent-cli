@@ -275,7 +275,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_detail",
-			description="查看职位详情。参数为 security_id（从 search/recommend 结果获取）。",
+			description="查看职位详情。参数为 security_id（从 search/recommend 结果获取）；结果含公司行业、规模与融资阶段 company_info。",
 			input_schema={
 				"type": "object",
 				"properties": {

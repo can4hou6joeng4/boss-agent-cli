@@ -1190,6 +1190,14 @@ def render_job_detail(data: dict[str, Any], *, greet_command: str | None = None)
 	edu = job_field_text(data, "education")
 	city = job_field_text(data, "city")
 	company = job_field_text(data, "company")
+	company_info_parts: list[str] = []
+	raw_company_info = data.get("company_info")
+	if isinstance(raw_company_info, dict):
+		for key in ("industry", "scale", "stage"):
+			value = _detail_scalar(raw_company_info.get(key))
+			if value:
+				company_info_parts.append(f"{key}: {escape_markup(value)}")
+	company_info_line = f"\n{' | '.join(company_info_parts)}" if company_info_parts else ""
 	boss = job_field_text(data, "boss_name")
 	boss_title = job_field_text(data, "boss_title")
 	desc = _detail_scalar(data.get("description"))
@@ -1208,7 +1216,7 @@ def render_job_detail(data: dict[str, Any], *, greet_command: str | None = None)
 		f"exp: {exp} | edu: {edu} | city: {city}\n"
 		f"skills: {skill_str}\n"
 		f"\n"
-		f"[bold green]company:[/bold green] {company}\n"
+		f"[bold green]company:[/bold green] {company}{company_info_line}\n"
 		f"\n"
 		f"[bold magenta]boss:[/bold magenta] {boss_line}\n"
 	)

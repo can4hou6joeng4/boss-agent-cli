@@ -6,7 +6,7 @@ import click
 from boss_agent_cli.api._base_client import RequestTextEncodingError, parameter_status_code
 from boss_agent_cli.api.client import PlatformRateLimitError, RISK_ERROR_BY_CODE
 from boss_agent_cli.api.request_budget import is_request_stop
-from boss_agent_cli.api.models import employment_type_from_raw, field_dict, field_text, usable_job_id
+from boss_agent_cli.api.models import company_info_from_brand, employment_type_from_raw, field_dict, field_text, usable_job_id
 from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.cache.store import CacheBusyError, CacheDatabaseInvalid, CacheStore, CacheWriteRejected
 from boss_agent_cli.commands._platform import account_scope, get_platform_instance
@@ -65,7 +65,7 @@ def _handle_parameter_status(ctx: click.Context, status: int) -> None:
 @click.pass_context
 @handle_auth_errors("detail")
 def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str) -> None:
-	"""查看职位完整信息（职位描述、地址、招聘者信息）"""
+	"""查看职位完整信息（职位描述、地址、招聘者信息、公司行业/规模/融资阶段）"""
 	# 空 security_id 不是「查不到」，而是参数本身就构造错了：照常发请求只会
 	# 换来一次无意义的平台往返，Agent 还会以为是缓存或登录的问题。
 	if not security_id.strip():
@@ -216,6 +216,7 @@ def _detail_via_httpx(
 		"job_id": job_id,
 		"title": field_text(job_info, "jobName"),
 		"company": field_text(brand_info, "brandName"),
+		"company_info": company_info_from_brand(brand_info),
 		"salary": field_text(job_info, "salaryDesc"),
 		"city": field_text(job_info, "cityName"),
 		"experience": field_text(job_info, "experienceName"),
