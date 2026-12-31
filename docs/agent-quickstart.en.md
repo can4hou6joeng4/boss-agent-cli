@@ -200,3 +200,7 @@ Example: when the `crawl` executor hits a risk, it lands the task in `risk_stopp
 Record-only: AI suggestions, matches, and diagnostics default to producing an envelope and recording it, without automatically triggering any platform write; whether to act is confirmed by a human.
 
 Example: `boss ai suggest` and `boss ai polish` are scoped to "suggestion only, does not modify the resume" (the command docstrings in `src/boss_agent_cli/commands/ai_cmd.py`), and their returned `next_actions` point at local commands (such as `boss ai optimize` / `boss resume show`) rather than `boss apply` / `boss greet`; combined with the [Agent authorization boundary](#agent-authorization-boundary) above, a general "I want to find work" never triggers a platform write.
+
+### 5.5 Label the evidence level when reporting conclusions
+
+When reporting a capability or a fix to the user, state which evidence level the conclusion rests on: source inspection, offline unit tests / fixtures, CLI envelope assertions, TTY rendering observations, live read-only checks on a real account, or a write operation confirmed by the user. Evidence at a lower level must not be presented as a higher-level conclusion; for example, passing mocked offline tests shows the contract path works, not that the live platform has been verified. For writes, also state whether the outcome is certain using `replay_safe` / `outcome_unknown`; say plainly when a capability is unverified.
