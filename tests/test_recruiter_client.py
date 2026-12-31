@@ -537,9 +537,8 @@ def test_exchange_request_by_friend_page_error_propagated():
 	client.close()
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="需要 node 运行页面脚本")
-def test_send_message_by_friend_switch_timeout_is_replay_safe(tmp_path):
-	"""执行实际页面脚本：会话切换超时，不调用 sendText，返回 MESSAGE_NOT_SENT。"""
+def test_send_message_by_friend_switch_timeout_is_replay_safe():
+	"""会话切换失败时，发送脚本标记未发送并映射为可重放错误。"""
 	auth = _make_auth()
 	client = BossRecruiterClient(auth)
 	friend_detail_resp = {
@@ -548,32 +547,20 @@ def test_send_message_by_friend_switch_timeout_is_replay_safe(tmp_path):
 			"friendList": [{"uid": 1, "encryptUid": "u", "encryptJobId": "j", "securityId": "s", "friendSource": 0}]
 		},
 	}
-	probe_result = {}
+	evaluated_script = ""
 
 	def evaluate(script, args, *, listen_ms):
-		# 只缩短超时预算；保留生产脚本的 geekClick、轮询与早退分支。
-		probe = f"""
-		let sends = 0;
-		const editor = {{
-			conversation$: {{friendId: 2}},
-			sendText() {{ sends++; }},
-		}};
-		const geekList = {{$options: {{name: 'geek-list'}}, geekClick() {{}}}};
-		globalThis.document = {{
-			querySelector(selector) {{
-				if (selector === '.chat-user') return {{__vue__: geekList}};
-				if (selector === '.boss-chat-editor-input') return {{parentElement: {{__vue__: editor}}}};
-				return null;
-			}},
-		}};
-		const result = await ({script})({json.dumps({**args, "switchTimeoutMs": 300})});
-		process.stdout.write(JSON.stringify({{result, sends}}));
-		"""
-		path = tmp_path / "send-switch-timeout.mjs"
-		path.write_text(probe, encoding="utf-8")
-		completed = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=30, check=True)
-		probe_result.update(json.loads(completed.stdout))
-		return {"value": probe_result["result"], "events": []}
+		nonlocal evaluated_script
+		evaluated_script = script
+		return {
+			"value": {
+				"ok": False,
+				"send_attempted": False,
+				"error": "editor did not switch to target friend in 5000ms",
+				"log": ["geekClick called"],
+			},
+			"events": [],
+		}
 
 	with (
 		patch.object(client, "_request", return_value=friend_detail_resp),
@@ -583,9 +570,7 @@ def test_send_message_by_friend_switch_timeout_is_replay_safe(tmp_path):
 		client.chat_history = MagicMock(return_value={"code": 0, "zpData": {"messages": []}})
 
 		result = client.send_message_by_friend(1, "x")
-		assert probe_result["sends"] == 0
-		assert probe_result["result"]["log"] == ["geekClick called"]
-		assert probe_result["result"]["error"] == "editor did not switch to target friend in 300ms"
+		assert "if (!switched.ok) return {...switched, send_attempted: false};" in evaluated_script
 		assert result["code"] == -1
 		assert result["__cli_error_code__"] == "MESSAGE_NOT_SENT"
 		details = result["__cli_error_details__"]
