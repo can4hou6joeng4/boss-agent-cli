@@ -60,6 +60,16 @@ _TIMEOUT_CLEANUP_GRACE_SECONDS = 5.0
 _SENSITIVE_ENV_PARTS = frozenset(
 	{"TOKEN", "SECRET", "KEY", "COOKIE", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS"}
 )
+#: 普通文本成员的最大扫描大小；过大的文本无法证明未含凭据，因此拒绝产物。
+_CONTENT_SCAN_LIMIT = 8 * 1024 * 1024
+_CONTENT_CREDENTIAL_PATTERNS = (
+	("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+	("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
+	("github_fine_grained_token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+	("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+	("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b")),
+	("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")),
+)
 
 
 def _redact_credentials(line: str) -> str:
@@ -434,6 +444,20 @@ def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, versi
 	}
 
 
+def _scan_content(name: str, payload: bytes) -> None:
+	if len(payload) > _CONTENT_SCAN_LIMIT:
+		raise VerificationError(f"产物文件内容超过敏感扫描上限：{name}")
+	if b"\x00" in payload:
+		return
+	try:
+		text = payload.decode("utf-8")
+	except UnicodeDecodeError:
+		return
+	for rule, pattern in _CONTENT_CREDENTIAL_PATTERNS:
+		if pattern.search(text):
+			raise VerificationError(f"产物文件内容疑似包含敏感凭据：{name}（规则 {rule}）")
+
+
 def check_artifacts(directory: Path, version: str, *, root: Path | None = None, timeout: float = 180) -> dict[str, Any]:
 	wheels = sorted(directory.glob("*.whl"))
 	sdists = sorted(directory.glob("*.tar.gz"))
@@ -461,6 +485,11 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 			validate_wheel_archive(archive, wheel.name, version, allow_data=False)
 		except WheelValidationError as exc:
 			raise VerificationError(str(exc)) from exc
+		for member in wheel_members:
+			if not member.is_dir():
+				if member.file_size > _CONTENT_SCAN_LIMIT:
+					raise VerificationError(f"产物文件内容超过敏感扫描上限：{member.filename}")
+				_scan_content(member.filename, archive.read(member))
 		member_names.extend(item.filename for item in wheel_members if not item.is_dir())
 		metadata_name = f"boss_agent_cli-{version}.dist-info/METADATA"
 		if archive.namelist().count(metadata_name) != 1:
@@ -473,16 +502,27 @@ def check_artifacts(directory: Path, version: str, *, root: Path | None = None, 
 		sdist_duplicates = _duplicate_members([item.name for item in members])
 		if sdist_duplicates:
 			raise VerificationError(f"源码包含重复成员：{', '.join(sdist_duplicates[:5])}")
-		for member in members:
-			if member.type == tarfile.GNUTYPE_SPARSE or (member.isfile() and member.name.endswith("/")):
-				raise VerificationError(f"源码包包含不允许的成员类型或路径：{member.name}")
+		for sdist_member in members:
+			if sdist_member.type == tarfile.GNUTYPE_SPARSE or (
+				sdist_member.isfile() and sdist_member.name.endswith("/")
+			):
+				raise VerificationError(f"源码包包含不允许的成员类型或路径：{sdist_member.name}")
 			check_member(
-				member.name,
+				sdist_member.name,
 				version,
 				sdist=True,
-				link=not (member.isfile() or member.isdir()),
-				directory=member.isdir(),
+				link=not (sdist_member.isfile() or sdist_member.isdir()),
+				directory=sdist_member.isdir(),
 			)
+		for sdist_member in members:
+			if sdist_member.isfile():
+				if sdist_member.size > _CONTENT_SCAN_LIMIT:
+					raise VerificationError(f"产物文件内容超过敏感扫描上限：{sdist_member.name}")
+				stream = archive.extractfile(sdist_member)
+				if stream is None:
+					raise VerificationError(f"源码包成员读取失败：{sdist_member.name}")
+				with stream:
+					_scan_content(sdist_member.name, stream.read())
 		member_names.extend(item.name for item in members if item.isfile())
 		metadata_members = [
 			m for m in members if m.name == f"boss_agent_cli-{version}/PKG-INFO" and m.isfile()

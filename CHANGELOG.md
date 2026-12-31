@@ -32,6 +32,7 @@
 - 求职者侧打招呼响应更保守：`response_message()` 只从顶层字符串与白名单嵌套 toast / `chatRemindDialog` 叶子提取文案，不序列化结构化载荷；`greet`、`batch-greet` 与向导在 `code=0` 响应命中嵌套额度上限文案时返回 `GREET_LIMIT` 并释放预约，命中 `chatRemindDialog` 或「开聊提醒」且无发送成功证据时返回 `ACTION_UNCONFIRMED`（`outcome_unknown=true`、`replay_safe=false`）并保留预约，避免把未确认的招呼误报为已发送或自动重发。
 - 招聘者回复现在区分调用 `sendText()` 前已确定未发送与调用后的未知结果：新增 `MESSAGE_NOT_SENT`，携带 `send_attempted=false`、`request_sent=false`、`outcome_unknown=false`、`replay_safe=true`，页面状态修复后可安全重试；调用 `sendText()` 后仍按 `ACTION_UNCONFIRMED` 处理；输入框脱离 DOM 或 `handleKeyup` 前置回调失败时不再进入 `sendText()`。
 - `clean --privacy` 现在会清理本地 AI API key 文件 `ai/api_key.enc`，避免敏感凭据残留。
+- `scripts/verify_release.py` 现在会扫描发布包中的普通文本成员，拒绝高置信凭据特征或超大成员，且错误信息不回显敏感内容。
 
 ### Added
 
