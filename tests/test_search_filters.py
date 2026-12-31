@@ -28,6 +28,14 @@ class TestParseSalaryRange:
 	def test_single_value(self):
 		assert parse_salary_range("20K") == (20, 20)
 
+	@pytest.mark.parametrize(
+		"value",
+		["10k-20k", "10K-20K", "8k-15k", "10k-20k·13薪"],
+	)
+	def test_dual_k_range_parses_both_ends(self, value):
+		low, high = value.split("·")[0].upper().split("-")
+		assert parse_salary_range(value) == (int(low.rstrip("K")), int(high.rstrip("K")))
+
 	def test_mianyi(self):
 		assert parse_salary_range("面议") is None
 
@@ -35,10 +43,43 @@ class TestParseSalaryRange:
 		assert parse_salary_range("") is None
 
 	def test_garbage(self):
-		assert parse_salary_range("日薪200") is None
+		assert parse_salary_range("薪资优厚") is None
 
 	def test_below_range(self):
 		assert parse_salary_range("3K以下") == (0, 3)
+
+	@pytest.mark.parametrize(
+		("value", "expected"),
+		[
+			("200-300元/天", (4.4, 6.6)),
+			("￥150-200/天", (3.3, 4.4)),
+			("¥150-200/天", (3.3, 4.4)),
+			("150-200/天", (3.3, 4.4)),
+			("150元/天", (3.3, 3.3)),
+			("150/天", (3.3, 3.3)),
+			("日薪150-200", (3.3, 4.4)),
+			("日薪200", (4.4, 4.4)),
+		],
+	)
+	def test_daily_salary_converted_by_22_workdays(self, value, expected):
+		assert parse_salary_range(value) == expected
+
+	@pytest.mark.parametrize("value", [None, 200, 20.5, ["200-300元/天"], {"salary": "20K"}])
+	def test_non_string_returns_none(self, value):
+		assert parse_salary_range(value) is None
+
+	@pytest.mark.parametrize(
+		"value",
+		[
+			"1" * 4301 + "K",
+			"1" * 4301 + "-" + "2" * 4301 + "K",
+			"1" * 4301 + "元/天",
+			"日薪" + "1" * 4301,
+			"1" * 400 + "-" + "2" * 400 + "元/天",
+		],
+	)
+	def test_huge_digits_return_none_without_raising(self, value):
+		assert parse_salary_range(value) is None
 
 
 # ── URL and code parsing ────────────────────────────────────────────
@@ -81,6 +122,32 @@ class TestSearchUrlParsing:
 		params = resolve_search_code_params(salary="10-15K,10-20K,20-50K,405")
 		assert params["salary"] == "405,406"
 
+	@pytest.mark.parametrize(
+		("label", "code"),
+		[
+			("应届", "102"),
+			("应届生", "102"),
+			("应届毕业生", "102"),
+			("在校/应届", "102"),
+			# 在校生 保留 boss.yaml 的平台码 108；本地阈值排序仍按应届（0）处理。
+			("在校生", "108"),
+			("1年以下", "103"),
+			("1年以内", "103"),
+			("不限", "101"),
+			("经验不限", "101"),
+		],
+	)
+	def test_resolve_search_code_params_normalizes_experience_aliases(self, label, code):
+		assert resolve_search_code_params(experience=label)["experience"] == code
+
+	def test_resolve_search_code_params_experience_multiselect_keeps_codes(self):
+		params = resolve_search_code_params(experience="应届生,3-5年,104,1年以下")
+		assert params["experience"] == "102,105,104,103"
+
+	def test_resolve_search_code_params_experience_unknown_still_rejects(self):
+		with pytest.raises(ValueError, match=r"^未知经验要求: 2年"):
+			resolve_search_code_params(experience="应届生,2年")
+
 	def test_unknown_industry_label_suggests_close_matches(self):
 		with pytest.raises(ValueError) as exc:
 			resolve_search_code_params(industry="汽车")
@@ -121,6 +188,19 @@ class TestExperienceThreshold:
 	def test_unknown_candidate(self):
 		# Unknown experience strings should pass (no filtering)
 		assert meets_experience_threshold("经验不限", "3-5年") is True
+
+	@pytest.mark.parametrize("candidate", ["应届生", "应届毕业生", "在校/应届", "在校生", "1年以下"])
+	def test_platform_aliases_below_requirement(self, candidate):
+		assert meets_experience_threshold(candidate, "3-5年") is False
+
+	def test_platform_aliases_meet_lower_requirement(self):
+		assert meets_experience_threshold("1年以下", "1年以内") is True
+		assert meets_experience_threshold("在校生", "应届") is True
+		assert meets_experience_threshold("不限", "3-5年") is True
+
+	def test_multi_value_requirement_uses_lowest_known_rank(self):
+		assert meets_experience_threshold("应届生", "应届生,3-5年") is True
+		assert meets_experience_threshold("1-3年", "3-5年,5-10年") is False
 
 
 # ── Education threshold ─────────────────────────────────────────────
@@ -198,6 +278,20 @@ class TestPrefilterJob:
 		ok, reasons = prefilter_job(raw, criteria)
 		assert ok is True
 
+	def test_daily_salary_below_monthly_requirement(self):
+		raw = _make_raw(salary="150元/天")
+		criteria = SearchFilterCriteria(query="go", salary="10-20K")
+		ok, reasons = prefilter_job(raw, criteria)
+		assert ok is False
+		assert any("薪资" in r for r in reasons)
+
+	def test_dual_k_salary_desc_uses_upper_bound(self):
+		raw = _make_raw(salary="10k-25k")
+		criteria = SearchFilterCriteria(query="go", salary="20-50K")
+		ok, reasons = prefilter_job(raw, criteria)
+		assert ok is True
+		assert reasons == []
+
 	def test_education_below(self):
 		raw = _make_raw(education="大专")
 		criteria = SearchFilterCriteria(query="go", education="本科")
@@ -211,6 +305,22 @@ class TestPrefilterJob:
 		ok, reasons = prefilter_job(raw, criteria)
 		assert ok is False
 		assert any("经验" in r for r in reasons)
+
+	@pytest.mark.parametrize("experience", ["应届生", "在校/应届", "1年以下", "在校生"])
+	def test_experience_alias_below_requirement_rejected(self, experience):
+		raw = _make_raw(experience=experience)
+		criteria = SearchFilterCriteria(query="go", experience="3-5年")
+		ok, reasons = prefilter_job(raw, criteria)
+		assert ok is False
+		assert any("经验" in r for r in reasons)
+
+	@pytest.mark.parametrize("required", ["应届生", "在校/应届", "1年以下"])
+	def test_experience_alias_low_requirement_passes(self, required):
+		raw = _make_raw(experience="5-10年")
+		criteria = SearchFilterCriteria(query="go", experience=required)
+		ok, reasons = prefilter_job(raw, criteria)
+		assert ok is True
+		assert reasons == []
 
 	def test_no_criteria_all_pass(self):
 		"""No filter criteria means everything passes"""
