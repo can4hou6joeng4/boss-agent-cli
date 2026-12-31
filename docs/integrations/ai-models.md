@@ -159,7 +159,7 @@ boss ai polish my-resume
 
 ## 相关命令
 
-- `boss ai analyze-jd <jd>` — 职位匹配分析
+- `boss ai analyze-jd <jd> --resume <resume>` 或 `boss ai analyze-jd --job-id <job_id> --resume <resume>` — 职位匹配分析（JD 文本与缓存 job_id 二选一）
 - `boss ai polish <resume>` — 简历通用润色
 - `boss ai optimize <resume> --jd <jd>` — 针对岗位定向优化
 - `boss ai suggest <resume> --jd <jd>` — 求职改进建议

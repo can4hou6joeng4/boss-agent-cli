@@ -38,6 +38,12 @@ def test_ai_tools_forward_empty_jd_for_cli_validation(tool: str) -> None:
 	assert args[args.index("--job-id") + 1] == "J"
 
 
+def test_ai_analyze_jd_forwards_explicit_empty_jd_text_with_job_id() -> None:
+	args = _build_args("boss_ai_analyze_jd", {"resume": "r", "jd_text": "", "job_id": "J"})
+
+	assert args == ["ai", "analyze-jd", "", "--job-id", "J", "--resume", "r"]
+
+
 # ── Issue #1942：超长整数不得击穿解析 ───────────────────────────────
 
 

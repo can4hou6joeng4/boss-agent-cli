@@ -946,10 +946,18 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 			input_schema={
 				"type": "object",
 				"properties": {
-					"jd_text": {"type": "string", "description": "职位描述文本"},
+					"jd_text": {"type": "string", "description": "职位描述文本（与 job_id 二选一）"},
+					"job_id": {"type": "string", "description": "从缓存读取职位描述的 job_id（与 jd_text 二选一）"},
 					"resume": {"type": "string", "description": "对比的本地简历名称"},
 				},
-				"required": ["jd_text", "resume"],
+				"required": ["resume"],
+				# 两个 JD 来源互斥且至少给一个：同时给出或都不给时 CLI 返回
+				# INVALID_PARAM（Issue #1529、#1576）。
+				"not": {"required": ["jd_text", "job_id"]},
+				"anyOf": [
+					{"required": ["jd_text"]},
+					{"required": ["job_id"]},
+				],
 			},
 		),
 		ToolDefinition(

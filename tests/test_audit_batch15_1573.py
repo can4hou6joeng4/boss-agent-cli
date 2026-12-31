@@ -181,7 +181,7 @@ def test_mark_schema_documents_numeric_id_range():
 # ── Issue #1576：AI 工具的 JD 来源必须且只能一个 ───────────────────
 
 
-@pytest.mark.parametrize("tool_name", ["boss_ai_resume_optimize", "boss_ai_cover_letter"])
+@pytest.mark.parametrize("tool_name", ["boss_ai_analyze_jd", "boss_ai_resume_optimize", "boss_ai_cover_letter"])
 def test_ai_tools_schema_requires_one_jd_source(tool_name):
 	tool = next(tool for tool in build_tool_catalog(SCHEMA_DATA) if tool.name == tool_name)
 	schema = tool.input_schema
@@ -195,6 +195,9 @@ def test_ai_native_schema_documents_jd_exclusivity():
 		options = SCHEMA_DATA["commands"]["ai"]["options"][sub]
 		assert "必须且只能给一个" in options["--jd"]["description"]
 		assert "必须且只能给一个" in options["--job-id"]["description"]
+	analyze_jd = SCHEMA_DATA["commands"]["ai"]["options"]["analyze-jd"]
+	assert "必须且只能给一个" in analyze_jd["args"][0]["description"]
+	assert "必须且只能给一个" in analyze_jd["--job-id"]["description"]
 
 
 # ── Issue #1577：crawl shortlist 的 selectors / all 恰好一个 ───────

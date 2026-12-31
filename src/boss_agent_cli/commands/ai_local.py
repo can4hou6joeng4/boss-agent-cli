@@ -565,7 +565,7 @@ def local_smoke_cmd(ctx: click.Context) -> None:
 		"ai.local.smoke",
 		{"status": "ok", "model": str(model), "reply": reply[:200]},
 		render=lambda d: render_action_result(
-			d, title="ai local smoke", next_steps=[_hint_command(ctx, "ai analyze-jd <security_id>")]
+			d, title="ai local smoke", next_steps=[_hint_command(ctx, "ai analyze-jd --job-id <job_id> --resume <name>")]
 		),
-		hints={"next_actions": [_hint_command(ctx, "ai analyze-jd <security_id>")]},
+		hints={"next_actions": [_hint_command(ctx, "ai analyze-jd --job-id <job_id> --resume <name>")]},
 	)

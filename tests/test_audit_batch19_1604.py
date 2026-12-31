@@ -173,6 +173,7 @@ def test_annotate_schema_requires_one_modification() -> None:
 	"name, keys",
 	[
 		("boss_export", ("query", "url")),
+		("boss_ai_analyze_jd", ("jd_text", "job_id")),
 		("boss_ai_cover_letter", ("jd_text", "job_id")),
 		("boss_ai_resume_optimize", ("jd_text", "job_id")),
 	],

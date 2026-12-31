@@ -159,7 +159,7 @@ Error codes you may see:
 
 ## Related commands
 
-- `boss ai analyze-jd <jd>` - JD match analysis
+- `boss ai analyze-jd <jd> --resume <resume>` or `boss ai analyze-jd --job-id <job_id> --resume <resume>` - JD match analysis (JD text or cached job_id, one of the two)
 - `boss ai polish <resume>` - general resume polishing
 - `boss ai optimize <resume> --jd <jd>` - role-targeted resume optimization
 - `boss ai suggest <resume> --jd <jd>` - job-search improvement suggestions

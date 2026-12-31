@@ -72,6 +72,8 @@ def test_jd_analysis_keywords():
 	assert "match_score" in JD_ANALYSIS_PROMPT
 	assert "JSON" in JD_ANALYSIS_PROMPT
 	assert "match_analysis" in JD_ANALYSIS_PROMPT
+	assert "不得编造" in JD_ANALYSIS_PROMPT
+	assert "不确定" in JD_ANALYSIS_PROMPT
 
 
 def test_resume_polish_mentions_star():
