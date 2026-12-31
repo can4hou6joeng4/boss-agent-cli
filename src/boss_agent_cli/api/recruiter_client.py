@@ -1,7 +1,7 @@
 """Recruiter-side API client.
 
 Dual-channel like BossClient: httpx for low-risk reads, browser for high-risk writes.
-Endpoints sourced from newboss/boss-cli project; maintained in recruiter.yaml as local endpoint specifications.
+Endpoint paths are maintained in recruiter.yaml as local recruiter endpoint specifications.
 """
 
 import atexit

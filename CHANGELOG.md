@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 将招聘者 API 模块的端点来源注释改为中性本地规格描述，避免把维护性注释写成未经当前仓库验证的外部来源断言。
+
 ### Added
 
 - 本地每日打招呼上限：`config.json` / `boss config set` 新增 `daily_greet_limit`（默认 `0` 不限制，拒绝负数、布尔值与非整数）；按本地时区当天零点统计 `greet_records` 中已成功招呼数（与 `boss stats` 的 `today.greeted` 共用同一本地日与计数实现）。达到上限时 `boss greet`、`boss batch-greet` 与向导 `greet` goal（`candidate_greet`）在发出平台请求前返回/保存可恢复错误码 `LOCAL_GREET_LIMIT`（`error.details` 含 `limit` / `used` / `outcome_unknown: false` / `request_sent: false`）；`batch-greet` 剩余额度不足时只发送额度内候选，超出候选记入 `skipped` 并注明本地每日上限，`--dry-run` 不受限且不计数。同步更新 `boss schema`、MCP 工具描述、wizard 渲染文案与中英文命令/排错文档。
