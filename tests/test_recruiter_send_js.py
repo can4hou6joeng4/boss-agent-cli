@@ -138,6 +138,51 @@ const editor = {{
 	assert data["result"]["send_attempted"] is False
 
 
+def test_send_refuses_when_input_is_disconnected(tmp_path):
+	data = _run(
+		tmp_path,
+		f"""
+input.isConnected = false;
+const editor = {{
+	disabled: false, ['conversationLoading$']: false, uniqueId: 'u1', draft: {{}},
+	conversation$: {{ friendId: 101 }},
+	handleKeyup() {{ runs.keyups = (runs.keyups || 0) + 1; }},
+	sendText() {{ runs.sends += 1; return {{ ok: true }}; }},
+}};
+{_ACTION}
+""",
+	)
+
+	assert data["result"]["ok"] is False
+	assert data["result"]["send_attempted"] is False
+	assert data["sends"] == 0
+	assert data["keyups"] == 0
+	assert data["html"] == ""
+	assert data["draft"] == {}
+	assert "not ready" in data["result"]["error"]
+
+
+def test_send_refuses_when_handle_keyup_throws(tmp_path):
+	data = _run(
+		tmp_path,
+		f"""
+const editor = {{
+	disabled: false, ['conversationLoading$']: false, uniqueId: 'u1', draft: {{}},
+	conversation$: {{ friendId: 101 }},
+	handleKeyup() {{ throw new Error('input callback failed'); }},
+	sendText() {{ runs.sends += 1; return {{ ok: true }}; }},
+}};
+{_ACTION}
+""",
+	)
+
+	assert data["result"]["ok"] is False
+	assert data["result"]["send_attempted"] is False
+	assert data["sends"] == 0
+	assert any("handleKeyup threw" in line for line in data["result"]["log"])
+	assert "not ready" in data["result"]["error"]
+
+
 def test_send_aborts_during_disabled_wait_when_conversation_switches_away(tmp_path):
 	"""等待 disabled 清除期间会话被切走：立即放弃，不等满 3 秒，也不调用 sendText。"""
 	data = _run(
