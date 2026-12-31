@@ -38,7 +38,7 @@ from boss_agent_cli.display import (
 		"职位描述缓存和工作地点发送记录）；之后可能重复招呼或发送，不能用于清理单个预约"
 	),
 )
-@click.option("--privacy", is_flag=True, default=False, help="清理本地敏感数据（登录会话、简历、聊天快照和导出文件）")
+@click.option("--privacy", is_flag=True, default=False, help="清理本地敏感数据（登录会话、简历、聊天快照、导出文件和 AI API 密钥）")
 # 负数会让 cutoff 落到未来（time.time() - days * 86400），目录里所有文件都算「过期」，
 # 一次 `clean --days -1` 就把聊天快照和导出全部删掉。上限 100 年则挡住整数溢出：
 # 天数要转成 float，10**400 这类无界整数会抛 OverflowError 而不是给出信封。
@@ -156,6 +156,7 @@ def clean_cmd(
 			("本地简历", data_dir / "resumes"),
 			("聊天快照", data_dir / "chat-history"),
 			("导出文件", data_dir / "chat-export"),
+			("AI API 密钥", data_dir / "ai" / "api_key.enc"),
 			("crawl 任务与导出", data_dir / "crawl"),
 		]
 	try:
