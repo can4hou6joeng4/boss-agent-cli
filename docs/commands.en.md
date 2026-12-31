@@ -372,7 +372,9 @@ Both commands reuse native CLI authentication. This implementation follows stati
 | `boss ai local smoke` | Run one local model health check |
 | `boss ai analyze-jd [JD_TEXT] --resume <name> [--job-id <job_id>]` / `ai polish` / `ai optimize` / `ai suggest` | JD analysis (text or cached job description, one of the two), resume polish, role-targeted optimization, suggestions |
 | `boss ai reply` / `ai interview-prep` / `ai chat-coach` | Reply drafts, mock interviews, chat coaching |
-| `boss ai cover-letter` | Draft a tailored cover letter / self-intro from local resume + JD (draft only, not sent) |
+| `boss ai cover-letter` | Draft a tailored cover letter / self-intro from local resume + JD (draft only, not sent); `--review-rounds` 0=single generation (default), 1-3=max review rounds (hard cap 3) |
+
+`boss ai cover-letter --review-rounds N` (0-3, default 0): 0 calls the model once and keeps the legacy output unchanged; 1-3 reviews the draft round by round, revises when needed, stops early or at the cap, and adds `review_rounds_used`, `review_rating`, and `review_history` to the final output.
 
 > Latest models such as Claude 4.7 / GPT-5 / DeepSeek-V3 / Qwen3 are supported — see [recommended models](integrations/ai-models.en.md).
 

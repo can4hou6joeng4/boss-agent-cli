@@ -166,6 +166,7 @@ boss ai polish my-resume
 - `boss ai reply <message>` — 招聘者消息回复草稿
 - `boss ai interview-prep <jd>` — 模拟面试题生成
 - `boss ai chat-coach <chat>` — 沟通教练
+- `boss ai cover-letter <resume> --jd <jd> [--review-rounds 0-3]` — 求职信草稿（可选有界评审-修订，默认 0 次评审）
 - `boss ai local status` — 查看本地模型配置、推荐清单和导入登记
 - `boss ai local configure --runtime ollama --model <模型名>` — 配置本地 OpenAI 兼容模型服务
 - `boss ai local pull --model <模型名> --confirm-download` — 下载本地模型权重

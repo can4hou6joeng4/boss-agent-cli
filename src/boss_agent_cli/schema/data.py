@@ -1378,7 +1378,7 @@ SCHEMA_DATA = {
 					"--job-id": {"type": "string", "default": None, "description": "从缓存读取职位描述的 job_id；与 --jd 必须且只能给一个"},
 				},
 				"cover-letter": {
-				"description": "基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送）。",
+				"description": "基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送），可选有界评审-修订。",
 					"args": [
 						{"name": "resume_name", "required": True, "description": "本地简历名称"},
 					],
@@ -1396,6 +1396,13 @@ SCHEMA_DATA = {
 						"description": "输出语言（zh 中文 / en 英文）",
 						"enum": ["zh", "en"],
 					},
+					"--review-rounds": {
+						"type": "int",
+						"default": 0,
+						"minimum": 0,
+						"maximum": 3,
+						"description": "评审-修订轮数：0=单次生成（默认），1-3=最多评审轮数，硬上限 3",
+					},
 				},
 			},
 			"subcommands": {
@@ -1411,7 +1418,7 @@ SCHEMA_DATA = {
 				"chat-coach": "基于聊天记录诊断沟通状态并给出下一步建议",
 				"suggest-keywords": "基于候选池分析推荐搜索关键词组合",
 				"resume-optimize": "基于目标岗位优化简历措辞（仅建议，不修改简历）",
-				"cover-letter": "基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送）",
+				"cover-letter": "基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送），可选有界评审-修订",
 			},
 		},
 		"agent": {

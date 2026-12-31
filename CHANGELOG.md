@@ -11,6 +11,7 @@
 - `boss detail` 输出补齐 `company_info`（行业 / 规模 / 融资阶段）：httpx 快速通道从 `brandComInfo` 归一，浏览器 `job_card` 兜底通道与 `JobDetail.from_api` 输出同形三键；字段缺失、类型漂移或纯空白归一为空串。TTY 详情面板仅在字段非空时展示，`boss schema` 与中英文命令参考同步说明。
 - `boss detail` 新增 `--share-text`：成功结果的 `data` 追加 `share_text` 完整中文纯文本职位分享卡（职位、公司、薪资、地点、条件、技能、招聘人、工作地址、完整描述与职位链接），仅输出有效字段并清洗控制字符，不包含 `security_id` / `lid`，默认关闭；TTY 以独立的 `share text` 面板展示。MCP `boss_detail` 同步新增布尔参数 `share_text`，`boss schema` 与中英文命令参考同步说明。
 - `boss search` 新增 `--exclude-company` 本地按公司名排除搜索结果：支持英文逗号、中文逗号或顿号分隔多个公司名，大小写不敏感子串匹配结果 `company` 字段（不发送给平台）；带该选项时跳过旧缓存读取以免绕过过滤，排序、索引快照与 `pagination.total` 仅含过滤后结果，下一页提示保留原选项值；MCP `boss_search` 与 schema 同步支持 `exclude_company`。
+- `boss ai cover-letter` 新增 `--review-rounds`（0-3，默认 0）：0 保持单次生成与原有输出；1-3 在草稿后执行有界评审-修订循环（严格校验评审 JSON，支持提前停止与硬上限），输出追加 `review_rounds_used`、`review_rating`、`review_history`，并同步 MCP 参数映射与 `boss schema`。
 
 ### Fixed
 

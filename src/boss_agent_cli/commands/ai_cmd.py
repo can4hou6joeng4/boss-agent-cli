@@ -29,6 +29,8 @@ from boss_agent_cli.ai.prompts import (
 	CHAT_COACH_PROMPT,
 	CHAT_REPLY_PROMPT,
 	COVER_LETTER_PROMPT,
+	COVER_LETTER_REVIEW_PROMPT,
+	COVER_LETTER_REVISE_PROMPT,
 	INTERVIEW_PREP_PROMPT,
 	JD_ANALYSIS_PROMPT,
 	RESUME_OPTIMIZE_FOR_JD_PROMPT,
@@ -531,6 +533,55 @@ def _fill_and_validate_ai_result(ctx: click.Context, result: dict[str, Any], def
 		ctx.exit(1)
 		return False
 	return True
+
+
+def _call_cover_letter_review(ctx: click.Context, svc: AIService, prompt: str) -> dict[str, Any] | None:
+	"""调用 AI 评审求职信并严格校验评审字段，畸形时输出 AI_PARSE_ERROR 信封。"""
+	review = _call_ai(ctx, svc, prompt)
+	if review is None:
+		return None
+	if not _validate_cover_letter_review(ctx, review):
+		return None
+	return review
+
+
+def _validate_cover_letter_review(ctx: click.Context, review: dict[str, Any]) -> bool:
+	"""严格校验评审 JSON：rating 为 1-5 真整数、needs_improvement 为真布尔、feedback 字符串、focus_areas 字符串列表。"""
+	expected: dict[str, type] = {
+		"rating": int,
+		"needs_improvement": bool,
+		"feedback": str,
+		"focus_areas": list,
+	}
+	message: str | None = None
+	for key, want in expected.items():
+		if key not in review:
+			message = f"AI 评审结果缺少字段 {key}"
+			break
+		value = review[key]
+		if not _ai_value_matches_type(value, want):
+			message = f"AI 返回结果字段 {key} 必须是 {want.__name__}（收到 {type(value).__name__}）"
+			break
+	if message is None:
+		rating = review["rating"]
+		if not 1 <= rating <= 5:
+			message = f"AI 返回结果字段 rating 必须在 1 到 5 之间（收到 {rating}）"
+	if message is None:
+		for item in review["focus_areas"]:
+			if not isinstance(item, str):
+				message = f"AI 返回结果字段 focus_areas 必须是 str 列表（元素收到 {type(item).__name__}）"
+				break
+	if message is None:
+		return True
+	handle_error_output(
+		ctx, "ai",
+		code="AI_PARSE_ERROR",
+		message=message,
+		recoverable=True,
+		recovery_action="重试（模型输出不稳定时可能发生）",
+	)
+	ctx.exit(1)
+	return False
 
 
 def _fit_missing_detail_item(ctx: click.Context, item: dict[str, Any]) -> dict[str, Any]:
@@ -1419,9 +1470,22 @@ def ai_resume_optimize_cmd(ctx: click.Context, resume_name: str, jd_text: str | 
 	"--tone", default="简洁专业", type=click.Choice(["简洁专业", "热情积极", "谨慎稳重"]), help="求职信语气"
 )
 @click.option("--lang", default="zh", type=click.Choice(["zh", "en"]), help="输出语言（zh 中文 / en 英文）")
+@click.option(
+	"--review-rounds",
+	type=click.IntRange(0, 3),
+	default=0,
+	show_default=True,
+	help="评审-修订轮数：0=单次生成（默认），1-3=最多评审轮数，硬上限 3",
+)
 @click.pass_context
 def ai_cover_letter_cmd(
-	ctx: click.Context, resume_name: str, jd_text: str | None, job_id: str | None, tone: str, lang: str
+	ctx: click.Context,
+	resume_name: str,
+	jd_text: str | None,
+	job_id: str | None,
+	tone: str,
+	lang: str,
+	review_rounds: int,
 ) -> None:
 	"""基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送）"""
 	if jd_text is not None and job_id is not None:
@@ -1484,10 +1548,57 @@ def ai_cover_letter_cmd(
 	if result is None:
 		return
 
-	if not _fill_and_validate_ai_result(ctx, result, {
-		"greeting_opener": "", "cover_letter": "", "highlights": [],
-	}):
+	defaults = {"greeting_opener": "", "cover_letter": "", "highlights": []}
+	if not _fill_and_validate_ai_result(ctx, result, defaults):
 		return
+
+	if review_rounds > 0:
+		review_history: list[dict[str, Any]] = []
+		last_rating: int | None = None
+		for round_no in range(1, review_rounds + 1):
+			review_prompt = COVER_LETTER_REVIEW_PROMPT.format(
+				jd_text=jd_text,
+				resume_text=resume_text,
+				tone=tone,
+				lang=lang_label,
+				draft=json.dumps(result, ensure_ascii=False),
+			)
+			review = _call_cover_letter_review(ctx, svc, review_prompt)
+			if review is None:
+				return
+			rating = review["rating"]
+			needs_improvement = review["needs_improvement"]
+			feedback = review["feedback"]
+			focus_areas = list(review["focus_areas"])
+			review_history.append({
+				"round": round_no,
+				"rating": rating,
+				"needs_improvement": needs_improvement,
+				"feedback": feedback,
+				"focus_areas": focus_areas,
+			})
+			last_rating = rating
+			if not needs_improvement or round_no >= review_rounds:
+				break
+			revise_prompt = COVER_LETTER_REVISE_PROMPT.format(
+				jd_text=jd_text,
+				resume_text=resume_text,
+				tone=tone,
+				lang=lang_label,
+				draft=json.dumps(result, ensure_ascii=False),
+				rating=rating,
+				feedback=feedback,
+				focus_areas=json.dumps(focus_areas, ensure_ascii=False),
+			)
+			revised = _call_ai(ctx, svc, revise_prompt)
+			if revised is None:
+				return
+			if not _fill_and_validate_ai_result(ctx, revised, defaults):
+				return
+			result = revised
+		result["review_rounds_used"] = len(review_history)
+		result["review_rating"] = last_rating
+		result["review_history"] = review_history
 	handle_output(
 		ctx, "ai-cover-letter", result,
 		render=lambda d: render_ai_result(d, title="ai-cover-letter"),

@@ -381,7 +381,9 @@ boss hr download-resume <friend_id> --message-id <attachment_mid> --output ./res
 | `boss ai reply` | 生成招聘者消息回复草稿 |
 | `boss ai interview-prep` | 基于 JD 生成模拟面试题 |
 | `boss ai chat-coach` | 基于聊天记录给沟通建议 |
-| `boss ai cover-letter` | 基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送） |
+| `boss ai cover-letter` | 基于本地简历与目标岗位起草求职信/自我介绍（仅草稿，不发送）；`--review-rounds` 0=单次生成（默认），1-3=最多评审-修订轮数（硬上限 3） |
+
+`boss ai cover-letter --review-rounds N`（0-3，默认 0）：0 只调用一次模型、输出与旧版一致；1-3 在草稿生成后逐轮评审并按需修订，提前满足或达到上限即停止，最终输出追加 `review_rounds_used`、`review_rating` 与 `review_history`。
 
 > 支持 Claude 4.7 / GPT-5 / DeepSeek-V3 / Qwen3 等最新模型，详见 [推荐模型与入口](integrations/ai-models.md)。
 
