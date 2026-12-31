@@ -357,7 +357,7 @@ def test_default_steps_cover_release_preflight_gates() -> None:
 	steps = dict(module.DEFAULT_STEPS)
 
 	assert steps["smoke-dry-run"] == ("python", "scripts/smoke_p0.py")
-	assert steps["diff-check"] == ("git", "diff", "--check")
+	assert steps["diff-check"] == ("python", "scripts/check_diff_whitespace.py", "--base", "origin/master")
 	eval_command = steps["fixture-eval"]
 	assert eval_command[:4] == ("python", "evals/run_eval.py", "--mode", "fixture")
 	results_dir = Path(eval_command[eval_command.index("--results-dir") + 1])

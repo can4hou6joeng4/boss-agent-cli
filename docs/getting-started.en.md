@@ -135,7 +135,7 @@ For documentation-only changes, run at least:
 
 ```bash
 uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
-git diff --check
+uv run python scripts/check_diff_whitespace.py --base origin/master
 ```
 
 ## 6. Before filing an issue

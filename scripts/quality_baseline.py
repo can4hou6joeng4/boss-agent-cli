@@ -3,8 +3,9 @@
 
 The baseline is intentionally offline and deterministic: it checks linting,
 the full offline test suite, type checking, the offline smoke dry-run, the
-fixture MCP eval, and whitespace errors in one place so agents, humans, and CI
-can verify a change before opening a PR.
+fixture MCP eval, and whitespace errors in the change under test (unstaged,
+staged, and committed against ``origin/master`` when available) in one place so
+agents, humans, and CI can verify a change before opening a PR.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ DEFAULT_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 			str(EVAL_RESULTS_DIR),
 		),
 	),
-	("diff-check", ("git", "diff", "--check")),
+	("diff-check", ("python", "scripts/check_diff_whitespace.py", "--base", "origin/master")),
 )
 # 步骤级环境变量：冒烟步骤强制干跑，保证离线且不访问真实平台。
 _STEP_ENV: dict[str, dict[str, str]] = {

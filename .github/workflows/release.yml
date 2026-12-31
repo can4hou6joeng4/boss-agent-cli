@@ -103,7 +103,16 @@ jobs:
         run: uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"
 
       - name: Diff whitespace check
-        run: git diff --check
+        # 与上一版本 tag（没有则与父提交）比较，覆盖本次发布包含的已提交改动；
+        # 干净 checkout 上只跑 `git diff --check` 永远是绿的。
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          base="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${tag}^" 2>/dev/null || true)"
+          if [ -z "$base" ]; then
+            base="${tag}^"
+          fi
+          uv run python scripts/check_diff_whitespace.py --base "$base"
 
       - name: Build from tracked release inputs
         run: bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"

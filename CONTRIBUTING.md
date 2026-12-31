@@ -42,7 +42,7 @@ Python **≥ 3.11** 是最低要求。项目使用 [`uv`](https://github.com/ast
 uv run python scripts/check_changed.py --list-only
 ```
 
-跨多个改动面、需要一次跑完 ruff + 全量离线测试 + mypy + 离线冒烟干跑 + fixture eval + `git diff --check`，或发布前完整门禁时，再跑一键门禁：
+跨多个改动面、需要一次跑完 ruff + 全量离线测试 + mypy + 离线冒烟干跑 + fixture eval + 空白检查（`scripts/check_diff_whitespace.py`，覆盖未暂存、已暂存与相对 `origin/master` 的已提交改动），或发布前完整门禁时，再跑一键门禁：
 
 ```bash
 uv run python scripts/quality_baseline.py
@@ -69,7 +69,7 @@ uv run python evals/run_eval.py --mode fixture
 
 ```bash
 uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
-git diff --check
+uv run python scripts/check_diff_whitespace.py --base origin/master
 ```
 
 ## 分层检查矩阵
@@ -80,12 +80,12 @@ git diff --check
 |---|---|---|---|
 | 契约 / 输出层（`output.py`、`display.py`、`schema/`） | `contract` | `uv run pytest tests/test_cli_invariants.py tests/test_schema_contract.py tests/test_schema_formats.py tests/test_output.py tests/test_display.py -q`，再 `uv run python scripts/quality_baseline.py` | 全量离线测试 + ruff / mypy / pre-commit |
 | 命令面（`commands/`、`register.py`、`mcp_tools.py`、`mcp_args.py`、`mcp_server.py`、`mcp-server/server.py`） | `command` | `BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py` + `uv run pytest tests/test_commands.py tests/test_recruiter_commands.py tests/test_new_commands.py -q`；暴露到 MCP 时加 `uv run pytest tests/test_mcp_server_protocol.py tests/test_mcp_handler_registration.py -q` | 全量离线测试 + Windows console argv 用例 |
-| 文档（`README*`、`CONTRIBUTING*`、`CHANGELOG.md`、`ROADMAP*.md`、`SECURITY.md`、`SUPPORT*.md`、`CODE_OF_CONDUCT.md`、`docs/`、`llms.txt`、`.github/PULL_REQUEST_TEMPLATE.md`） | `docs` | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `git diff --check` | 全量离线测试（含文档计数断言） |
+| 文档（`README*`、`CONTRIBUTING*`、`CHANGELOG.md`、`ROADMAP*.md`、`SECURITY.md`、`SUPPORT*.md`、`CODE_OF_CONDUCT.md`、`docs/`、`llms.txt`、`.github/PULL_REQUEST_TEMPLATE.md`） | `docs` | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `uv run python scripts/check_diff_whitespace.py --base origin/master` | 全量离线测试（含文档计数断言） |
 | 决策笔记（`docs/notes/`） | `notes` | `uv run pytest tests/test_decision_notes_guard.py -q` | 全量离线测试 |
 | CHANGELOG 与归档（`CHANGELOG.md`、`docs/changelog-archive.md`） | `changelog` | `uv run pytest tests/test_changelog_structure.py -q` | 全量离线测试 |
 | 发布 / CI（`.github/workflows/`、`release-receipts/*.toml`、`CHANGELOG.md`、`docs/releases/`、`docs/release-notes*.md`、`scripts/verify_release.py`、`check_receipt_tags.py`） | `release`、`receipt` | `uv run pytest tests/test_workflow_receipt_gate.py tests/test_release_verification.py tests/test_release_workflow_invariants.py tests/test_release_receipt.py -q`；回执改动另跑 `uv run python scripts/check_receipt_tags.py --changed-files <(git diff --name-only --diff-filter=ACMR origin/master...HEAD) --print-only` | `rehearse-receipt`（由 `release-receipts/*.toml` 或 `release-receipts/*.constraints` 变更触发）与 `verify_release.py` 的产物 / 全新安装校验 |
 | 依赖（`pyproject.toml`、`uv.lock`、`release-receipts/*.constraints`） | `dependency` | `uv lock --check` + 全新安装验证：`uv build --out-dir dist/check-matrix && uv run python scripts/verify_release.py --artifacts dist/check-matrix --fresh-install --python 3.11 --json` | `MCP fresh-install guard`（由 `pyproject.toml` / `uv.lock` / `release-receipts/*.constraints` / `scripts/verify_release.py` / `scripts/_release_probe.py` / 工作流本身变更、每周一计划任务或手动触发） |
-| 工具脚本（`scripts/check_changed.py`、`scripts/quality_baseline.py`） | `tooling` | `uv run pytest tests/test_check_changed.py tests/test_quality_baseline.py tests/test_open_source_docs.py -q` | 全量离线测试 + ruff / mypy / pre-commit |
+| 工具脚本（`scripts/check_changed.py`、`scripts/quality_baseline.py`、`scripts/check_diff_whitespace.py`） | `tooling` | `uv run pytest tests/test_check_changed.py tests/test_quality_baseline.py tests/test_open_source_docs.py tests/test_check_diff_whitespace.py -q` | 全量离线测试 + ruff / mypy / pre-commit |
 
 原则：本地跑相关检查即可，全量归 CI；不默认全量，也不重复已经通过的检查。一次改动只覆盖其命中的行，跨多面时取并集。发布前由维护者在干净 worktree 上按 `docs/maintainer/release-checklist.md` 跑完整门禁，本地全量与 CI 全量是两回事，不要相互替代。
 

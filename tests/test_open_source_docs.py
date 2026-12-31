@@ -339,7 +339,7 @@ def test_release_preflight_runs_blocking_gates_before_build():
 		"uv run pytest tests/ -v --tb=short",
 		"BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py",
 		'uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"',
-		"git diff --check",
+		"scripts/check_diff_whitespace.py",
 	]
 	positions = [content.index(gate) for gate in gates]
 	assert positions == sorted(positions)
@@ -352,6 +352,9 @@ def test_release_preflight_runs_blocking_gates_before_build():
 	assert "evals/results" not in content
 	# tag 与 receipt 必须来自工作流上下文，不能在发布脚本里写死某个版本。
 	assert 'bash scripts/build_accepted_dist.sh "$GITHUB_REF_NAME" "$PWD/dist"' in content
+	# 空白检查必须对比上一版本 tag（没有则父提交），不能只对干净工作树跑 git diff --check。
+	assert "git describe --tags --abbrev=0" in content
+	assert 'uv run python scripts/check_diff_whitespace.py --base "$base"' in content
 
 
 def test_ci_lint_job_runs_release_preflight_gates():
@@ -361,12 +364,20 @@ def test_ci_lint_job_runs_release_preflight_gates():
 	gates = [
 		"BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py",
 		'uv run python evals/run_eval.py --mode fixture --results-dir "$RUNNER_TEMP/boss-eval-results"',
-		"git diff --check",
+		"scripts/check_diff_whitespace.py",
 	]
 	positions = [run.index(gate) for gate in gates]
 	assert positions == sorted(positions)
 	# fixture eval 必须写入 runner 临时目录，不能污染工作树。
 	assert "evals/results" not in run
+	# 空白检查取事件相关 base：PR 用 base.sha，push 用 before，并需要完整历史算 merge-base。
+	whitespace = next(step for step in lint_job["steps"] if step.get("name") == "Diff whitespace check")
+	assert whitespace["env"]["PR_BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+	assert whitespace["env"]["PUSH_BEFORE_SHA"] == "${{ github.event.before }}"
+	checkout = next(
+		step for step in lint_job["steps"] if str(step.get("uses", "")).startswith("actions/checkout@")
+	)
+	assert checkout["with"]["fetch-depth"] == 0
 
 
 def test_architecture_docs_exist_and_are_linked():
@@ -663,7 +674,7 @@ def test_maintainer_docs_cover_open_source_governance():
 	assert "uv run python scripts/quality_baseline.py" in branch
 	assert "BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py" in branch
 	assert "uv run python evals/run_eval.py --mode fixture" in branch
-	assert "git diff --check master...HEAD" in branch
+	assert "uv run python scripts/check_diff_whitespace.py --base origin/master" in branch
 	assert "allow_force_pushes" in branch
 	assert "allow_deletions" in branch
 	assert "## Workflow rules" in branch
@@ -735,7 +746,7 @@ def test_pull_request_template_requires_quality_and_risk_checks():
 	assert "（或英文等价）" not in template
 	assert "实际执行的验证命令与结果" in template
 	assert "未执行" in template and "原因" in template
-	assert "`git diff --check`" in template
+	assert "`scripts/check_diff_whitespace.py`" in template
 	assert "产物验证" in template
 
 
@@ -1083,7 +1094,7 @@ def test_quality_baseline_script_matches_blocking_p0_commands():
 	assert '("mypy", ("mypy", "src/boss_agent_cli"))' in content
 	assert '("smoke-dry-run", ("python", "scripts/smoke_p0.py"))' in content
 	assert '"--results-dir"' in content
-	assert '("diff-check", ("git", "diff", "--check"))' in content
+	assert '("diff-check", ("python", "scripts/check_diff_whitespace.py", "--base", "origin/master"))' in content
 	assert '"BOSS_SMOKE_DRY_RUN": "1"' in content
 	assert 'uv = shutil.which("uv")' in content
 	assert 'return (uv, "run", "--locked", *command)' in content

@@ -42,7 +42,7 @@ For everyday commits, run only the checks relevant to what you changed per the L
 uv run python scripts/check_changed.py --list-only
 ```
 
-When a change spans several surfaces, when you need ruff + the full offline test suite + mypy + the offline smoke dry-run + the fixture eval + `git diff --check` in one go, or before a release, run the one-shot gate:
+When a change spans several surfaces, when you need ruff + the full offline test suite + mypy + the offline smoke dry-run + the fixture eval + the whitespace gate (`scripts/check_diff_whitespace.py`, covering unstaged, staged and committed changes against `origin/master`) in one go, or before a release, run the one-shot gate:
 
 ```bash
 uv run python scripts/quality_baseline.py
@@ -69,7 +69,7 @@ For documentation-only changes, run at least:
 
 ```bash
 uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q
-git diff --check
+uv run python scripts/check_diff_whitespace.py --base origin/master
 ```
 
 ## Layered Check Matrix
@@ -80,12 +80,12 @@ Run only the checks relevant to what you changed locally and leave the full run 
 |---|---|---|---|
 | Contract / output layer (`output.py`, `display.py`, `schema/`) | `contract` | `uv run pytest tests/test_cli_invariants.py tests/test_schema_contract.py tests/test_schema_formats.py tests/test_output.py tests/test_display.py -q`, then `uv run python scripts/quality_baseline.py` | Full offline suite + ruff / mypy / pre-commit |
 | Command surface (`commands/`, `register.py`, `mcp_tools.py`, `mcp_args.py`, `mcp_server.py`, `mcp-server/server.py`) | `command` | `BOSS_SMOKE_DRY_RUN=1 uv run python scripts/smoke_p0.py` + `uv run pytest tests/test_commands.py tests/test_recruiter_commands.py tests/test_new_commands.py -q`; add `uv run pytest tests/test_mcp_server_protocol.py tests/test_mcp_handler_registration.py -q` when exposed via MCP | Full offline suite + Windows console argv case |
-| Docs (`README*`, `CONTRIBUTING*`, `CHANGELOG.md`, `ROADMAP*.md`, `SECURITY.md`, `SUPPORT*.md`, `CODE_OF_CONDUCT.md`, `docs/`, `llms.txt`, `.github/PULL_REQUEST_TEMPLATE.md`) | `docs` | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `git diff --check` | Full offline suite (including doc-count assertions) |
+| Docs (`README*`, `CONTRIBUTING*`, `CHANGELOG.md`, `ROADMAP*.md`, `SECURITY.md`, `SUPPORT*.md`, `CODE_OF_CONDUCT.md`, `docs/`, `llms.txt`, `.github/PULL_REQUEST_TEMPLATE.md`) | `docs` | `uv run pytest tests/test_agent_docs.py tests/test_open_source_docs.py -q` + `uv run python scripts/check_diff_whitespace.py --base origin/master` | Full offline suite (including doc-count assertions) |
 | Decision notes (`docs/notes/`) | `notes` | `uv run pytest tests/test_decision_notes_guard.py -q` | Full offline suite |
 | CHANGELOG and archive (`CHANGELOG.md`, `docs/changelog-archive.md`) | `changelog` | `uv run pytest tests/test_changelog_structure.py -q` | Full offline suite |
 | Release / CI (`.github/workflows/`, `release-receipts/*.toml`, `CHANGELOG.md`, `docs/releases/`, `docs/release-notes*.md`, `scripts/verify_release.py`, `check_receipt_tags.py`) | `release`, `receipt` | `uv run pytest tests/test_workflow_receipt_gate.py tests/test_release_verification.py tests/test_release_workflow_invariants.py tests/test_release_receipt.py -q`; for receipt changes also run `uv run python scripts/check_receipt_tags.py --changed-files <(git diff --name-only --diff-filter=ACMR origin/master...HEAD) --print-only` | `rehearse-receipt` (triggered by `release-receipts/*.toml` or `release-receipts/*.constraints` changes) and `verify_release.py` artifact / fresh-install verification |
 | Dependencies (`pyproject.toml`, `uv.lock`, `release-receipts/*.constraints`) | `dependency` | `uv lock --check` + fresh-install check: `uv build --out-dir dist/check-matrix && uv run python scripts/verify_release.py --artifacts dist/check-matrix --fresh-install --python 3.11 --json` | `MCP fresh-install guard` (triggered by `pyproject.toml` / `uv.lock` / `release-receipts/*.constraints` / `scripts/verify_release.py` / `scripts/_release_probe.py` / workflow changes, weekly schedule, or manual dispatch) |
-| Tooling scripts (`scripts/check_changed.py`, `scripts/quality_baseline.py`) | `tooling` | `uv run pytest tests/test_check_changed.py tests/test_quality_baseline.py tests/test_open_source_docs.py -q` | Full offline suite + ruff / mypy / pre-commit |
+| Tooling scripts (`scripts/check_changed.py`, `scripts/quality_baseline.py`, `scripts/check_diff_whitespace.py`) | `tooling` | `uv run pytest tests/test_check_changed.py tests/test_quality_baseline.py tests/test_open_source_docs.py tests/test_check_diff_whitespace.py -q` | Full offline suite + ruff / mypy / pre-commit |
 
 Principle: run the relevant checks locally and leave the full run to CI; don't default to a full run and don't repeat checks that already passed. A single change covers only the rows it hits; take the union when it spans several surfaces. Before release, maintainers run the full gate on a clean worktree per `docs/maintainer/release-checklist.md` — the local full run and the CI full run are different things and do not replace each other.
 
