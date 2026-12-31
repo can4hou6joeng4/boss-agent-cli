@@ -35,6 +35,7 @@ from boss_agent_cli.display import (
 from boss_agent_cli.search_filters import (
 	SearchFilterCriteria,
 	ensure_supported_city,
+	parse_exclude_keywords,
 	prefilter_job,
 	resolve_search_code_params,
 )
@@ -343,6 +344,17 @@ def _explicit_global_options(ctx: click.Context) -> list[str]:
 	return options
 
 
+def _batch_greet_skipped_entry(item: JobItem, reason: str) -> dict[str, Any]:
+	"""被投递前筛选跳过的岗位：与 greeted / failed 条目同形并带明确 reason。"""
+	return {
+		"security_id": item.security_id,
+		"job_id": item.job_id,
+		"title": item.title,
+		"company": item.company,
+		"reason": reason,
+	}
+
+
 def _batch_greet_dry_run_rerun(ctx: click.Context, query: str) -> str:
 	"""dry-run 之后真正要执行的那条命令：与本次调用同参数，只去掉 --dry-run。"""
 	params = ctx.params or {}
@@ -366,6 +378,14 @@ def _batch_greet_dry_run_rerun(ctx: click.Context, query: str) -> str:
 		value = params.get(key)
 		if value:
 			argv.extend([flag, str(value)])
+	message = params.get("message")
+	if message:
+		argv.extend(["--message", str(message)])
+	exclude_keyword = params.get("exclude_keyword")
+	if exclude_keyword:
+		argv.extend(["--exclude-keyword", str(exclude_keyword)])
+	if params.get("skip_direct_post"):
+		argv.append("--skip-direct-post")
 	count = params.get("count")
 	if count is not None:
 		argv.extend(["--count", str(count)])
@@ -383,11 +403,14 @@ def _batch_greet_dry_run_rerun(ctx: click.Context, query: str) -> str:
 @click.option("--scale", default=None, type=click.Choice(list(SCALE_CODES.keys()), case_sensitive=False), help="公司规模（如 100-499人）")
 @click.option("--stage", default=None, type=click.Choice(list(STAGE_CODES.keys()), case_sensitive=False), help="融资阶段（如 已上市、A轮）")
 @click.option("--job-type", default=None, type=click.Choice(list(JOB_TYPE_CODES.keys()), case_sensitive=False), help="职位类型（全职/兼职/实习）")
+@click.option("--message", default=None, help="自定义打招呼消息（省略使用默认招呼语）")
+@click.option("--exclude-keyword", default=None, help="本地排除职位标题包含关键词的岗位，支持逗号分隔多个（不区分大小写）")
+@click.option("--skip-direct-post", is_flag=True, default=False, help="跳过 ATS 直投岗位")
 @click.option("--count", default=10, type=click.IntRange(0, 10), help="打招呼数量上限（最大 10）")
 @click.option("--dry-run", is_flag=True, default=False, help="仅模拟执行，不实际打招呼")
 @click.pass_context
 @handle_auth_errors("batch-greet")
-def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: str | None, experience: str | None, education: str | None, industry: str | None, scale: str | None, stage: str | None, job_type: str | None, count: int, dry_run: bool) -> None:
+def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: str | None, experience: str | None, education: str | None, industry: str | None, scale: str | None, stage: str | None, job_type: str | None, message: str | None, exclude_keyword: str | None, skip_direct_post: bool, count: int, dry_run: bool) -> None:
 	"""搜索后批量打招呼（上限 10）"""
 	if not require_compliance_allowed(ctx, "batch-greet"):
 		return
@@ -407,9 +430,29 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 		)
 		return
 
+	# 与单条 greet 同口径：显式空串 / 纯空白的 --message 不能静默退化成默认招呼语。
+	if message is not None and not message.strip():
+		handle_error_output(
+			ctx, "batch-greet",
+			code="INVALID_PARAM",
+			message="--message 不能只有空白字符",
+			recovery_action="省略 --message 使用默认招呼语，或传入非空内容后重试",
+		)
+		return
+	message = message or ""
+
 	# 显式传空的筛选项不能静默退化成「不筛选」，否则会在没有限定范围的情况下
 	# 对搜索结果批量发出招呼（Issue #2602）。省略选项仍保持原语义。
-	if reject_blank_options(ctx, "batch-greet", city=city, salary=salary, experience=experience, education=education):
+	if reject_blank_options(
+		ctx, "batch-greet",
+		city=city, salary=salary, experience=experience, education=education, exclude_keyword=exclude_keyword,
+	):
+		return
+
+	# 自定义招呼语与排除关键词会进入平台请求 / 本地筛选：不可编码字符入口拒绝。
+	if reject_unencodable_params(
+		ctx, "batch-greet", **{"--message": message, "--exclude-keyword": exclude_keyword}
+	):
 		return
 
 	data_dir = ctx.obj["data_dir"]
@@ -427,6 +470,11 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 			salary=salary, experience=experience, education=education,
 			industry=industry, scale=scale, stage=stage, job_type=job_type,
 		)
+	except ValueError as exc:
+		emit_filter_error(ctx, "batch-greet", exc)
+		return
+	try:
+		exclude_keywords = parse_exclude_keywords(exclude_keyword)
 	except ValueError as exc:
 		emit_filter_error(ctx, "batch-greet", exc)
 		return
@@ -467,14 +515,20 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 				scale=scale,
 				stage=stage,
 				job_type=job_type,
+				exclude_keywords=exclude_keywords,
+				skip_direct_post=skip_direct_post,
 			)
 
 			# 先校验写请求所需的标识，避免坏条目遮住随后同职位的有效条目（Issue #1816）。
-			valid_jobs = [
-				job
-				for job in job_list
-				if all(isinstance(job.get(key), str) and job[key].strip() for key in ("securityId", "encryptJobId"))
-			]
+			valid_jobs = []
+			skipped: list[dict[str, Any]] = []
+			for job in job_list:
+				if all(isinstance(job.get(key), str) and job[key].strip() for key in ("securityId", "encryptJobId")):
+					valid_jobs.append(job)
+				else:
+					skipped.append(
+						_batch_greet_skipped_entry(JobItem.from_api(job), "缺少有效 security_id / job_id")
+					)
 			skipped_invalid = len(job_list) - len(valid_jobs)
 			if skipped_invalid:
 				logger.warning(f"跳过 {skipped_invalid} 个缺少有效 security_id / job_id 的搜索结果")
@@ -485,12 +539,17 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 				# 收进 1 个候选并真实发出招呼（写操作）。
 				if len(candidates) >= count:
 					break
-				matches, _ = prefilter_job(raw_item, criteria, platform_name=platform.name)
+				matches, reasons = prefilter_job(raw_item, criteria, platform_name=platform.name)
 				if not matches:
+					skipped.append(
+						_batch_greet_skipped_entry(JobItem.from_api(raw_item), "；".join(reasons))
+					)
 					continue
 				item = JobItem.from_api(raw_item)
 				if not cache.is_greeted(item.security_id, job_id=item.job_id, account=account):
 					candidates.append(item)
+				else:
+					skipped.append(_batch_greet_skipped_entry(item, "已在本地招呼记录中"))
 
 			if dry_run:
 				items = [item.to_dict() for item in candidates]
@@ -501,6 +560,8 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 						"dry_run": True,
 						"candidates": items,
 						"count": len(items),
+						"skipped": skipped,
+						"skipped_count": len(skipped),
 					},
 					render=lambda d: render_batch_operation_summary(d, title="batch-greet"),
 					hints={
@@ -571,7 +632,7 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 
 					for attempt in range(2):
 						try:
-							resp = platform.greet(item.security_id, item.job_id)
+							resp = platform.greet(item.security_id, item.job_id, message)
 							if not platform.is_success(resp):
 								error_code, error_message = platform.parse_error(resp)
 								risk_cls = RISK_ERROR_BY_CODE.get(error_code)
@@ -761,6 +822,8 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 					"total_greeted": sum(1 for r in completed if r["status"] == "success"),
 					"total_failed": sum(1 for r in completed if r["status"] == "failed"),
 					"unconfirmed": interrupted,
+					"skipped": skipped,
+					"skipped_count": len(skipped),
 				}
 				chat_cmd = _hint_command(ctx, "chat")
 				handle_error_output(
@@ -794,6 +857,8 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 				"failed": [r for r in results if r["status"] == "failed"],
 				"total_greeted": sum(1 for r in results if r["status"] == "success"),
 				"total_failed": sum(1 for r in results if r["status"] == "failed"),
+				"skipped": skipped,
+				"skipped_count": len(skipped),
 			}
 			if stopped_reason:
 				data["stopped_reason"] = stopped_reason

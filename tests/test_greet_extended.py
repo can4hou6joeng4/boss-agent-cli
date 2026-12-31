@@ -62,7 +62,7 @@ def test_batch_greet_keeps_unknown_claim_and_does_not_resend(tmp_path, send_erro
 		assert error["code"] == "ACTION_UNCONFIRMED"
 		assert error["details"]["replay_safe"] is False
 		assert error["details"]["unconfirmed"]["job_id"] == "job_s1"
-		client.greet.assert_called_once_with("s1", "job_s1")
+		client.greet.assert_called_once_with("s1", "job_s1", "")
 		mock_time.sleep.assert_not_called()
 
 		client.greet.reset_mock(side_effect=True)

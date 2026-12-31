@@ -452,6 +452,30 @@ def _split_multi_value(value: str) -> list[str]:
 	return [part.strip() for part in value.split(",") if part.strip()]
 
 
+def parse_exclude_keywords(value: str | None) -> tuple[str, ...]:
+	"""解析逗号分隔的本地职位标题排除关键词（大小写不敏感子串匹配）。
+
+	只用于本地筛选，不会发送给平台；显式传入空串 / 纯空白 / 只有分隔符时
+	按参数错误拒绝，避免调用方以为排除已生效。不可按 UTF-8 编码的字符同样
+	在入口拒绝（Issue #2528）。
+	"""
+	ensure_text_encodable("排除关键词", value)
+	if value is None:
+		return ()
+	parts = _split_multi_value(value)
+	if not parts:
+		raise ValueError("排除关键词不能为空；多个关键词用逗号分隔")
+	seen: set[str] = set()
+	keywords: list[str] = []
+	for part in parts:
+		folded = part.casefold()
+		if folded in seen:
+			continue
+		seen.add(folded)
+		keywords.append(part)
+	return tuple(keywords)
+
+
 def resolve_lookup_codes(
 	value: str | None,
 	lookup: dict[str, str],
@@ -672,6 +696,10 @@ class SearchFilterCriteria:
 	stage: str | None = None
 	job_type: str | None = None
 	raw_params: dict[str, str] = field(default_factory=dict)
+	# 本地投递前筛选：关键词匹配职位标题（大小写不敏感子串），不发送给平台。
+	exclude_keywords: tuple[str, ...] = ()
+	# 只跳过平台原始字段 atsDirectPost 严格为 True 的 ATS 直投岗位。
+	skip_direct_post: bool = False
 
 
 @dataclass
@@ -788,6 +816,22 @@ def prefilter_job(
 		item_edu = raw_item.get("jobDegree", "")
 		if not meets_education_threshold(item_edu, criteria.education):
 			reasons.append(f"学历不足: {item_edu} < {criteria.education}")
+
+	# 本地排除关键词：只匹配职位标题（raw jobName 即 JobItem.title），大小写不敏感。
+	if criteria.exclude_keywords:
+		raw_title = raw_item.get("jobName")
+		if not isinstance(raw_title, str):
+			raw_title = raw_item.get("title")
+		title_text = raw_title if isinstance(raw_title, str) else ""
+		folded_title = title_text.casefold()
+		for keyword in criteria.exclude_keywords:
+			if keyword and keyword.casefold() in folded_title:
+				reasons.append(f"职位标题命中排除关键词: {keyword}")
+				break
+
+	# ATS 直投：只认平台原始字段严格布尔 True；缺失 / False / 字符串 "true" / 1 都放行。
+	if criteria.skip_direct_post and raw_item.get("atsDirectPost") is True:
+		reasons.append("ATS 直投岗位已跳过")
 
 	_, job_type_reasons = prefilter_platform_job_type(raw_item, criteria, platform_name=platform_name)
 	reasons.extend(job_type_reasons)

@@ -177,7 +177,7 @@ def test_batch_greet_followup_replays_chat_without_resending(engagement_context,
 		action = payload["hints"]["next_actions"][0]
 	_replay(runner, action, data_dir)
 	platform.friend_list.assert_called_once_with(page=1)
-	platform.greet.assert_called_once_with("sid_fixture", "job_fixture")
+	platform.greet.assert_called_once_with("sid_fixture", "job_fixture", "")
 
 
 @pytest.mark.parametrize("section", [None, "deliver"])

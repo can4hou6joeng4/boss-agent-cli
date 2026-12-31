@@ -342,6 +342,21 @@ SCHEMA_DATA = {
 					"description": "职位类型（全职/兼职/实习）",
 					"choices": ["全职", "兼职", "实习"],
 				},
+				"--message": {
+					"type": "string",
+					"default": "",
+					"description": "自定义打招呼消息（省略使用默认招呼语）",
+				},
+				"--exclude-keyword": {
+					"type": "string",
+					"default": None,
+					"description": "本地排除职位标题包含该关键词的岗位，支持逗号分隔多个（不区分大小写，不发送给平台）",
+				},
+				"--skip-direct-post": {
+					"type": "bool",
+					"default": False,
+					"description": "跳过 ATS 直投岗位（仅当原始字段 atsDirectPost 为布尔 true 时跳过）",
+				},
 				"--count": {
 					"type": "int",
 					"default": 10,

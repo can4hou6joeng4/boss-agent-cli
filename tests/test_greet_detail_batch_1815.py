@@ -54,7 +54,7 @@ def test_dry_run_rerun_protects_leading_dash_query(tmp_path):
 	assert replayed.exit_code == 0, replayed.output
 	assert client.search_jobs.call_args.args == ("-python",)
 	assert client.search_jobs.call_args.kwargs["city"] == "北京"
-	client.greet.assert_called_once_with("S1", "J1")
+	client.greet.assert_called_once_with("S1", "J1", "")
 
 
 def test_dry_run_rerun_keeps_plain_query_first(tmp_path):

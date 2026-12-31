@@ -54,7 +54,7 @@ class _FakePlatform:
 		self.apply_calls += 1
 		return self.responses.pop(0)
 
-	def greet(self, security_id, job_id):
+	def greet(self, security_id, job_id, message=""):
 		self.greet_calls += 1
 		return self.responses.pop(0)
 
