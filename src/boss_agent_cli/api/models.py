@@ -250,6 +250,21 @@ class JobItem:
 		}
 
 
+def company_info_from_brand(brand_info: Any) -> dict[str, str]:
+	"""把平台 ``brandComInfo`` 归一为固定三键的公司信息。
+
+	缺失、类型漂移、非有限数与纯空白都按空串处理，保证 httpx 详情、
+	浏览器卡片通道与 ``JobDetail.from_api`` 输出同一形状。
+	"""
+	info = brand_info if isinstance(brand_info, dict) else {}
+	values = {
+		"industry": field_text(info, "industryName"),
+		"scale": field_text(info, "scaleName"),
+		"stage": field_text(info, "stageName"),
+	}
+	return {key: text if text.strip() else "" for key, text in values.items()}
+
+
 @dataclass
 class JobDetail:
 	job_id: str
@@ -296,11 +311,7 @@ class JobDetail:
 			days_per_week=field_text(job_info, "daysPerWeekDesc"),
 			least_month=field_text(job_info, "leastMonthDesc"),
 			pay_type=field_text(job_info, "payTypeDesc"),
-			company_info={
-				"industry": field_text(brand_info, "industryName"),
-				"scale": field_text(brand_info, "scaleName"),
-				"stage": field_text(brand_info, "stageName"),
-			},
+			company_info=company_info_from_brand(brand_info),
 		)
 
 	def to_dict(self) -> dict[str, Any]:

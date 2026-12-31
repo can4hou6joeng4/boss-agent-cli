@@ -4,7 +4,9 @@ import math
 from typing import Any
 
 from boss_agent_cli.api.models import (
+	company_info_from_brand,
 	employment_type_from_raw,
+	field_dict,
 	field_list,
 	field_text,
 	safe_text,
@@ -59,6 +61,31 @@ def stable_job_id(card: Any, fallback: str = "") -> str:
 	return usable_job_id(card.get("encryptJobId")) or usable_job_id(fallback)
 
 
+def _card_company_info(card: dict[str, Any]) -> dict[str, str]:
+	"""归一 job_card 里的公司信息；卡片未携带相关字段时保持三个空串。
+
+	优先复用与详情接口一致的 ``brandComInfo``；卡片若直接携带平台已知的
+	行业 / 规模 / 融资阶段字段（列表项的 ``brand*`` 命名、详情的 ``*Name``
+	命名或短键 ``industry`` / ``scale`` / ``stage``），逐字段回填缺失项，
+	不推测平台未返回的内容。
+	"""
+	info = company_info_from_brand(field_dict(card, "brandComInfo"))
+	fallbacks = (
+		("industry", ("brandIndustry", "industryName", "industry")),
+		("scale", ("brandScaleName", "scaleName", "scale")),
+		("stage", ("brandStageName", "stageName", "stage")),
+	)
+	for target, keys in fallbacks:
+		if info[target]:
+			continue
+		for key in keys:
+			text = field_text(card, key)
+			if text.strip():
+				info[target] = text
+				break
+	return info
+
+
 def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool, lid: str = "") -> dict[str, Any]:
 	"""把 job_card 响应映射为统一职位字段 dict（show / detail 浏览器兜底通道共用）。"""
 	if not isinstance(card, dict):
@@ -76,6 +103,7 @@ def build_job_from_card(card: dict[str, Any], *, security_id: str, greeted: bool
 		"job_id": stable_job_id(card),
 		"title": field_text(card, "jobName"),
 		"company": field_text(card, "brandName"),
+		"company_info": _card_company_info(card),
 		"salary": field_text(card, "salaryDesc"),
 		"city": field_text(card, "cityName"),
 		"experience": field_text(card, "experienceName"),

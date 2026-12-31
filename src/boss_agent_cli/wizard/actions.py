@@ -12,6 +12,7 @@ from boss_agent_cli.api._base_client import parameter_status_code
 from boss_agent_cli.api.cdp_risk_lock import unlock_operator_actions
 from boss_agent_cli.api.client import PlatformRateLimitError, PlatformRiskError
 from boss_agent_cli.api.models import (
+	company_info_from_brand,
 	dict_items,
 	field_dict,
 	field_list,
@@ -1197,6 +1198,7 @@ def execute_candidate_detail(
 					"job_id": job_id,
 					"title": field_text(job_info, "jobName"),
 					"company": field_text(brand_info, "brandName"),
+					"company_info": company_info_from_brand(brand_info),
 					"salary": field_text(job_info, "salaryDesc"),
 					"city": field_text(job_info, "cityName"),
 					"experience": field_text(job_info, "experienceName"),
