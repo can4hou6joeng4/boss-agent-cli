@@ -216,13 +216,14 @@ uv run python evals/run_eval.py --mode fixture
 
 ### 连锁更新
 
-新增一个 provider 需要同步五处（`boss schema` 不含 provider 枚举，无需改）：
+新增一个 provider 需要同步六处：
 
 1. `src/boss_agent_cli/ai/config.py` 的 `PROVIDER_BASE_URLS`
-2. `src/boss_agent_cli/commands/ai_cmd.py` 中 `--provider` 的 help 文案（它是取值域的唯一文档，因为该选项没有 `click.Choice` 校验）
-3. `docs/integrations/ai-models.md` 与 `docs/integrations/ai-models.en.md`（中英必须同步）
-4. `tests/test_ai_config.py`：base-url 解析测试 + `test_provider_base_urls_completeness` 的成员断言
-5. `CHANGELOG.md` 的 `[Unreleased]`
+2. `src/boss_agent_cli/commands/ai_cmd.py` 中 `--provider` 的 help 文案（它是取值域文档之一，因为该选项没有 `click.Choice` 校验）
+3. `src/boss_agent_cli/schema/data.py` 中 `SCHEMA_DATA["commands"]["ai"]["options"]["config"]["--provider"]["description"]` 的 provider 枚举（`boss schema` 会把它暴露给 Agent，`tests/test_ai_config.py` 有与 `PROVIDER_BASE_URLS` 的逐名 parity 守卫）
+4. `docs/integrations/ai-models.md` 与 `docs/integrations/ai-models.en.md`（中英必须同步）
+5. `tests/test_ai_config.py`：`_EXPECTED_PROVIDERS` 清单 + base-url 解析测试（`test_provider_registry_matches_the_declared_set_exactly` 等）
+6. `CHANGELOG.md` 的 `[Unreleased]`
 
 > **注意名字相近的服务商。** `--provider` 接受自由字符串，拼错不会报错。`boss ai config` 会回显 `resolved_base_url`，`tests/test_ai_config_cmd.py` 有一条测试断言所有 `*router` 系服务商必须解析到不同端点——新增时如果与既有条目品牌相近，请确认那条测试仍然通过。
 

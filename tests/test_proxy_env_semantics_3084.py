@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 import os
+from urllib.request import getproxies_environment
 
 from httpx._utils import get_environment_proxies
 import pytest
@@ -22,7 +23,14 @@ def _httpx_proxy(env: dict[str, str]) -> str | None:
 
 
 def _httpx_bypass_mounts(env: dict[str, str]) -> dict[str, str | None]:
-	with patch.dict(os.environ, env, clear=True):
+	# httpx 的 get_environment_proxies() 调用模块级 getproxies()，而
+	# urllib.request.getproxies() 在 macOS / Windows 上当环境变量为空或
+	# 被小写空值清除时会回退读系统代理（如 macOS 的
+	# getproxies_macosx_sysconf）。测试只验证传入 env 的解析语义，因此
+	# 固定到纯环境变量实现，避免宿主系统代理污染断言。
+	with patch.dict(os.environ, env, clear=True), patch(
+		"httpx._utils.getproxies", getproxies_environment
+	):
 		return get_environment_proxies()
 
 
@@ -113,3 +121,27 @@ def test_invalid_lowercase_proxy_still_raises_typed_error() -> None:
 
 def test_blank_proxy_value_still_means_unset() -> None:
 	assert resolve_proxy({"HTTPS_PROXY": "   ", "ALL_PROXY": ""}) is None
+
+
+def test_httpx_helper_ignores_platform_proxy_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+	"""系统代理回退（macOS / Windows）不得污染 helper 的 env-only 断言。"""
+	def _fake_getproxies() -> dict[str, str]:
+		return getproxies_environment() or {
+			"https": "http://system-proxy.test:8080",
+			"no": "system.test",
+		}
+
+	monkeypatch.setattr("httpx._utils.getproxies", _fake_getproxies)
+	env = {"HTTPS_PROXY": "http://proxy-upper.test:8080", "https_proxy": ""}
+
+	# 先确认这个场景确实会触发系统回退：环境变量解析为空，回退函数返回系统代理。
+	with patch.dict(os.environ, env, clear=True):
+		assert _fake_getproxies() == {
+			"https": "http://system-proxy.test:8080",
+			"no": "system.test",
+		}
+
+	assert _httpx_proxy(env) is None
+	mounts = _httpx_bypass_mounts(env)
+	assert "https://" not in mounts
+	assert "all://*system.test" not in mounts
