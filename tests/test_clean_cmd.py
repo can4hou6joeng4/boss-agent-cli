@@ -339,7 +339,8 @@ def test_clean_privacy_dry_run_does_not_delete_sensitive_files(tmp_path):
 	session = tmp_path / "auth" / "session.enc"
 	resume = tmp_path / "resumes" / "default.json"
 	export = tmp_path / "chat-export" / "messages.json"
-	for file in (session, resume, export):
+	ai_key = tmp_path / "ai" / "api_key.enc"
+	for file in (session, resume, export, ai_key):
 		file.parent.mkdir(parents=True, exist_ok=True)
 		file.write_text("secret", encoding="utf-8")
 
@@ -350,9 +351,11 @@ def test_clean_privacy_dry_run_does_not_delete_sensitive_files(tmp_path):
 	assert targets["登录会话"]["cleaned"] == 1
 	assert targets["本地简历"]["cleaned"] == 1
 	assert targets["导出文件"]["cleaned"] >= 1
+	assert targets["AI API 密钥"]["cleaned"] == 1
 	assert session.exists()
 	assert resume.exists()
 	assert export.exists()
+	assert ai_key.exists()
 
 
 def test_clean_privacy_deletes_sensitive_files_and_hints_relogin(tmp_path):
@@ -362,6 +365,7 @@ def test_clean_privacy_deletes_sensitive_files_and_hints_relogin(tmp_path):
 		tmp_path / "resumes" / "default.json",
 		tmp_path / "chat-history" / "snapshot.json",
 		tmp_path / "chat-export" / "messages.json",
+		tmp_path / "ai" / "api_key.enc",
 	]
 	for file in files:
 		file.parent.mkdir(parents=True, exist_ok=True)

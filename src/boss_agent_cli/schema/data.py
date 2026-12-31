@@ -1101,7 +1101,7 @@ SCHEMA_DATA = {
 				"--privacy": {
 					"type": "bool",
 					"default": False,
-					"description": "清理本地敏感数据（登录会话、简历、聊天快照、导出文件，以及 crawl 任务、预算与导出）；清理后需要重新登录",
+					"description": "清理本地敏感数据（登录会话、简历、聊天快照、导出文件、AI API 密钥，以及 crawl 任务、预算与导出）；清理后需要重新登录并重新配置 AI 密钥",
 				},
 				"--risk-lock": {
 					"type": "bool",
