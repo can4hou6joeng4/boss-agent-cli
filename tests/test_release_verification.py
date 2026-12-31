@@ -253,6 +253,12 @@ def test_artifact_content_scan_detects_python_folded_string_constants(verifier):
 		verifier._scan_content("module.py", source.encode())
 
 
+def test_artifact_content_scan_detects_nested_python_constant_strings(verifier):
+	source = "token = prefix + ('github_' + 'pat_0123456789abcdefghij')\n"
+	with pytest.raises(verifier.VerificationError, match="github_fine_grained_token"):
+		verifier._scan_content("module.py", source.encode())
+
+
 def test_artifact_content_scan_bounds_python_constant_depth(verifier):
 	source = "x = " + " + ".join(["'a'"] * 1200) + "\n"
 	assert len(source.encode()) < 8000

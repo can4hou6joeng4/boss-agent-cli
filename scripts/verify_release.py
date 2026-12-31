@@ -64,6 +64,7 @@ _SENSITIVE_ENV_PARTS = frozenset(
 _CONTENT_SCAN_LIMIT = 8 * 1024 * 1024
 _PYTHON_AST_NODE_LIMIT = 100_000
 _PYTHON_CONSTANT_DEPTH_LIMIT = 64
+_PYTHON_CONSTANT_FOLD_NODE_LIMIT = 100_000
 _CONTENT_CREDENTIAL_PATTERNS = (
 	("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII)),
 	("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", re.ASCII)),
@@ -452,14 +453,22 @@ def _scan_text(name: str, text: str) -> None:
 			raise VerificationError(f"产物文件内容疑似包含敏感凭据：{name}（规则 {rule}）")
 
 
-def _constant_string(node: ast.expr, *, depth: int = 0) -> str | bytes | None:
+def _constant_string(
+	node: ast.expr,
+	*,
+	depth: int = 0,
+	fold_budget: list[int],
+) -> str | bytes | None:
+	fold_budget[0] += 1
+	if fold_budget[0] > _PYTHON_CONSTANT_FOLD_NODE_LIMIT:
+		raise VerificationError("Python 常量折叠超过扫描节点上限")
 	if depth > _PYTHON_CONSTANT_DEPTH_LIMIT:
 		raise VerificationError("Python 常量折叠超过扫描深度上限")
 	if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
 		return node.value
 	if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-		left = _constant_string(node.left, depth=depth + 1)
-		right = _constant_string(node.right, depth=depth + 1)
+		left = _constant_string(node.left, depth=depth + 1, fold_budget=fold_budget)
+		right = _constant_string(node.right, depth=depth + 1, fold_budget=fold_budget)
 		if type(left) is type(right) and isinstance(left, (str, bytes)) and isinstance(right, (str, bytes)):
 			combined = left + right
 			if len(combined) <= _CONTENT_SCAN_LIMIT:
@@ -475,26 +484,26 @@ def _scan_python_constants(name: str, text: str) -> None:
 	except RecursionError as exc:
 		raise VerificationError("Python 源码超过 AST 扫描深度上限") from exc
 
-	pending: list[tuple[ast.AST, bool]] = [(module, False)]
+	pending: list[ast.AST] = [module]
 	node_count = 0
+	fold_budget = [0]
 	while pending:
-		node, parent_is_add = pending.pop()
+		node = pending.pop()
 		node_count += 1
 		children = list(ast.iter_child_nodes(node))
 		if node_count + len(pending) + len(children) > _PYTHON_AST_NODE_LIMIT:
 			raise VerificationError("Python 源码超过 AST 扫描节点上限")
-		is_add = isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
 		if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
 			value = node.value
-		elif is_add and not parent_is_add:
-			value = _constant_string(node)
+		elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+			value = _constant_string(node, fold_budget=fold_budget)
 		else:
 			value = None
 		if isinstance(value, str):
 			_scan_text(name, value)
 		elif isinstance(value, bytes):
 			_scan_text(name, value.decode("latin-1"))
-		pending.extend((child, is_add) for child in ast.iter_child_nodes(node))
+		pending.extend(children)
 
 
 def _scan_content(name: str, payload: bytes) -> None:
