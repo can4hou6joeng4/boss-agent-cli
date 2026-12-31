@@ -1056,6 +1056,34 @@ def test_prepare_background_resume_restores_the_old_stop_when_preflight_fails(tm
 		assert cache.get_crawl_run("run-1") == before
 
 
+def test_prepare_background_resume_restores_saturation_metadata_when_preflight_fails(tmp_path):
+	_seed_run(tmp_path, "run-1", status="stopped", jobs=0)
+	db_path = tmp_path / "cache" / "boss_agent.db"
+	with CacheStore(db_path) as cache:
+		cache.update_crawl_run(
+			"run-1",
+			status="stopped",
+			next_page=2,
+			list_stop_reason="saturation_guard",
+			zero_new_pages=2,
+			error="连续 2 页没有新增职位，已触发饱和保护",
+		)
+		before = cache.get_crawl_run("run-1")
+
+		def failing_preflight() -> None:
+			raise RuntimeError("crawl 依赖缺失")
+
+		with pytest.raises(RuntimeError, match="依赖缺失"):
+			_prepare_background_resume(
+				tmp_path, "run-1", pages=None, with_detail=False, clear_stop=False, preflight=failing_preflight
+			)
+		after = cache.get_crawl_run("run-1")
+		assert after["status"] == before["status"] == "stopped"
+		assert after["list_stop_reason"] == "saturation_guard"
+		assert after["zero_new_pages"] == 2
+		assert after["error"] == before["error"]
+
+
 def test_prepare_background_resume_preserves_a_new_stop_when_preflight_fails(tmp_path):
 	_seed_run(tmp_path, "run-1", status="stopped", jobs=0)
 	db_path = tmp_path / "cache" / "boss_agent.db"

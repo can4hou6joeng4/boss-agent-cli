@@ -73,6 +73,10 @@ def _invoke(tmp_path, *args):
 		 "params.limits.max_seconds"),
 		({"limits": {"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": -1}},
 		 "params.limits.max_retries"),
+		({"limits": {"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": 1, "saturation_pages": 0}},
+		 "params.limits.saturation_pages"),
+		({"limits": {"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": 1, "saturation_pages": True}},
+		 "params.limits.saturation_pages"),
 		({"hook": {"profile": "bogus", "directory": None}}, "params.hook.profile"),
 		({"hook": {"profile": "screenshot-full", "directory": None}}, "params.hook.directory"),
 	],
@@ -111,6 +115,92 @@ def test_from_dict_accepts_valid_ranges(tmp_path):
 
 
 # ── get_crawl_run：负页码 / 负计数器 / 非文本列 ─────────────────────
+
+
+@pytest.mark.parametrize("value", [True, 1.5])
+def test_crawl_settings_rejects_saturation_pages_type_drift(tmp_path, value):
+	params = _params(
+		tmp_path,
+		limits={"max_requests": 20, "max_details": 50, "max_seconds": 600, "max_retries": 1, "saturation_pages": value},
+	)
+
+	with pytest.raises(CacheRecordInvalid) as excinfo:
+		CrawlSettings.from_dict(params, run_id="run-1")
+
+	assert "params.limits.saturation_pages" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("method", ["update", "restore"])
+def test_crawl_checkpoint_writers_reject_saturation_type_drift(tmp_path, method):
+	_seed_run(tmp_path, _params(tmp_path))
+	cache = CacheStore(tmp_path / "cache" / "boss_agent.db")
+	try:
+		with pytest.raises(ValueError, match="zero_new_pages"):
+			if method == "update":
+				cache.update_crawl_run("run-1", status="stopped", next_page=1, zero_new_pages=1.5)
+			else:
+				cache.restore_crawl_run_state(
+					"run-1",
+					status="stopped",
+					error="",
+					updated_at=1.0,
+					zero_new_pages=1.5,
+				)
+	finally:
+		cache.close()
+
+
+def test_crawl_checkpoint_writers_reject_completed_saturation_state(tmp_path):
+	_seed_run(tmp_path, _params(tmp_path))
+	cache = CacheStore(tmp_path / "cache" / "boss_agent.db")
+	try:
+		with pytest.raises(ValueError, match="completed 状态"):
+			cache.update_crawl_run(
+				"run-1", status="completed", next_page=1, list_stop_reason="saturation_guard"
+			)
+		with pytest.raises(ValueError, match="completed 状态"):
+			cache.restore_crawl_run_state(
+				"run-1",
+				status="completed",
+				error="",
+				updated_at=1.0,
+				list_stop_reason="saturation_guard",
+			)
+	finally:
+		cache.close()
+
+
+def test_get_crawl_run_rejects_completed_saturation_state(tmp_path):
+	_seed_run(tmp_path, _params(tmp_path))
+	_exec(
+		tmp_path,
+		"UPDATE crawl_runs SET status = 'completed', list_stop_reason = 'saturation_guard' WHERE run_id = 'run-1'",
+	)
+
+	cache = CacheStore(tmp_path / "cache" / "boss_agent.db")
+	try:
+		with pytest.raises(CacheRecordInvalid, match="completed 状态"):
+			cache.get_crawl_run("run-1")
+	finally:
+		cache.close()
+
+
+def test_partial_completed_update_clears_previous_saturation_reason(tmp_path):
+	_seed_run(tmp_path, _params(tmp_path))
+	_exec(
+		tmp_path,
+		"UPDATE crawl_runs SET status = 'stopped', list_stop_reason = 'saturation_guard' WHERE run_id = 'run-1'",
+	)
+	cache = CacheStore(tmp_path / "cache" / "boss_agent.db")
+	try:
+		cache.update_crawl_run("run-1", status="completed", next_page=2)
+		run = cache.get_crawl_run("run-1")
+	finally:
+		cache.close()
+
+	assert run is not None
+	assert run["status"] == "completed"
+	assert run["list_stop_reason"] == ""
 
 
 @pytest.mark.parametrize(

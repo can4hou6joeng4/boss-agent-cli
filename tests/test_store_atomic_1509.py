@@ -215,7 +215,7 @@ def test_concurrent_first_open_does_not_report_duplicate_column(tmp_path):
 		assert len(snapshots) == 2
 		for snapshot in snapshots:
 			assert {"tags", "note", "lid"} <= snapshot["shortlist"]
-			assert {"list_finished", "hook_results"} <= snapshot["crawl"]
+			assert {"list_finished", "list_stop_reason", "zero_new_pages", "hook_results"} <= snapshot["crawl"]
 			selectors = snapshot["selectors"]
 			assert all(selectors)
 			assert len(set(selectors)) == len(selectors)

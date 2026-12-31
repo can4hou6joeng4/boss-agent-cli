@@ -142,18 +142,18 @@ pbpaste | boss login --curl-file -
 `crawl` 是用户显式触发的有界 Chrome 任务。默认安装不带采集依赖，首次使用需安装 `pip install "boss-agent-cli[crawl]"`（或 `uv tool install "boss-agent-cli[crawl]"`；源码仓库内为 `uv sync --extra crawl`）。`uv tool install` 每次按给定的依赖组重建工具环境，已经装过 `mcp` 时要一次列全：`uv tool install "boss-agent-cli[crawl,mcp]"`，信封里的恢复指引会按当前环境给出完整写法。未安装时 `crawl run` / `start` / `resume`、`agent crawl --query` 与向导采集步骤返回 `CRAWL_UNAVAILABLE`，不创建任务也不启动后台进程，`status` / `results` / `stop` / `shortlist` 不受影响。采集器只启动 `<data-dir>/crawl/chrome-profile` 这个独立 profile，不接管日常 Chrome。请求数、详情数、墙钟时间和重试由固定预算控制，每一步持久化 checkpoint，并可用 `stop` 停止。
 
 ```powershell
-boss crawl configure --max-requests 20 --max-details 50 --max-seconds 600 --max-retries 1
+boss crawl configure --max-requests 20 --max-details 50 --max-seconds 600 --max-retries 1 --saturation-pages 3
 boss crawl run "AI" --city 杭州 --pages 3 --with-detail `
   --hook-profile screenshot-full --hook-dir E:\boss-agent-cli-local-hooks\AntiDebug_Breaker
 boss crawl resume <run_id>
 boss crawl stop <run_id>
 ```
 
-配置值在开始运行时按类型与范围校验：`max_requests` / `max_details` / `max_seconds` 必须 ≥ 1，`max_retries` 可以设为 `0` 表示不重试，`cdp_port` 必须在 1-65535 之间，`chrome_path` 必须是字符串或 `null`。显式空 `--chrome-path`（`crawl configure` 与 `crawl run`）在写盘或创建任务之前返回 `INVALID_PARAM`，不会被当成当前目录。`config set crawl` 在写入时即按同一组规则校验并拒绝非法值（不落盘）；手工编辑写入的错误类型 / 越界值由 `crawl run` / `start` 返回 `INVALID_PARAM`，`boss wizard` 的采集动作返回 `CONFIG_INVALID`（修正后可重新执行）并指出配置项，不会悄悄套用默认值或落到 `INTERNAL_ERROR`。向导的采集动作只接受 `hook_profile=none`（自定义 Hook 需显式运行 `boss crawl run --hook-profile screenshot-full --hook-dir`），`pages` 输入（含恢复）要求 ≥ 1 的整数，非法值返回 `INVALID_PARAM`。
+配置值在开始运行时按类型与范围校验：`max_requests` / `max_details` / `max_seconds` / `saturation_pages` 必须 ≥ 1，`saturation_pages` 默认 `3`；`max_retries` 可以设为 `0` 表示不重试，`cdp_port` 必须在 1-65535 之间，`chrome_path` 必须是字符串或 `null`。在连续 `saturation_pages` 个列表页没有成功持久化任何新职位时，采集会触发饱和保护，保存可恢复断点并停止；这不是平台明确结束，不会把 `list_finished` 或任务状态标成 `completed`。成功执行 `crawl resume <run_id>` 后会清除饱和原因并将连续无新增计数归零。显式空 `--chrome-path`（`crawl configure` 与 `crawl run`）在写盘或创建任务之前返回 `INVALID_PARAM`，不会被当成当前目录。`config set crawl` 在写入时即按同一组规则校验并拒绝非法值（不落盘）；手工编辑写入的错误类型 / 越界值由 `crawl run` / `start` 返回 `INVALID_PARAM`，`boss wizard` 的采集动作返回 `CONFIG_INVALID`（修正后可重新执行）并指出配置项，不会悄悄套用默认值或落到 `INTERNAL_ERROR`。向导的采集动作只接受 `hook_profile=none`（自定义 Hook 需显式运行 `boss crawl run --hook-profile screenshot-full --hook-dir`），`pages` 输入（含恢复）要求 ≥ 1 的整数，非法值返回 `INVALID_PARAM`。
 
 | 命令 | 说明 |
 |------|------|
-| `boss crawl configure [--chrome-path PATH] [--port N] [--max-* N]` | 设置 crawl 专用 Chrome 和请求、详情、墙钟、重试预算；profile 固定为 `<data-dir>/crawl/chrome-profile` |
+| `boss crawl configure [--chrome-path PATH] [--port N] [--max-* N] [--saturation-pages N]` | 设置 crawl 专用 Chrome、请求/详情/墙钟/重试预算和连续无新增页数上限（默认 3）；profile 固定为 `<data-dir>/crawl/chrome-profile` |
 | `boss crawl run <query> --city <城市或代码> [--pages N] [--with-detail]` | 串行采集；`--pages` 默认 `5` 且必须为正数；`--with-detail` 串行补全职位详情 |
 | `boss crawl start <query> --city <城市或代码> [...]` | 创建后台任务并立即返回 `run_id`；供本地任务调度使用 |
 | `boss crawl status <run_id>` / `boss crawl results <run_id>` | 仅读取 SQLite 中的页游标、风险状态、详情进度和已持久化职位；不打开浏览器。`status` 探测执行锁并回报 `executor_active`，`running` 无执行器时标记 `running_stale`、`queued` 超出交接窗口时标记 `queue_overdue`，queued / running 的任务同时回报待处理的 `stop_requested`；执行器已退出而停止请求未被消费时，下一步建议 `crawl stop` 按断点结算，而不是会先清除标记的 `crawl resume --background`；向导与 MCP 的 `crawl_status` 步骤同口径 |

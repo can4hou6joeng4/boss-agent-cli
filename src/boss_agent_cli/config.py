@@ -65,6 +65,7 @@ DEFAULTS: dict[str, Any] = {
 		"max_details": 50,
 		"max_seconds": 600,
 		"max_retries": 1,
+		"saturation_pages": 3,
 	},
 }
 

@@ -94,10 +94,13 @@ def crawl_status_from_run(
 				"max_details": settings.max_details,
 				"max_seconds": settings.max_seconds,
 				"max_retries": settings.max_retries,
+				"saturation_pages": settings.saturation_pages,
 			},
 		},
 		"output_dir": run["output_dir"],
 		"error": run["error"],
+		"list_stop_reason": run.get("list_stop_reason", ""),
+		"zero_new_pages": run.get("zero_new_pages", 0),
 		# 与 resume 同一口径解码：success 必须是真布尔，类型漂移按记录损坏上报
 		# （Issue #1484 / #1874）。
 		"hooks": [
