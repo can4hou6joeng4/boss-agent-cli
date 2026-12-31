@@ -23,6 +23,7 @@ from boss_agent_cli.display import (
 )
 from boss_agent_cli.platforms import Platform
 from boss_agent_cli.services.job_card import build_job_from_card, scalar_or_none, stable_job_id, text_items
+from boss_agent_cli.services.job_share import build_job_share_text
 from boss_agent_cli.services.text_files import is_utf8_encodable
 
 DetailError = tuple[str, str, dict[str, Any] | None]
@@ -62,9 +63,10 @@ def _handle_parameter_status(ctx: click.Context, status: int) -> None:
 @click.argument("security_id")
 @click.option("--lid", default="", help="列表项 ID（从 search 结果获取，可选）")
 @click.option("--job-id", default="", help="职位加密 ID（提供时走 httpx 快速通道，跳过浏览器）")
+@click.option("--share-text", is_flag=True, default=False, help="在结果中附加完整职位纯文本分享卡（data.share_text）")
 @click.pass_context
 @handle_auth_errors("detail")
-def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str) -> None:
+def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str, share_text: bool) -> None:
 	"""查看职位完整信息（职位描述、地址、招聘者信息、公司行业/规模/融资阶段）"""
 	# 空 security_id 不是「查不到」，而是参数本身就构造错了：照常发请求只会
 	# 换来一次无意义的平台往返，Agent 还会以为是缓存或登录的问题。
@@ -183,10 +185,12 @@ def detail_cmd(ctx: click.Context, security_id: str, lid: str, job_id: str) -> N
 			_hint_command(ctx, "search <query>"),
 		],
 	}
+	# share_text 只附加在本次输出副本上，不改动 result 本身（也不落缓存）。
+	output_data = {**result, "share_text": build_job_share_text(result)} if share_text else result
 	handle_output(
 		ctx,
 		"detail",
-		result,
+		output_data,
 		render=lambda data: render_job_detail(data, greet_command=next_action),
 		hints=hints,
 	)

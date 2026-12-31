@@ -119,11 +119,13 @@ This is an alternative credential input, not a login/risk-control bypass or a co
 |---------|-------------|
 | `boss search <query>` | Search jobs (`--url` web filters, comma multi-select, `--welfare` filtering, `--active` HR activity filtering, `--sort score` local sorting, `--preset`) |
 | `boss recommend` | Fetch personalized job recommendations |
-| `boss detail <security_id>` | Job detail (`--job-id` uses the fast path) |
+| `boss detail <security_id>` | Job detail (`--job-id` uses the fast path; `--share-text` adds a plain-text share card) |
 | `boss show <#>` | Re-view a numbered result from the last search |
 | `boss cities` | 44 supported cities, including 全国 for no city limit |
 
 `boss detail` returns `company_info` in `data`: an object with three fixed string fields, `industry`, `scale`, and `stage`, normalized from the platform's `brandComInfo.industryName` / `scaleName` / `stageName`. Missing, mistyped, or whitespace-only values become empty strings, and all three keys are always present. The browser `job_card` fallback uses the same shape, with empty strings when the card carries no company fields; `show` and wizard detail views reusing that mapping also return `company_info`. The TTY detail panel prints `industry` / `scale` / `stage` only when non-empty.
+
+`boss detail --share-text` adds a `share_text` string to `data` on success: a plain-text share card with fixed Chinese labels, one field per line (title, company, salary, location, requirements, skills, recruiter, address, full description, and job link). Empty fields are omitted entirely — including an empty or `面议` salary and a missing usable `job_id`; the description is never truncated and terminal control characters are stripped, and internal identifiers such as `security_id` / `lid` are never included. With the flag off the output is unchanged; in a TTY the card is shown in a separate `share text` panel. MCP `boss_detail` exposes the matching boolean `share_text` argument.
 
 `recommend` sets `pagination.has_more` to `true` or `false` only when the platform returns a boolean `hasMore`. A missing or ambiguous value produces `null` with `has_more_source=unknown` and no next-page action. Only `true` suggests another page; neither `false` nor `null` triggers an additional probe. The compatible `total` field remains the number of returned items, with `total_kind=returned_page_count`, rather than an overall job count. The next-page command preserves `--with-score`, so the following page still carries `match_score`.
 

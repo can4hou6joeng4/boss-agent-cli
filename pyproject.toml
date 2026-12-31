@@ -320,6 +320,7 @@ module = [
 	"boss_agent_cli.services.candidate_actions",
 	"boss_agent_cli.services.job_card",
 	"boss_agent_cli.services.job_identity",
+	"boss_agent_cli.services.job_share",
 	"boss_agent_cli.services.local_day",
 	"boss_agent_cli.services.recommend_items",
 	"boss_agent_cli.services.job_export",

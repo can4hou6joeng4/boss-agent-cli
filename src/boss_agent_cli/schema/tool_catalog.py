@@ -282,6 +282,11 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 					"security_id": {"type": "string", "description": "职位的 security_id"},
 					"job_id": {"type": "string", "description": "encrypt_job_id，传入可走快速通道"},
 					"lid": {"type": "string", "description": "与 security_id 同一列表项的访问上下文（取自 search 结果，可选）"},
+					"share_text": {
+						"type": "boolean",
+						"description": "在 data 中附加完整职位纯文本分享卡 share_text（默认关闭）",
+						"default": False,
+					},
 				},
 				"required": ["security_id"],
 			},

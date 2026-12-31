@@ -1268,6 +1268,14 @@ def render_job_detail(data: dict[str, Any], *, greet_command: str | None = None)
 	panel = Panel(text, title="job detail", border_style="cyan")
 	console.print(panel)
 
+	# --share-text 的纯文本分享卡单独成块展示；用 Text 按字面渲染，职位标题或
+	# 描述里的方括号不会被 Rich 当作样式标签解析。
+	raw_share = data.get("share_text")
+	if isinstance(raw_share, str):
+		share_text = strip_control(sanitize_surrogates(raw_share)).strip()
+		if share_text:
+			console.print(Panel(Text(share_text), title="share text", border_style="green"))
+
 	# 编号绑定的是索引快照，不是职位本身：把来源和保存时间放在详情下方，
 	# 重搜之后一眼就能看出这条编号是不是已经指向另一次搜索。
 	snapshot = data.get("index_snapshot")
