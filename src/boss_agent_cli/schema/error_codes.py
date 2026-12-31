@@ -28,6 +28,13 @@ ERROR_CODES: dict[str, dict[str, Any]] = {
 		"replay_safe": False,
 		"outcome_unknown": True,
 	},
+	"MESSAGE_NOT_SENT": {
+		"message": "消息发送前置条件未满足，本次没有发送消息，可以安全重试",
+		"recoverable": True,
+		"recovery_action": "修复聊天页面状态后重试；本次请求未发送，无需先核对平台记录",
+		"replay_safe": True,
+		"outcome_unknown": False,
+	},
 	"LOCAL_STATE_WRITE_FAILED": {
 		"message": "本地状态保存失败，本次平台操作结果需结合详情判断，禁止自动重发",
 		"recoverable": False,

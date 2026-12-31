@@ -70,6 +70,7 @@ const editor = {{
 	assert data["result"]["ok"] is True
 	assert data["sends"] == 1
 	assert data["html"] == "hello<br>world"
+	assert data["result"]["send_attempted"] is True
 
 
 def test_send_still_refuses_a_persistently_disabled_editor(tmp_path):
@@ -90,6 +91,7 @@ const editor = {{
 	assert data["result"]["ok"] is False
 	assert "disabled" in data["result"]["error"]
 	assert data["sends"] == 0
+	assert data["result"]["send_attempted"] is False
 
 
 def test_send_refuses_when_conversation_switches_away(tmp_path):
@@ -114,6 +116,7 @@ const editor = {{
 	assert data["html"] == ""
 	assert data["draft"] == {}
 	assert data["keyups"] == 0
+	assert data["result"]["send_attempted"] is False
 
 
 def test_send_refuses_while_conversation_is_loading(tmp_path):
@@ -132,6 +135,7 @@ const editor = {{
 
 	assert data["result"]["ok"] is False
 	assert data["sends"] == 0
+	assert data["result"]["send_attempted"] is False
 
 
 def test_send_aborts_during_disabled_wait_when_conversation_switches_away(tmp_path):
@@ -155,6 +159,7 @@ const editor = {{
 
 	assert data["result"]["ok"] is False
 	assert "switched away" in data["result"]["error"]
+	assert data["result"]["send_attempted"] is False
 	assert data["sends"] == 0
 	assert data["keyups"] == 1
 	assert data["cleared"] is False
@@ -182,6 +187,7 @@ const editor = {{
 
 	assert data["result"]["ok"] is False
 	assert "loading" in data["result"]["error"]
+	assert data["result"]["send_attempted"] is False
 	assert data["sends"] == 0
 	assert data["cleared"] is False
 	assert data["elapsed"] < 800
