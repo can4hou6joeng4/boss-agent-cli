@@ -1246,7 +1246,13 @@ def _has_security_id_flow(tool_calls: Any, envelopes: Any) -> bool:
 
 
 def _valid_security_identifier(value: Any) -> bool:
-	if not isinstance(value, str) or not value or not value.strip() or "\x00" in value:
+	if (
+		not isinstance(value, str)
+		or not value
+		or not value.strip()
+		or value != value.strip()
+		or "\x00" in value
+	):
 		return False
 	try:
 		value.encode("utf-8")
@@ -1303,10 +1309,12 @@ def _security_id_flow_error(tool_calls: Any, envelopes: Any) -> str | None:
 			continue
 		row_security_id = row.get("security_id")
 		row_job_id = row.get("job_id")
-		if not _valid_security_identifier(row_security_id) or not _valid_security_identifier(row_job_id):
+		if not _valid_security_identifier(row_security_id):
 			continue
 		if row_security_id != detail_security_id:
 			continue
+		if not _valid_security_identifier(row_job_id):
+			return "selected search result job_id must be a valid non-empty identifier"
 		if detail_job_id not in (None, "") and row_job_id != detail_job_id:
 			continue
 		matches.append((row_security_id, row_job_id))
