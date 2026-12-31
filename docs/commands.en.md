@@ -497,7 +497,9 @@ Levels are `online` / `today` / `3d` / `week` / `2w` / `month` / `half-year`; al
 
 在线 / 刚刚活跃 > 今日活跃 > 3日内活跃 > 本周活跃 > 2周内活跃 > 本月活跃 > 近半年活跃 > 半年前活跃
 
-1. An online recruiter (list `bossOnline` is `true` / `1`) passes every level; when the list item carries `activeTimeDesc` the text decides directly — neither needs a detail request
+Besides the fixed texts above, numeric relative-time texts from the platform are converted to days and mapped onto the same levels: `N分钟前` / `N小时前` (optionally with the `活跃` suffix) count as just active; `N天前` / `N日内` (plus `N周前` / `N周内` at N×7 days, `N个月前` / `N个月内` at N×30 days, and `N年前` at N×365 days, each optionally with the `活跃` suffix) map by day count: 0 days = today, 1–3 days = 3d, 4–7 days = week, 8–14 days = 2w, 15–30 days = month, 31–180 days = half-year, over 180 days = half-year-ago. `昨天活跃` / `昨日活跃` (1 day), `前天活跃` (2 days), `上个月活跃` / `上月活跃` (30 days), and `现在活跃` / `当前活跃` (just active) are also recognized. Unrecognized texts are still excluded per item 5.
+
+1. An online recruiter (list `bossOnline` is `true` / `1`) passes every level; when the list item carries an `activeTimeDesc` (including the numeric texts above) the text decides directly — neither needs a detail request
 2. **`online` is list-only**: no detail requests and a single page, the same request volume as a plain search — **recommended for low-risk use**
 3. Other levels must fetch job details **one by one** for offline rows the list can't decide (sequential, 5–10 s apart; browser channel only in CDP mode). This is noticeably slower and carries a higher risk of platform risk control. In practice BOSS list items usually lack `activeTimeDesc`, so most offline rows need a detail request; combined with `--welfare`, one detail request answers both
 4. Paging is conservative: one page first, the next only while fewer than 10 results were kept and the page still needed detail requests, capped at 3 pages (5 when combined with `--welfare`, matching the welfare filter); the search cache is skipped. The number of detail requests is reported as `hints.active_filter.detail_lookups`
