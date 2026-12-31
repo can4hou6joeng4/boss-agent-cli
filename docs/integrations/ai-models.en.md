@@ -166,6 +166,7 @@ Error codes you may see:
 - `boss ai reply <message>` - draft replies for recruiter messages
 - `boss ai interview-prep <jd>` - mock interview question generation
 - `boss ai chat-coach <chat>` - chat coaching and guidance
+- `boss ai cover-letter <resume> --jd <jd> [--review-rounds 0-3]` - cover letter draft (optional bounded review-revise loop, 0 reviews by default)
 - `boss ai local status` - show local model configuration, recommendations, and import registry
 - `boss ai local configure --runtime ollama --model <model-name>` - configure a local OpenAI-compatible model service
 - `boss ai local pull --model <model-name> --confirm-download` - download local model weights

@@ -80,6 +80,7 @@ _TOOL_PARAMS: dict[str, tuple[click.Command, dict[str, str]]] = {
 	"boss_agent_train": (_subcommand(agent.agent_group, "train"), {"limit": "limit"}),
 	"boss_agent_history": (_subcommand(agent.agent_group, "history"), {"limit": "limit"}),
 	"boss_ai_interview_prep": (_subcommand(ai_cmd.ai_group, "interview-prep"), {"count": "count"}),
+	"boss_ai_cover_letter": (_subcommand(ai_cmd.ai_group, "cover-letter"), {"review_rounds": "review_rounds"}),
 	"boss_ai_fit": (_subcommand(ai_cmd.ai_group, "fit"), {"limit": "limit"}),
 	"boss_ai_suggest_keywords": (_subcommand(ai_cmd.ai_group, "suggest-keywords"), {"limit": "limit"}),
 	"boss_favorites_list": (_subcommand(favorites.favorites_group, "list"), {"page": "page"}),

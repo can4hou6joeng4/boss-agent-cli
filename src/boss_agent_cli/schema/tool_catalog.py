@@ -1038,7 +1038,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_ai_cover_letter",
-			description="基于本地简历与目标岗位起草求职信/自我介绍草稿（仅草稿，不发送）",
+			description="基于本地简历与目标岗位起草求职信/自我介绍草稿（仅草稿，不发送），可选有界评审-修订",
 			input_schema={
 				"type": "object",
 				"properties": {
@@ -1052,6 +1052,13 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 						"default": "简洁专业",
 					},
 					"lang": {"type": "string", "description": "输出语言（zh 中文 / en 英文）", "enum": ["zh", "en"], "default": "zh"},
+					"review_rounds": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 3,
+						"default": 0,
+						"description": "评审-修订轮数：0=单次生成（默认），1-3=最多评审轮数，硬上限 3",
+					},
 				},
 				"required": ["resume"],
 				# 两个 JD 来源互斥且至少给一个：同时给出或都不给时 CLI 返回

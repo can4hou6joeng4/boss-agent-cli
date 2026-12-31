@@ -1018,6 +1018,8 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 			_optional(args, "--job-id", "job_id", arguments, command=name)
 			_optional(args, "--tone", "tone", arguments)
 			_optional(args, "--lang", "lang", arguments)
+			if "review_rounds" in arguments:
+				args.extend(_option_pair("--review-rounds", str(arguments["review_rounds"])))
 			return (_literal_positionals(args, start=2))[len(route):]
 
 		return InvocationPlan(route, render_tail)
