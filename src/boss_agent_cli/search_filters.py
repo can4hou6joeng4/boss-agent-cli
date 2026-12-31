@@ -8,6 +8,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
@@ -668,13 +669,46 @@ def _requests_internship_only(criteria: SearchFilterCriteria) -> bool:
 # ── Welfare matching ────────────────────────────────────────────────
 
 
+#: ASCII 关键词的边界 lookaround：只把 ASCII 字母数字视作词字符，不用依赖
+#: locale 的 ``\b``（中文等非 ASCII 字符不算词字符，因此 ``AI工具`` 中的 ``AI``
+#: 仍能按边界命中）。
+_ASCII_ALNUM_LEFT = r"(?<![A-Za-z0-9])"
+_ASCII_ALNUM_RIGHT = r"(?![A-Za-z0-9])"
+
+
+@lru_cache(maxsize=256)
+def _ascii_welfare_pattern(keyword: str) -> re.Pattern[str]:
+	"""编译纯 ASCII 福利关键词的边界正则；lru_cache 线程安全，正则可共享复用。"""
+	return re.compile(_ASCII_ALNUM_LEFT + re.escape(keyword) + _ASCII_ALNUM_RIGHT)
+
+
 def resolve_welfare_keywords(label: str) -> list[str]:
 	"""Resolve a welfare label to matching keywords."""
 	return WELFARE_KEYWORDS.get(label, [label])
 
 
 def _check_welfare_in_text(keywords: list[str], text: str) -> bool:
-	return any(kw in text for kw in keywords)
+	"""判断任一福利关键词是否命中文本（区分大小写，与既有行为一致）。
+
+	规则：
+	- 非字符串、空字符串与纯空白关键词跳过，避免 ``"" in text`` 恒真或 TypeError；
+	- 含任意非 ASCII 字符的关键词（``双休``、``五险一金``、``AI工具``、``C++开发``）
+	  保持子串匹配；
+	- 所有字符 ord < 128 的纯 ASCII 关键词（字母 / 数字 / 符号，如 ``Go``、``AI``、
+	  ``SQL``、``C++``、``R&D``、``Work Life``）按 ASCII 边界匹配：前后不能紧邻
+	  ASCII 字母数字，避免 ``Go`` 命中 ``Google``、``SQL`` 命中 ``MySQL``、``C++``
+	  命中 ``C++Builder``；中文等非 ASCII 字符不阻挡边界，所以 ``Go 后端`` 与
+	  ``AI工具`` 仍能命中 ``Go`` / ``AI``。
+	"""
+	for keyword in keywords:
+		if not isinstance(keyword, str) or not keyword.strip():
+			continue
+		if keyword.isascii():
+			if _ascii_welfare_pattern(keyword).search(text):
+				return True
+		elif keyword in text:
+			return True
+	return False
 
 
 def match_all_welfare(

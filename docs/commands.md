@@ -492,6 +492,8 @@ boss export --url 'https://www.zhipin.com/web/geek/jobs?query=Golang&city=101280
 
 支持关键词：`双休` `五险一金` `年终奖` `餐补` `住房补贴` `定期体检` `股票期权` `加班补助` `带薪年假`
 
+英文关键词按 ASCII 词边界匹配（如 `Go` 不命中 `Google`、`SQL` 不命中 `MySQL`、`C++` 不命中 `C++Builder`），中文及含非 ASCII 字符的关键词保持子串匹配；匹配区分大小写。
+
 **HR 活跃度筛选（`--active`）**：
 
 可选档位 `online` / `today` / `3d` / `week` / `2w` / `month` / `half-year`，也认 `3day`、`3日`、`本周`、`两周`、`半年` 这类写法。平台文案按以下顺序比较，只保留不低于所选档位的职位：
