@@ -73,9 +73,11 @@ def write_text_atomic(
 	newline: str | None = None,
 ) -> Path:
 	"""原子替换写入文本文件；失败时保留原文件，不留下临时文件。"""
-	target = Path(path)
+	from boss_agent_cli.services.private_files import ensure_private_directory, normalize_private_path
+
+	target = normalize_private_path(Path(path))
 	refuse_non_regular_target(target)
-	target.parent.mkdir(parents=True, exist_ok=True)
+	ensure_private_directory(target.parent)
 	temporary: Path | None = None
 	try:
 		# 与 json_files 同口径：临时名不含目标文件名，避免长文件名的 ENAMETOOLONG

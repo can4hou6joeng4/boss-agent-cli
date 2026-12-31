@@ -6,6 +6,7 @@ import re
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
+from boss_agent_cli.api.browser_urls import is_zhipin_url
 from boss_agent_cli.api.endpoints import CODE_ACCOUNT_RESTRICTED, CODE_IP_RESTRICTED, CODE_STOKEN_EXPIRED
 
 def is_platform_success_code(value: Any) -> bool:
@@ -118,8 +119,7 @@ def is_security_verification_response(*, url: str = "", content_type: str = "", 
 	body = _text(body)
 	try:
 		parts = urlsplit(url)
-		host = parts.hostname or ""
-		is_platform_host = not parts.netloc or host == "zhipin.com" or host.endswith(".zhipin.com")
+		is_platform_host = not parts.netloc or is_zhipin_url(url)
 		if is_platform_host and parts.path.rstrip("/") in (
 			"/web/passport/zp/verify.html", "/web/passport/zp/security.html"
 		):
@@ -146,8 +146,7 @@ def platform_risk_page_response(*, url: str = "", content_type: str = "", body: 
 	restricted = False
 	try:
 		parts = urlsplit(url)
-		host = parts.hostname or ""
-		if (not parts.netloc or host == "zhipin.com" or host.endswith(".zhipin.com")) and parts.path.rstrip("/") == "/web/passport/zp/403.html":
+		if (not parts.netloc or is_zhipin_url(url)) and parts.path.rstrip("/") == "/web/passport/zp/403.html":
 			restricted = True
 			values = parse_qs(parts.query, keep_blank_values=True).get("code", [])
 			candidate = normalize_risk_code(values[0]) if len(values) == 1 else None
