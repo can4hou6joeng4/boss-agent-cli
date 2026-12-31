@@ -36,7 +36,9 @@ from boss_agent_cli.search_filters import (
 	detail_filter_max_pages,
 	ensure_supported_city,
 	ensure_text_encodable,
+	filter_jobs_by_company,
 	parse_boss_search_url,
+	parse_company_filters,
 	resolve_active_level,
 	resolve_search_code_params,
 	resolve_welfare_keywords,
@@ -161,6 +163,7 @@ class _NextPageParams(NamedTuple):
 	scale: str | None
 	stage: str | None
 	job_type: str | None
+	exclude_company: str | None
 	no_cache: bool
 	with_score: bool
 	sort_mode: str
@@ -196,6 +199,7 @@ def _build_next_page_command(ctx: click.Context, *, page: int, params: _NextPage
 		("--scale", params.scale),
 		("--stage", params.stage),
 		("--job-type", params.job_type),
+		("--exclude-company", params.exclude_company),
 	):
 		if value:
 			argv.extend([flag, str(value)])
@@ -273,6 +277,11 @@ def _progress_title(criteria: SearchFilterCriteria, welfare_conditions: Any, act
 @click.option("--scale", default=None, help="公司规模（如 100-499人），支持逗号分隔多选")
 @click.option("--stage", default=None, help="融资阶段（如 已上市、A轮），支持逗号分隔多选")
 @click.option("--job-type", default=None, help="职位类型（全职/兼职/实习），支持逗号分隔多选")
+@click.option(
+	"--exclude-company",
+	default=None,
+	help="本地排除公司名包含关键词的职位，支持英文逗号、中文逗号或顿号分隔多个（不区分大小写）",
+)
 @click.option("--welfare", default=None, help="福利筛选（如 双休、五险一金），会逐个检查职位详情")
 @click.option(
 	"--active",
@@ -298,6 +307,7 @@ def search_cmd(
 	scale: str | None,
 	stage: str | None,
 	job_type: str | None,
+	exclude_company: str | None,
 	welfare: str | None,
 	active: str | None,
 	page: int,
@@ -331,6 +341,11 @@ def search_cmd(
 			),
 			hints={"next_actions": [_hint_command(ctx, "search <关键词>")]},
 		)
+		return
+	try:
+		exclude_companies = parse_company_filters(exclude_company)
+	except ValueError as exc:
+		emit_filter_error(ctx, "search", exc)
 		return
 	# 纯空白的 query 与空串等价：`boss search " "` 能绕过下面的「未提供 query」
 	# 检查，进入一次没有关键词的搜索——既消耗请求预算，也把账号放在更宽的风控面里。
@@ -569,6 +584,7 @@ def search_cmd(
 		scale=scale,
 		stage=stage,
 		job_type=job_type,
+		exclude_company=exclude_company,
 		no_cache=no_cache,
 		with_score=with_score,
 		sort_mode=sort_mode,
@@ -579,8 +595,9 @@ def search_cmd(
 	account = account_scope(auth)
 
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
-		# 有福利 / 活跃度筛选时跳过缓存（需要逐个查详情，活跃度也会变）
-		if not detail_filter and not no_cache and not with_score:
+		# 有福利 / 活跃度筛选时跳过缓存（需要逐个查详情，活跃度也会变）；
+		# 排除公司是本地过滤，命中旧的全量缓存会绕过过滤，因此同样跳过读取。
+		if not detail_filter and not no_cache and not with_score and not exclude_companies:
 			search_params = {
 				"cache_schema": _SEARCH_CACHE_SCHEMA,
 				"query": query, "city": city, "salary": salary,
@@ -721,6 +738,8 @@ def search_cmd(
 			# 评分已在 execute_candidate_search 内完成（与向导共用，Issue #2665）。
 			items = pipeline_result.items
 			cache_items = items
+			if exclude_companies:
+				items = filter_jobs_by_company(items, exclude_companies)
 			output_items = _sort_search_items(items, sort_mode)
 			# 页码与 has_more 都取平台证据；管线扫描多页时从 last_page 回退，
 			# 不能停留在起始请求页（Issue #3118）。test double 没有新字段时，

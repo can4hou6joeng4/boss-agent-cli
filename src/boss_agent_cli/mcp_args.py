@@ -65,6 +65,9 @@ _EXPLICIT_EMPTY_KEYS: frozenset[tuple[str, str]] = frozenset(
 		("search", "welfare"),
 		("search", "active"),
 		("search", "job_type"),
+		# CLI 在请求平台前拒绝显式空的 --exclude-company（Issue #2615 同类）：
+		# 映射层吞掉空串会让调用方以为排除已生效。
+		("search", "exclude_company"),
 		# 三个 AI 命令对显式空简历名有 INVALID_PARAM 诊断（Issue #1951）：
 		# 映射层丢弃空串会让调用方以为指定的简历生效，实际按「未指定」生成
 		# （Issue #2176）。
@@ -337,6 +340,7 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 			for opt in ("city", "salary", "experience", "education", "industry", "scale", "stage", "welfare", "active"):
 				_optional(args, f"--{opt}", opt, arguments, command=name)
 			_optional(args, "--job-type", "job_type", arguments, command=name)
+			_optional(args, "--exclude-company", "exclude_company", arguments, command=name)
 			if "page" in arguments:
 				args.extend(_option_pair("--page", str(arguments["page"])))
 			if arguments.get("no_cache"):

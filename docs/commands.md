@@ -113,7 +113,7 @@ pbpaste | boss login --curl-file -
 
 | 命令 | 说明 |
 |------|------|
-| `boss search <query>` | 搜索职位（支持 `--url` 网页筛选、逗号多选、`--welfare` 筛选、`--active` HR 活跃度筛选、`--sort score` 本地排序、`--preset` 预设） |
+| `boss search <query>` | 搜索职位（支持 `--url` 网页筛选、逗号多选、`--welfare` 筛选、`--active` HR 活跃度筛选、`--exclude-company` 本地排除公司、`--sort score` 本地排序、`--preset` 预设） |
 | `boss recommend` | 获取个性化推荐职位 |
 | `boss detail <security_id>` | 职位详情（`--job-id` 走快速通道；`--share-text` 附加纯文本分享卡） |
 | `boss show <#>` | 按编号查看上次搜索结果 |
@@ -127,9 +127,9 @@ pbpaste | boss login --curl-file -
 
 `search` 与 `recommend` 同一口径：信封 `pagination.has_more` 只在平台返回布尔 `hasMore` 时是 `true` / `false`，缺失或类型不明确时为 `null`、`has_more_source=unknown`，并在 `hints.operator_actions` 说明不能仅凭本页条数判断是否还有结果。`pagination.page` 优先使用平台响应里的有效 `page`（管线扫描多页时取最后扫描页），否则回显并钳制请求页；信封、下一页命令、索引快照与向导 `candidate_search` 步骤同源（Issue #3118）。`total_kind=returned_page_count`。向导 `candidate_search` 步骤的内嵌分页结构相同。
 
-`search` 的下一页命令（信封 `hints.next_actions` 与终端 `more:` 提示是同一条）保留本次调用生效的全部条件：位置参数关键词、`--url`、城市 / 薪资 / 经验 / 学历 / 行业 / 规模 / 融资阶段 / 职位类型、`--with-score`、`--sort score`、`--no-cache`，只把 `--page` 换成 N+1（N 是上面的有效页码，而不是本次请求页）；`--preset` 展开成等价的显式筛选。所有值按 POSIX shell 规则转义，可直接复制执行。带 `--welfare` / `--active` 的搜索需要逐个查详情，分页语义不同，不提供下一页提示。
+`search` 的下一页命令（信封 `hints.next_actions` 与终端 `more:` 提示是同一条）保留本次调用生效的全部条件：位置参数关键词、`--url`、城市 / 薪资 / 经验 / 学历 / 行业 / 规模 / 融资阶段 / 职位类型、`--exclude-company`、`--with-score`、`--sort score`、`--no-cache`，只把 `--page` 换成 N+1（N 是上面的有效页码，而不是本次请求页）；`--preset` 展开成等价的显式筛选。所有值按 POSIX shell 规则转义，可直接复制执行。带 `--welfare` / `--active` 的搜索需要逐个查详情，分页语义不同，不提供下一页提示。
 
-`search` 与 `preset` 的全部后继命令（`detail` / `apply` / `greet`、翻页、`preset list` / `preset add` / `preset remove`）都保留本次调用的 `--data-dir` 与平台，并按 shell 参数转义，照抄即可在同一数据目录里执行。搜索缓存只保存结果与分页证据，不保存 `hints`：命中时按本次调用参数重建提示，缓存键不含 `--sort`，未排序的调用也不会拿到上一次 `--sort score` 的翻页命令。
+`search` 与 `preset` 的全部后继命令（`detail` / `apply` / `greet`、翻页、`preset list` / `preset add` / `preset remove`）都保留本次调用的 `--data-dir` 与平台，并按 shell 参数转义，照抄即可在同一数据目录里执行。搜索缓存只保存结果与分页证据，不保存 `hints`：命中时按本次调用参数重建提示，缓存键不含 `--sort`，未排序的调用也不会拿到上一次 `--sort score` 的翻页命令。带 `--exclude-company` 的调用跳过读取旧缓存，避免命中全量缓存而绕过本地过滤；写入仍保存未过滤的完整结果，之后的普通搜索可正常命中。
 
 `recommend`、`show`、`detail` 的后继操作与错误恢复指引也保留原 `--data-dir` 与平台。`search`（包括缓存命中）和 `recommend` 的终端表尾使用同一目录的 `show` 命令；详情页的投递、打招呼提示同样沿用该目录。路径中的空格、引号或 Rich 标签按字面保留，复制执行时仍指向同一登录态与索引。
 
@@ -488,12 +488,15 @@ boss search "golang" \
   --stage 已上市 \          # 融资阶段
   --welfare "双休,五险一金" \ # 福利筛选（AND 逻辑）
   --active 3d \             # HR 活跃度下限（也认 3day、3日）
+  --exclude-company "外包,人才派遣" \ # 本地排除公司名包含关键词的职位
   --sort score              # 按本地 match_score 降序
 ```
 
 `--salary` 使用平台薪资档位（如 `10-20K`、`20-50K`）。本地预筛与匹配评分解析职位薪资和期望区间时，`10k-20k`、`10K-20K` 等双侧带 K 的写法会按完整区间解析，也支持日薪 `200-300元/天`、`￥150-200/天`、`150元/天`、`日薪150-200` 等格式；日薪按每月 22 个工作日折算为月薪 K（日薪元 × 22 / 1000），例如 `200-300元/天` 折算为 `4.4-6.6K`。
 
 `--experience` 支持逗号分隔多选，并识别常见别名：`应届生`、`应届毕业生`、`在校/应届` 与 `应届` 等价；`1年以下` 同 `1年以内`；`不限` 同 `经验不限`。`在校生` 解析为平台码 `108`（与平台筛选一致），本地经验阈值比较时按应届档位处理。未知标签仍返回参数错误并提示可选值。
+
+`--exclude-company` 是本地结果过滤，不会拼进平台搜索请求：支持英文逗号、中文逗号或顿号分隔多个公司名，拆分后去除首尾空白、忽略空项并按不区分大小写去重。只检查结果的 `company` 字段（必须为字符串；缺失、`null` 或非字符串不匹配也不报错），使用 Unicode casefold 做子串匹配，任一排除词命中即剔除，不做拼音或别名匹配。过滤在排序、写索引快照、通知与分页计数之前完成，`pagination.total`、终端表格和索引快照都只包含过滤后的结果。显式传入选项但没有非空公司名（如空串、纯空白或只有分隔符）返回 `INVALID_PARAM`；不传该选项时行为与缓存键保持原样。
 
 也可以先在 BOSS 直聘网页上手动选好筛选条件，再复制搜索页 URL 给 CLI：
 
