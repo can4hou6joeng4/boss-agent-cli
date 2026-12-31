@@ -276,6 +276,11 @@ SCHEMA_DATA = {
 					"default": "",
 					"description": "列表项 ID（可选，从 search/recommend 结果的 lid 字段获取，提高匹配精度）",
 				},
+				"--share-text": {
+					"type": "bool",
+					"default": False,
+					"description": "在成功结果的 data 中附加 share_text 字段（完整职位纯文本分享卡，仅含有效字段；默认关闭）",
+				},
 			},
 		},
 		"greet": {

@@ -413,6 +413,8 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 				args.extend(_option_pair("--job-id", arguments["job_id"]))
 			if arguments.get("lid"):
 				args.extend(_option_pair("--lid", str(arguments["lid"])))
+			if arguments.get("share_text") is True:
+				args.append("--share-text")
 			return (_literal_positionals(args))[len(route):]
 
 		return InvocationPlan(route, render_tail)

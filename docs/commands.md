@@ -115,11 +115,13 @@ pbpaste | boss login --curl-file -
 |------|------|
 | `boss search <query>` | 搜索职位（支持 `--url` 网页筛选、逗号多选、`--welfare` 筛选、`--active` HR 活跃度筛选、`--sort score` 本地排序、`--preset` 预设） |
 | `boss recommend` | 获取个性化推荐职位 |
-| `boss detail <security_id>` | 职位详情（`--job-id` 走快速通道） |
+| `boss detail <security_id>` | 职位详情（`--job-id` 走快速通道；`--share-text` 附加纯文本分享卡） |
 | `boss show <#>` | 按编号查看上次搜索结果 |
 | `boss cities` | 44 个支持城市（含不限城市的「全国」） |
 
 `boss detail` 输出的 `data` 含 `company_info` 对象，固定三个字符串字段：`industry`（行业）、`scale`（规模）、`stage`（融资阶段），分别归一自平台 `brandComInfo` 的 `industryName` / `scaleName` / `stageName`。字段缺失、类型漂移或纯空白时为空串，三个键始终存在；浏览器 `job_card` 兜底通道也输出同一形状，卡片未携带公司字段时三键均为空串，复用该映射的 `show` 与向导详情同样输出 `company_info`。TTY 详情面板仅在字段非空时展示 `industry` / `scale` / `stage`。
+
+`boss detail --share-text` 在成功结果的 `data` 中附加 `share_text` 字符串：按固定中文标签逐行输出有效字段（职位、公司、薪资、地点、条件、技能、招聘人、工作地址、完整描述、职位链接），薪资为空或 `面议`、缺少可用 `job_id` 等字段整行省略；描述不截断并清洗终端控制字符，不输出 `security_id` / `lid` 等内部标识。默认关闭时输出与之前一致；TTY 下以独立的 `share text` 面板展示。MCP `boss_detail` 同步提供布尔参数 `share_text`。
 
 `recommend` 的 `pagination.has_more` 只在平台返回布尔 `hasMore` 时取 `true` 或 `false`；缺失或类型不明确时为 `null`，`has_more_source=unknown`，不会给出下一页执行提示。仅 `true` 提示翻页；`false` 与 `null` 不触发额外探测。兼容字段 `total` 仍是本次返回条数，`total_kind=returned_page_count`，不代表全量职位数。下一页命令保留本次的 `--with-score`，翻页后仍返回 `match_score`。
 
