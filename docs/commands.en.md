@@ -481,6 +481,8 @@ Follow-up and argument-error recovery hints from `export` keep the current `--da
 3. Auto-paginate (up to 5 pages)
 4. Every result carries `welfare_match` explaining the match source and `match_score` for `--sort score` local sorting
 
+English keywords match on ASCII word boundaries (for example, `Go` does not match `Google`, `SQL` does not match `MySQL`, and `C++` does not match `C++Builder`), while Chinese keywords and keywords containing any non-ASCII character keep substring matching. Matching is case-sensitive.
+
 **HR activity filter (`--active`)**:
 
 Levels are `online` / `today` / `3d` / `week` / `2w` / `month` / `half-year`; aliases such as `3day`, `3日`, `本周`, `两周` and `半年` also work. Platform texts are ranked as follows, and only jobs at or above the chosen level are kept:
