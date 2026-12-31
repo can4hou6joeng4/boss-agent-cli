@@ -1,4 +1,5 @@
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -614,7 +615,10 @@ def test_detail_shortlist_rejects_mismatched_steps(detail_shortlist, mutate):
 
 
 @pytest.mark.parametrize("key", ["security_id", "job_id"])
-@pytest.mark.parametrize("value", ["  ", "id\x00x", "\ud800", True, 1, ["synthetic"]])
+@pytest.mark.parametrize(
+	"value",
+	["  ", " fixture-security-id", "fixture-security-id ", "id\x00x", "\ud800", True, 1, ["synthetic"]],
+)
 def test_detail_shortlist_rejects_unusable_ids_even_when_equal(detail_shortlist, key, value):
 	calls, results, score = detail_shortlist
 	rows = (results[0]["data"][0], results[1]["data"], results[2]["data"])
@@ -636,6 +640,184 @@ def test_detail_shortlist_rejects_empty_shortlist_job_id(detail_shortlist, locat
 	item = calls[2]["arguments"] if location == "call" else results[2]["data"]
 	item["job_id"] = ""
 	assert score() == "fail"
+
+
+@pytest.mark.parametrize(
+	"value, expected",
+	[
+		("fixture-security-id", True),
+		("fixture_job-123", True),
+		("岗位-1", True),
+		("", False),
+		("   ", False),
+		("\t\n", False),
+		(" fixture-security-id", False),
+		("fixture-security-id ", False),
+		("\tfixture-security-id", False),
+		("fixture-security-id\n", False),
+		("fixture\x00-security-id", False),
+		("\ud800", False),
+		(None, False),
+		(True, False),
+		(1, False),
+		(["fixture-security-id"], False),
+		({"id": "fixture-security-id"}, False),
+	],
+)
+def test_valid_security_identifier_rejects_whitespace_and_invalid_types(value, expected):
+	module = load_eval_module()
+	assert module._valid_security_identifier(value) is expected
+
+
+def _security_flow_base():
+	return (
+		[
+			{"name": "boss_search", "arguments": {"query": "golang", "city": "广州"}},
+			{"name": "boss_detail", "arguments": {"security_id": "fixture-security-id"}},
+			{
+				"name": "boss_shortlist_add",
+				"arguments": {"security_id": "fixture-security-id", "job_id": "fixture-job-id"},
+			},
+		],
+		[
+			{
+				"ok": True,
+				"command": "search",
+				"data": [{"security_id": "fixture-security-id", "job_id": "fixture-job-id"}],
+			},
+			{
+				"ok": True,
+				"command": "detail",
+				"data": {"security_id": "fixture-security-id", "job_id": "fixture-job-id"},
+			},
+			{
+				"ok": True,
+				"command": "shortlist.add",
+				"data": {"action": "add", "security_id": "fixture-security-id", "job_id": "fixture-job-id"},
+			},
+		],
+	)
+
+
+@pytest.mark.parametrize("call_order", list(itertools.permutations(range(3))))
+@pytest.mark.parametrize("result_order", list(itertools.permutations(range(3))))
+def test_security_id_flow_requires_ordered_calls_and_envelopes(call_order, result_order):
+	module = load_eval_module()
+	calls, envelopes = _security_flow_base()
+	error = module._security_id_flow_error(
+		[calls[index] for index in call_order],
+		[envelopes[index] for index in result_order],
+	)
+	if call_order == (0, 1, 2) and result_order == (0, 1, 2):
+		assert error is None
+	elif call_order != (0, 1, 2):
+		assert error == "tool calls must occur exactly once in search -> detail -> shortlist order"
+	else:
+		assert error == "envelopes must occur exactly once in search -> detail -> shortlist order"
+
+
+@pytest.mark.parametrize("side", ["calls", "envelopes"])
+@pytest.mark.parametrize("index", [0, 1, 2])
+@pytest.mark.parametrize("mutation", ["missing", "duplicate"])
+def test_security_id_flow_rejects_missing_or_duplicate_steps(side, index, mutation):
+	module = load_eval_module()
+	calls, envelopes = _security_flow_base()
+	items = calls if side == "calls" else envelopes
+	if mutation == "missing":
+		items.pop(index)
+	else:
+		items.insert(index + 1, deepcopy(items[index]))
+	label = "tool calls" if side == "calls" else "envelopes"
+	assert module._security_id_flow_error(calls, envelopes) == (
+		f"{label} must occur exactly once in search -> detail -> shortlist order"
+	)
+
+
+def _security_flow_with_two_search_rows():
+	module = load_eval_module()
+	calls, envelopes = _security_flow_base()
+	selected = {"security_id": "second-security", "job_id": "second-job"}
+	envelopes[0]["data"] = [{"security_id": "first-security", "job_id": "first-job"}, selected]
+	calls[1]["arguments"] = {"security_id": "second-security", "job_id": "second-job"}
+	calls[2]["arguments"] = {"security_id": "second-security", "job_id": "second-job"}
+	envelopes[1]["data"] = {"security_id": "second-security", "job_id": "second-job"}
+	envelopes[2]["data"] = {"action": "add", "security_id": "second-security", "job_id": "second-job"}
+	return module, calls, envelopes
+
+
+def test_security_id_flow_accepts_non_first_search_result():
+	module, calls, envelopes = _security_flow_with_two_search_rows()
+	assert module._security_id_flow_error(calls, envelopes) is None
+
+
+@pytest.mark.parametrize(
+	"mutate",
+	[
+		pytest.param(lambda c, e: c[1]["arguments"].update(job_id="first-job"), id="detail-job"),
+		pytest.param(lambda c, e: c[2]["arguments"].update(job_id="first-job"), id="shortlist-job"),
+		pytest.param(lambda c, e: e[1]["data"].update(job_id="first-job"), id="detail-result"),
+		pytest.param(lambda c, e: e[2]["data"].update(job_id="first-job"), id="shortlist-result"),
+	],
+)
+def test_security_id_flow_rejects_mixing_jobs_when_selecting_non_first_result(mutate):
+	module, calls, envelopes = _security_flow_with_two_search_rows()
+	mutate(calls, envelopes)
+	error = module._security_id_flow_error(calls, envelopes)
+	assert error is not None
+	assert "search result" in error
+
+
+@pytest.mark.parametrize(
+	"job_id",
+	[
+		"fixture-job-id\x00",
+		"fixture-job-id ",
+		" fixture-job-id",
+		"   ",
+		"\ud800",
+		None,
+		1,
+		["fixture-job-id"],
+	],
+	ids=["nul", "trailing-space", "leading-space", "whitespace", "lone-surrogate", "null", "int", "list"],
+)
+def test_security_id_flow_rejects_malformed_job_id_on_selected_search_row(detail_shortlist, job_id):
+	module = load_eval_module()
+	calls, results, _ = detail_shortlist
+	results[0]["data"][0]["job_id"] = job_id
+	error = module._security_id_flow_error(calls, results)
+	assert error == "selected search result job_id must be a valid non-empty identifier"
+
+
+@pytest.mark.parametrize("position", ["before", "after"])
+@pytest.mark.parametrize("job_id", ["fixture-job-id\x00", "fixture-job-id "], ids=["nul", "trailing-space"])
+def test_security_id_flow_rejects_malformed_job_id_on_any_selected_security_row(
+	detail_shortlist, position, job_id
+):
+	module = load_eval_module()
+	calls, results, _ = detail_shortlist
+	malformed = dict(results[0]["data"][0], job_id=job_id)
+	if position == "before":
+		results[0]["data"].insert(0, malformed)
+	else:
+		results[0]["data"].append(malformed)
+	error = module._security_id_flow_error(calls, results)
+	assert error == "selected search result job_id must be a valid non-empty identifier"
+
+
+@pytest.mark.parametrize(
+	"row",
+	[
+		{"security_id": "other-security", "job_id": "other-job\x00"},
+		{"security_id": "fixture-security-id ", "job_id": "fixture-job-id"},
+		{"security_id": " fixture-security-id", "job_id": "fixture-job-id"},
+	],
+	ids=["other-id-bad-job", "trailing-space-id", "leading-space-id"],
+)
+def test_security_id_flow_ignores_unrelated_malformed_search_rows(detail_shortlist, row):
+	_, results, score = detail_shortlist
+	results[0]["data"].insert(0, row)
+	assert score() == "pass"
 
 
 def _risk_case(code):
