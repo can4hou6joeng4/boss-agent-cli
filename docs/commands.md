@@ -191,12 +191,14 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 
 | 命令 | 说明 |
 |------|------|
-| `boss greet <sid> <jid>` | 向指定招聘者打招呼；重复记录返回 `ALREADY_GREETED`；请求派发前失败（未登录、代理配置非法、首页导航失败、浏览器内核缺失）会释放本地预约，修复后可重试 |
-| `boss batch-greet <query>` | 搜索后按显式 `--count` 批量打招呼，支持 `--dry-run`、`--message <文本>` 自定义招呼语、`--exclude-keyword` 本地排除标题关键词与 `--skip-direct-post` 跳过 ATS 直投岗位；命中 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` 立即停批并返回 `ok:false`，已成功项随 `error.details.greeted` 带回；单条招呼结果未确认（`ACTION_UNCONFIRMED`，请求已发出但响应中断）同样立即停批，返回 `ok:false` 且 `error.details` 带 `outcome_unknown: true` / `replay_safe: false`，不自动重发 |
+| `boss greet <sid> <jid>` | 向指定招聘者打招呼；重复记录返回 `ALREADY_GREETED`；受本地配置 `daily_greet_limit` 每日上限约束（默认 `0` 不限制），达到上限时在发起平台请求前返回 `LOCAL_GREET_LIMIT`（`error.details` 含 `limit` / `used` / `outcome_unknown: false` / `request_sent: false`）；请求派发前失败（未登录、代理配置非法、首页导航失败、浏览器内核缺失）会释放本地预约，修复后可重试 |
+| `boss batch-greet <query>` | 搜索后按显式 `--count` 批量打招呼，支持 `--dry-run`、`--message <文本>` 自定义招呼语、`--exclude-keyword` 本地排除标题关键词与 `--skip-direct-post` 跳过 ATS 直投岗位；受 `daily_greet_limit` 约束：开始前已达上限时不发任何请求并返回 `LOCAL_GREET_LIMIT`，剩余额度不足时只发送额度内候选，超出候选记入 `skipped` 并注明本地每日上限；`--dry-run` 不受上限限制且不计数；命中 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` 立即停批并返回 `ok:false`，已成功项随 `error.details.greeted` 带回；单条招呼结果未确认（`ACTION_UNCONFIRMED`，请求已发出但响应中断）同样立即停批，返回 `ok:false` 且 `error.details` 带 `outcome_unknown: true` / `replay_safe: false`，不自动重发 |
 | `boss apply <sid> <jid>` | 发起投递或立即沟通；重复记录返回 `ALREADY_APPLIED`；派发前失败与 `greet` 同样释放预约 |
 | `boss exchange <uid-or-sid>` | 请求交换手机号或微信；优先使用 `boss chat` 输出的稳定 `uid` |
 
-`batch-greet --dry-run` 的执行提示保留本次数据目录以及显式给出的 `--browser-source` / `--cdp-url` / `--delay`、`--message`、`--exclude-keyword`、`--skip-direct-post`，只去掉 `--dry-run`；照提示执行时使用的登录态、去重缓存、浏览器通道与节流区间与预览一致。自定义消息等自由文本按 shell 参数转义，复制即可重放。结果中的 `skipped`（以及 `skipped_count`）列出未进入发送环节的岗位与 `reason`（本地筛选命中、ATS 直投、已在本地招呼记录中或标识无效），`--dry-run` 同样可见，且被跳过的岗位不会写入招呼记录。
+`batch-greet --dry-run` 的执行提示保留本次数据目录以及显式给出的 `--browser-source` / `--cdp-url` / `--delay`、`--message`、`--exclude-keyword`、`--skip-direct-post`，只去掉 `--dry-run`；照提示执行时使用的登录态、去重缓存、浏览器通道与节流区间与预览一致。自定义消息等自由文本按 shell 参数转义，复制即可重放。结果中的 `skipped`（以及 `skipped_count`）列出未进入发送环节的岗位与 `reason`（本地筛选命中、ATS 直投、已在本地招呼记录中、超出本地每日上限或标识无效），`--dry-run` 同样可见，且被跳过的岗位不会写入招呼记录。
+
+本地每日打招呼上限按本地时区当天 00:00 至当前时间统计本地招呼记录中的已成功招呼数，`daily_greet_limit` 为 `0` 表示不限制。达到上限时 `greet` 与 `batch-greet` 都不会发出平台请求（`batch-greet` 在搜索前拒绝），返回可恢复错误码 `LOCAL_GREET_LIMIT`，错误详情带 `limit`、`used`、`outcome_unknown: false` 与 `request_sent: false`，恢复指引提示按本地日历日明日再试或提高 `daily_greet_limit`。`batch-greet` 在剩余额度小于选中数量时只对额度内候选发送，超出部分进入 `skipped`（`reason` 说明本地每日上限），`skipped_count` 与实际跳过条数一致。`--dry-run` 不实际发送、不受本地上限限制，也不计入当日招呼数。向导的 `greet` goal（`candidate_greet` 动作）复用同一本地上限：达到上限时不会构造平台或发出请求，workflow 以可恢复错误 `LOCAL_GREET_LIMIT` 保存失败检查点（不自动重试、不写招呼记录）。
 
 `batch-greet` 的投递前本地筛选不会发送给平台：`--exclude-keyword` 支持逗号分隔多个关键词，对职位标题做大小写不敏感子串匹配（如 `--exclude-keyword 外包,驻场`）；`--skip-direct-post` 仅在平台原始字段 `atsDirectPost` 严格为布尔 `true` 时跳过，缺失、`false`、字符串 `"true"` 或 `1` 都不会误杀。两者都在本地预过滤、预约与 `--count` 截断之前生效。例如：
 
@@ -453,6 +455,7 @@ boss --platform zhipin config set platform zhipin
 | `request_max_per_minute` | `20` | 共享滑动 60 秒窗口内的主动操作上限，必须为正整数 |
 | `request_wait_timeout` | `120.0` | 每次申请执行锁、节流、预算和冷却的总等待上限（秒）；workflow 截止时间更早时优先停止。实际生效值不低于「`request_delay` 上限 + 15 秒」，显式调小也不会让刻意节流必然超时 |
 | `request_budget_dir` | `null` | 默认使用当前 `data_dir`；绝对路径可将多个数据目录显式加入同一预算组 |
+| `daily_greet_limit` | `0` | 本地每日打招呼上限；`0` 表示不限制，必须为非负整数。按本地时区日历日统计已成功招呼数，达到上限时 `greet` / `batch-greet` 返回 `LOCAL_GREET_LIMIT`，向导 `greet` goal 在发送前失败并保存检查点 |
 
 如多个本地任务需要共用一组限制，可先配置组目录，再将成员指向它：
 
@@ -468,7 +471,7 @@ HTTP `429` 或业务 code `9` 会保存共享冷却，支持 `Retry-After` 的�
 
 计量覆盖接入预算的 HTTP dispatch、浏览器 fetch / 首页导航 / 招聘者前端动作、附件下载，以及 crawl 的导航、分页动作、页面 fetch 和 CDP fallback；不同尝试分别计数。这是主动操作预算：一个页面动作可能产生多条网站请求，浏览器自主资源、轮询、自动重定向和认证启动内部请求未逐包计量，也不会按公网 IP 自动发现或合并其他进程。该机制限制本地负载，不保证平台接受访问，也不解除平台封禁。
 
-`--delay`、`request_delay` 和 `batch_greet_delay` 必须是有限数值且满足 `0 <= 下限 <= 上限`；非法预算配置返回 `INVALID_PARAM`，不会写入配置文件。`config set` 对 `request_delay` / `batch_greet_delay` 同时接受逗号写法（`boss config set request_delay 60,120`）与数组写法（`boss config set request_delay "[60, 120]"`，即 `config get` / `config list` 展示的形式），读到的值可以原样写回。已有非法配置仍可通过 `config set/reset` 修复。显式 `--delay ""` / `--cdp-url ""` 同样按参数错误拒绝，不会回落到配置文件；只有省略选项时才使用已保存的值。
+`--delay`、`request_delay` 和 `batch_greet_delay` 必须是有限数值且满足 `0 <= 下限 <= 上限`；`daily_greet_limit` 必须是非负整数（拒绝负数、布尔值、小数或字符串）；非法配置返回 `INVALID_PARAM`，不会写入配置文件。`config set` 对 `request_delay` / `batch_greet_delay` 同时接受逗号写法（`boss config set request_delay 60,120`）与数组写法（`boss config set request_delay "[60, 120]"`，即 `config get` / `config list` 展示的形式），读到的值可以原样写回。已有非法配置仍可通过 `config set/reset` 修复。显式 `--delay ""` / `--cdp-url ""` 同样按参数错误拒绝，不会回落到配置文件；只有省略选项时才使用已保存的值。
 
 ## 搜索筛选参数详解
 

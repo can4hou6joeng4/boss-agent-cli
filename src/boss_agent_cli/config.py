@@ -48,6 +48,7 @@ DEFAULTS: dict[str, Any] = {
 	"request_max_per_minute": 20,
 	"request_wait_timeout": 120.0,
 	"batch_greet_delay": [2.0, 5.0],
+	"daily_greet_limit": 0,
 	"log_level": "error",
 	"cdp_url": None,
 	"browser_source": "auto",
@@ -141,6 +142,9 @@ def validate_request_config(cfg: dict[str, Any]) -> None:
 	limit = cfg.get("request_max_per_minute", DEFAULTS["request_max_per_minute"])
 	if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
 		raise ValueError("request_max_per_minute 必须是正整数")
+	daily_limit = cfg.get("daily_greet_limit", DEFAULTS["daily_greet_limit"])
+	if isinstance(daily_limit, bool) or not isinstance(daily_limit, int) or daily_limit < 0:
+		raise ValueError("daily_greet_limit 必须是非负整数")
 	seconds = cfg.get("request_wait_timeout", DEFAULTS["request_wait_timeout"])
 	if not _finite_number(seconds) or seconds <= 0:
 		raise ValueError("request_wait_timeout 必须是有限正数")

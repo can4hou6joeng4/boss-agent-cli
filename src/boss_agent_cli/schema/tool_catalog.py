@@ -288,7 +288,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_greet",
-			description="向招聘者打招呼。需要 security_id 和 job_id。",
+			description="向招聘者打招呼。需要 security_id 和 job_id；受本地 daily_greet_limit 每日上限约束（0 表示不限制），达到上限返回 LOCAL_GREET_LIMIT 且不发出请求。",
 			input_schema={
 				"type": "object",
 				"properties": {
@@ -443,7 +443,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_batch_greet",
-			description="搜索后批量打招呼（上限 10）；支持关键词、城市、薪资、经验、学历、行业、规模、阶段与职位类型筛选，未传 limit 时默认最多 5 个",
+			description="搜索后批量打招呼（上限 10）；支持关键词、城市、薪资、经验、学历、行业、规模、阶段与职位类型筛选，未传 limit 时默认最多 5 个；受本地 daily_greet_limit 每日上限约束（0 表示不限制），超出额度的候选记入 skipped",
 			input_schema={
 				"type": "object",
 				"properties": {

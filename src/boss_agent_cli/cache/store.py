@@ -12,6 +12,7 @@ from types import TracebackType
 from typing import Any, Literal, NoReturn, TypeVar, cast, overload
 
 from boss_agent_cli.services.job_identity import deduplicate_job_result
+from boss_agent_cli.services.local_day import count_greeted_since as _count_greeted_since
 from boss_agent_cli.output import json_safe_value
 from boss_agent_cli.services.text_files import is_utf8_encodable, sanitize_surrogates
 from boss_agent_cli.services.private_files import (
@@ -1974,6 +1975,17 @@ class CacheStore:
 			(_text_key(account), _text_key(job_id), _text_key(security_id), time.time()),
 		)
 		self._conn.commit()
+
+	def count_greeted_since(self, since_ts: float) -> int:
+		"""统计 ``since_ts`` 之后成功打招呼的本地记录数（只读快照）。"""
+		if self._conn.in_transaction:
+			# 已在显式事务（例如 CacheStore.transaction()）中：与当前写入共享快照。
+			return _count_greeted_since(self._conn, since_ts)
+		self._conn.execute("BEGIN")
+		try:
+			return _count_greeted_since(self._conn, since_ts)
+		finally:
+			self._conn.rollback()
 
 	def get_search(self, params: dict[str, Any]) -> str | None:
 		key = self._make_search_key(params)

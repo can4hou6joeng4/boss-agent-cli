@@ -407,6 +407,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `CACHE_BUSY` | 本地缓存库 `cache/boss_agent.db` 正被其他连接写入（`database is locked`），SQLite busy timeout 内拿不到写锁 | 等待占用缓存的 boss 命令或程序结束写入后重试；库文件本身完好，不需要删除，平台数据不受影响。持续出现时检查是否有残留的 boss 后台任务 |
 | `ALREADY_APPLIED` | 已发起过投递 / 立即沟通 | 跳过；用 `boss me --section deliver` 查看投递记录，或用 `boss chat` 跟进 |
 | `GREET_LIMIT` | 今日次数用完 | 告知用户 |
+| `LOCAL_GREET_LIMIT` | 已达到本地每日打招呼上限（本地配置 `daily_greet_limit`，按本地时区日历日统计今日成功招呼），请求未发出 | 明日再试（按本地日历日），或提高配置 `daily_greet_limit`（如 `boss config set daily_greet_limit 20`；0 表示不限制）；`error.details` 含 `limit` / `used` / `outcome_unknown: false` / `request_sent: false`，`batch-greet` 超出额度的候选在 `skipped`；向导 `greet` goal 会在发送前停止并保存失败检查点 |
 | `NETWORK_ERROR` | 网络错误 | 重试 |
 | `UNKNOWN` | 平台返回了未识别的错误（无法按登录过期 / 限流 / 风控归类），写操作的响应无法证明动作没有发生 | 不自动重试：先在官方页面核对本次操作是否生效，用 `boss doctor` 检查登录态与网络，确认后再执行一次；仍失败请附上命令与 `error.message` 提交 issue。信封始终带 `replay_safe: false`；浏览器通道对写请求拿到非 JSON 响应时会直接归为 `ACTION_UNCONFIRMED` |
 | `INTERNAL_ERROR` | CLI 内部错误或平台返回了未预期的数据结构 | 不要重试；升级到最新版本，仍出现时附上命令与 error.message 提交 issue |

@@ -58,6 +58,22 @@ from boss_agent_cli.services.candidate_actions import (
 	settle_candidate_action,
 )
 from boss_agent_cli.services.job_identity import deduplicate_job_result
+from boss_agent_cli.services.local_day import (
+	local_greet_limit_details,
+	local_greet_limit_usage,
+)
+
+
+def _emit_local_greet_limit(
+	ctx: click.Context, command: str, *, limit: int, used: int
+) -> None:
+	handle_error_output(
+		ctx,
+		command,
+		code="LOCAL_GREET_LIMIT",
+		message="已达到本地每日打招呼上限",
+		details=local_greet_limit_details(limit, used),
+	)
 
 
 def _hint_command(ctx: click.Context, command: str) -> str:
@@ -146,6 +162,12 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
 		if cache.is_greeted(security_id, job_id=job_id, account=account):
 			_emit_already_greeted(ctx)
+			return
+
+		config = ctx.obj.get("config") if isinstance(ctx.obj, dict) else None
+		limit, used = local_greet_limit_usage(config, cache)
+		if limit > 0 and used >= limit:
+			_emit_local_greet_limit(ctx, "greet", limit=limit, used=used)
 			return
 
 		with get_platform_instance(ctx, auth) as platform:
@@ -507,6 +529,17 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 	account = account_scope(auth)
 
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
+		config = ctx.obj.get("config") if isinstance(ctx.obj, dict) else None
+		limit = 0
+		remaining: int | None = None
+		if not dry_run:
+			limit, used = local_greet_limit_usage(config, cache)
+			if limit > 0:
+				if used >= limit:
+					_emit_local_greet_limit(ctx, "batch-greet", limit=limit, used=used)
+					return
+				remaining = limit - used
+
 		with get_platform_instance(ctx, auth) as platform:
 			raw = platform.search_jobs(
 				query, city=city, salary=salary, experience=experience,
@@ -594,6 +627,15 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 					},
 				)
 				return
+
+			if remaining is not None and len(candidates) > remaining:
+				reason = (
+					f"超出本地每日打招呼上限（daily_greet_limit={limit}，"
+					f"今日已用 {limit - remaining}，本次剩余额度 {remaining}）"
+				)
+				for item in candidates[remaining:]:
+					skipped.append(_batch_greet_skipped_entry(item, reason))
+				candidates = candidates[:remaining]
 
 			results = []
 			stopped_reason = None

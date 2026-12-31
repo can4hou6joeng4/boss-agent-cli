@@ -69,6 +69,7 @@ from boss_agent_cli.services.contact_lookup import (
 	friend_uid,
 )
 from boss_agent_cli.services.friend_list_pages import collect_friend_list_page
+from boss_agent_cli.services.local_day import local_greet_limit_details, local_greet_limit_usage
 from boss_agent_cli.services.output_path import OutputPathProblem, inspect_output_path, prepare_output_path
 from boss_agent_cli.services.pagination import (
 	DEFAULT_EXPORT_COUNT,
@@ -1468,6 +1469,23 @@ def _candidate_detail(context: ActionContext, inputs: Mapping[str, Any], prior: 
 	return StepResult({"job": data, "result": data})
 
 
+def _raise_local_greet_limit(context: ActionContext, *, limit: int, used: int) -> NoReturn:
+	"""本地每日上限：请求与本地预约都未发生，按确定性失败落盘。"""
+	contract = ERROR_CODES["LOCAL_GREET_LIMIT"]
+	config_cmd = _hint_command(context, "config set daily_greet_limit 20")
+	raise WorkflowActionError(
+		"LOCAL_GREET_LIMIT",
+		"已达到本地每日打招呼上限",
+		recoverable=bool(contract["recoverable"]),
+		recovery_action=(
+			"明日再试（按本地日历日），或提高配置 daily_greet_limit"
+			f"（如 {config_cmd}；0 表示不限制）"
+		),
+		details=local_greet_limit_details(limit, used),
+		auto_retry=False,
+	)
+
+
 def _raise_local_state_write_failed(message: str, details: dict[str, Any]) -> NoReturn:
 	"""平台已确认成功、本地记账失败：不得回成可重试的 NETWORK_ERROR。"""
 	contract = ERROR_CODES["LOCAL_STATE_WRITE_FAILED"]
@@ -1591,6 +1609,10 @@ def _candidate_greet(context: ActionContext, inputs: Mapping[str, Any], prior: M
 	with CacheStore(context.data_dir / "cache" / "boss_agent.db") as cache:
 		if cache.is_greeted(security_id, job_id=job_id, account=account):
 			raise WorkflowActionError("ALREADY_GREETED", "已向该招聘者打过招呼")
+		limit, used = local_greet_limit_usage(context.config, cache)
+		if limit > 0 and used >= limit:
+			# 与 boss greet 同口径：本地预检拦截在平台调用与预约之前。
+			_raise_local_greet_limit(context, limit=limit, used=used)
 		with context.candidate_platform() as platform:
 			try:
 				data = run_candidate_action(
