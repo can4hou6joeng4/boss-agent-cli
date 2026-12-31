@@ -117,7 +117,7 @@ This is an alternative credential input, not a login/risk-control bypass or a co
 
 | Command | Description |
 |---------|-------------|
-| `boss search <query>` | Search jobs (`--url` web filters, comma multi-select, `--welfare` filtering, `--active` HR activity filtering, `--sort score` local sorting, `--preset`) |
+| `boss search <query>` | Search jobs (`--url` web filters, comma multi-select, `--welfare` filtering, `--active` HR activity filtering, `--exclude-company` local company exclusion, `--sort score` local sorting, `--preset`) |
 | `boss recommend` | Fetch personalized job recommendations |
 | `boss detail <security_id>` | Job detail (`--job-id` uses the fast path; `--share-text` adds a plain-text share card) |
 | `boss show <#>` | Re-view a numbered result from the last search |
@@ -131,9 +131,9 @@ This is an alternative credential input, not a login/risk-control bypass or a co
 
 `search` follows the same contract as `recommend`: the envelope `pagination.has_more` is `true` / `false` only when the platform returns a boolean `hasMore`; a missing or ambiguous value is `null` with `has_more_source=unknown`, and `hints.operator_actions` states that the page count alone cannot prove there are no more results. `pagination.page` uses a valid `page` from the platform response (the last scanned page when the pipeline scans several), otherwise it echoes and clamps the requested page; the envelope, next-page command, index snapshot and wizard `candidate_search` step share this evidence (Issue #3118). `total_kind=returned_page_count`. The wizard `candidate_search` step reports the same embedded pagination shape.
 
-For `search`, the next-page command (the same string in envelope `hints.next_actions` and the TTY `more:` hint) preserves every condition in effect: the positional query, `--url`, city / salary / experience / education / industry / scale / stage / job type, `--with-score`, `--sort score` and `--no-cache`, changing only `--page` to N+1 (N is the effective page above, not the requested page); `--preset` is expanded into the equivalent explicit filters. Values are POSIX-shell quoted and can be pasted verbatim. Searches with `--welfare` / `--active` check each job's detail, paginate differently, and get no next-page hint.
+For `search`, the next-page command (the same string in envelope `hints.next_actions` and the TTY `more:` hint) preserves every condition in effect: the positional query, `--url`, city / salary / experience / education / industry / scale / stage / job type, `--exclude-company`, `--with-score`, `--sort score` and `--no-cache`, changing only `--page` to N+1 (N is the effective page above, not the requested page); `--preset` is expanded into the equivalent explicit filters. Values are POSIX-shell quoted and can be pasted verbatim. Searches with `--welfare` / `--active` check each job's detail, paginate differently, and get no next-page hint.
 
-Every follow-up command from `search` and `preset` (`detail` / `apply` / `greet`, the next page, `preset list` / `preset add` / `preset remove`) keeps this call's `--data-dir` and platform and is POSIX-shell quoted, so pasting it runs against the same data directory. The search cache stores only results and pagination evidence, never `hints`: a cache hit rebuilds them from the current call, and since the cache key ignores `--sort`, an unsorted call never inherits the previous call's `--sort score` next-page command.
+Every follow-up command from `search` and `preset` (`detail` / `apply` / `greet`, the next page, `preset list` / `preset add` / `preset remove`) keeps this call's `--data-dir` and platform and is POSIX-shell quoted, so pasting it runs against the same data directory. The search cache stores only results and pagination evidence, never `hints`: a cache hit rebuilds them from the current call, and since the cache key ignores `--sort`, an unsorted call never inherits the previous call's `--sort score` next-page command. Calls with `--exclude-company` skip reading the old cache so a full cached result cannot bypass local filtering; they still write the unfiltered full result, so later plain searches can hit the cache normally.
 
 Follow-up actions and error recovery from `recommend`, `show`, and `detail` also preserve the original `--data-dir` and platform. The terminal table footer for `search` (including cache hits) and `recommend` supplies a `show` command for that same directory; the detail view's apply and greet hints preserve it as well. Spaces, quotes, and Rich markup tags in paths remain literal, so copied commands use the same login state and index.
 
@@ -479,12 +479,15 @@ boss search "golang" \
   --stage 已上市 \
   --welfare "双休,五险一金" \
   --active 3d \
+  --exclude-company "外包,人才派遣" \
   --sort score
 ```
 
 `--salary` takes a platform salary band such as `10-20K` or `20-50K`. When local prefiltering and match scoring parse job salaries and expected ranges, dual-K forms like `10k-20k` and `10K-20K` are parsed as the full range, and daily formats like `200-300元/天`, `￥150-200/天`, `150元/天`, and `日薪150-200` are also supported; daily pay is converted to monthly K at 22 workdays per month (`daily CNY × 22 / 1000`), so `200-300元/天` becomes `4.4-6.6K`.
 
 `--experience` accepts comma-separated multi-select and common aliases: `应届生`, `应届毕业生`, and `在校/应届` are equivalent to `应届`; `1年以下` is equivalent to `1年以内`; `不限` is equivalent to `经验不限`. `在校生` resolves to platform code `108` (matching the platform filter) and is ranked at the entry-level tier for local experience threshold checks. Unknown labels still fail with a parameter error that lists valid choices.
+
+`--exclude-company` filters results locally and is never sent in platform search requests. It accepts multiple company names separated by ASCII commas, Chinese commas, or the enumeration comma `、`; parts are stripped, empty items are ignored, and duplicates are removed case-insensitively. Only each result's `company` field is checked (it must be a string; missing, `null`, or non-string values neither match nor raise), using Unicode casefold substring matching: any matching term excludes the job, with no pinyin or alias matching. Filtering happens before sorting, index snapshots, hooks, and pagination counts, so `pagination.total`, the TTY table, and the index snapshot contain only the filtered results. Passing the option with no non-empty company names (empty string, whitespace only, or only separators) returns `INVALID_PARAM`; omitting it leaves behavior and cache keys unchanged.
 
 Search and export can reuse filters selected manually on the BOSS web UI:
 

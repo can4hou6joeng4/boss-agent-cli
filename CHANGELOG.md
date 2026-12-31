@@ -10,6 +10,7 @@
 - `boss stats` 新增 `today` 计数（`greeted` / `applied` / `shortlist` / `watch_hits`），按本地时区当日 00:00 至今统计，与累计 `funnel`、滚动 `window` 在同一 SQLite 读取快照内查询；TTY 与 HTML 报表同步展示今日计数，缓存尚未建立时返回全 0。
 - `boss detail` 输出补齐 `company_info`（行业 / 规模 / 融资阶段）：httpx 快速通道从 `brandComInfo` 归一，浏览器 `job_card` 兜底通道与 `JobDetail.from_api` 输出同形三键；字段缺失、类型漂移或纯空白归一为空串。TTY 详情面板仅在字段非空时展示，`boss schema` 与中英文命令参考同步说明。
 - `boss detail` 新增 `--share-text`：成功结果的 `data` 追加 `share_text` 完整中文纯文本职位分享卡（职位、公司、薪资、地点、条件、技能、招聘人、工作地址、完整描述与职位链接），仅输出有效字段并清洗控制字符，不包含 `security_id` / `lid`，默认关闭；TTY 以独立的 `share text` 面板展示。MCP `boss_detail` 同步新增布尔参数 `share_text`，`boss schema` 与中英文命令参考同步说明。
+- `boss search` 新增 `--exclude-company` 本地按公司名排除搜索结果：支持英文逗号、中文逗号或顿号分隔多个公司名，大小写不敏感子串匹配结果 `company` 字段（不发送给平台）；带该选项时跳过旧缓存读取以免绕过过滤，排序、索引快照与 `pagination.total` 仅含过滤后结果，下一页提示保留原选项值；MCP `boss_search` 与 schema 同步支持 `exclude_company`。
 
 ### Fixed
 

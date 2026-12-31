@@ -6,6 +6,7 @@ Centralizes filtering logic shared by search, batch-greet, and export commands.
 import difflib
 import re
 import threading
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -474,6 +475,61 @@ def parse_exclude_keywords(value: str | None) -> tuple[str, ...]:
 		seen.add(folded)
 		keywords.append(part)
 	return tuple(keywords)
+
+
+def parse_company_filters(raw: str | None) -> tuple[str, ...]:
+	"""解析本地排除公司名（英文逗号 / 中文逗号 / 顿号分隔，大小写不敏感）。
+
+	只用于搜索结果本地过滤，不会发送给平台；拆分后去除首尾空白、忽略空项，
+	按 casefold 去重并保留首次出现的写法。显式传入空串、纯空白或只有分隔符时
+	按参数错误拒绝，避免调用方以为排除已生效。
+	"""
+	ensure_text_encodable("排除公司", raw)
+	if raw is None:
+		return ()
+	if not isinstance(raw, str):
+		raise ValueError("排除公司名必须是字符串")
+	parts = [part.strip() for part in raw.replace("，", ",").replace("、", ",").split(",")]
+	companies = [part for part in parts if part]
+	if not companies:
+		raise ValueError("排除公司名不能为空；多个公司名用逗号或顿号分隔")
+	seen: set[str] = set()
+	unique: list[str] = []
+	for company in companies:
+		folded = company.casefold()
+		if folded in seen:
+			continue
+		seen.add(folded)
+		unique.append(company)
+	return tuple(unique)
+
+
+def filter_jobs_by_company(
+	items: list[dict[str, Any]],
+	exclude_companies: Iterable[str],
+) -> list[dict[str, Any]]:
+	"""按公司名本地排除职位：大小写不敏感子串匹配，任一排除词命中即剔除。
+
+	只检查 ``company`` 字段，且字段必须是字符串；缺失、``None``、数字或非对象
+	条目原样保留，不崩溃。不做拼音、别名或模糊匹配。
+	"""
+	terms = [
+		term.strip().casefold()
+		for term in exclude_companies
+		if isinstance(term, str) and term.strip()
+	]
+	if not terms:
+		return list(items)
+	filtered: list[dict[str, Any]] = []
+	for item in items:
+		if isinstance(item, dict):
+			company = item.get("company")
+			if isinstance(company, str):
+				folded = company.casefold()
+				if any(term in folded for term in terms):
+					continue
+		filtered.append(item)
+	return filtered
 
 
 def resolve_lookup_codes(

@@ -213,6 +213,11 @@ SCHEMA_DATA = {
 					"description": "职位类型（全职/兼职/实习），支持逗号分隔多选",
 					"choices": ["全职", "兼职", "实习"],
 				},
+				"--exclude-company": {
+					"type": "string",
+					"default": None,
+					"description": "本地排除公司名包含关键词的职位，支持英文逗号、中文逗号或顿号分隔多个（不区分大小写）；只匹配结果中的 company 字段，不发送给平台",
+				},
 				"--welfare": {
 					"type": "string",
 					"default": None,

@@ -246,6 +246,10 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 					"scale": {"type": "string", "description": "公司规模（如 100-499人），支持逗号分隔多选"},
 					"stage": {"type": "string", "description": "融资阶段（如 已上市、A轮），支持逗号分隔多选"},
 					"job_type": {"type": "string", "description": "职位类型（全职/兼职/实习），支持逗号分隔多选"},
+					"exclude_company": {
+						"type": "string",
+						"description": "本地排除公司名包含关键词的职位，支持英文逗号、中文逗号或顿号分隔多个（不区分大小写）；只匹配结果中的 company 字段，不发送给平台",
+					},
 					"welfare": {"type": "string", "description": "福利筛选，逗号分隔 AND 逻辑（如 双休,五险一金）"},
 					"active": {
 						"type": "string",
