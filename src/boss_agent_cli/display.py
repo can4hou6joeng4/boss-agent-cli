@@ -415,6 +415,7 @@ _REGISTRY_COMMANDS: dict[str, str] = {
 	"boss chat": "chat",
 	"boss clean --risk-lock": "clean --risk-lock",
 	"boss config reset": "config reset",
+	"boss config set": "config set",
 	"boss crawl configure": "crawl configure",
 	"boss crawl results": "crawl results",
 	"boss crawl resume": "crawl resume",

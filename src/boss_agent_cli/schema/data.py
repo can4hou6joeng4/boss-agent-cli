@@ -279,7 +279,7 @@ SCHEMA_DATA = {
 			},
 		},
 		"greet": {
-			"description": "向指定招聘者打招呼。",
+			"description": "向指定招聘者打招呼；受本地配置 daily_greet_limit 每日上限约束（0 表示不限制）。",
 			"args": [
 				{"name": "security_id", "required": True, "description": "安全 ID"},
 				{"name": "job_id", "required": True, "description": "加密职位 ID"},
@@ -293,7 +293,7 @@ SCHEMA_DATA = {
 			},
 		},
 		"batch-greet": {
-			"description": "搜索后按显式数量上限批量打招呼。",
+			"description": "搜索后按显式数量上限批量打招呼；受本地配置 daily_greet_limit 每日上限约束（0 表示不限制），超出额度的候选记入 skipped。",
 			"args": [
 				{"name": "query", "required": True, "description": "搜索关键词"},
 			],

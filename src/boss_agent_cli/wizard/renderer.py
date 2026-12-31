@@ -104,6 +104,7 @@ ERROR_LABELS = {
 	"AI_NOT_CONFIGURED": "AI 服务尚未配置",
 	"ACTION_UNCONFIRMED": "操作可能已生效，但未能确认",
 	"GREET_LIMIT": "今日打招呼次数已用完",
+	"LOCAL_GREET_LIMIT": "已达到本地每日打招呼上限",
 	"CIRCUIT_BREAKER_OPEN": "招聘自动化已停止，本次操作未发出",
 	"ALREADY_APPLIED": "已投递过该职位",
 	"ALREADY_GREETED": "已向该招聘者打过招呼",
@@ -149,6 +150,7 @@ RECOVERY_LABELS = {
 	"AI_NOT_CONFIGURED": "先执行 boss ai config --provider <provider> --model <model> --api-key <key> 完成配置。",
 	"ACTION_UNCONFIRMED": "动作可能已生效：先在平台官方页面核对本次操作，不要直接重试。",
 	"GREET_LIMIT": "今日主动沟通额度已用完：停止自动打招呼，等平台权益恢复后再试；不要自动重发本次招呼。",
+	"LOCAL_GREET_LIMIT": "明日再试（按本地日历日），或提高配置 daily_greet_limit（如 boss config set daily_greet_limit 20；0 表示不限制）。",
 	"CIRCUIT_BREAKER_OPEN": "人工核对未确认动作后执行 boss agent run --resume 关闭熔断，再由操作者显式重试；不要自动重发。",
 	"ALREADY_APPLIED": "该职位已投递过：用 boss me --section deliver 查看投递记录，或用 boss chat 跟进。",
 	"ALREADY_GREETED": "已打过招呼：用 boss chat 查看会话，或返回重新搜索换一批职位。",
@@ -187,6 +189,7 @@ _DYNAMIC_RECOVERY_CODES = frozenset(
 		"SAVED_SEARCH_INVALID",
 		"CRAWL_BUSY",
 		"CIRCUIT_BREAKER_OPEN",
+		"LOCAL_GREET_LIMIT",
 		"LOCAL_STATE_WRITE_FAILED",
 	}
 )
@@ -197,6 +200,7 @@ _CONTEXT_AWARE_COMMAND = re.compile(r"""boss(?: --platform \S+)? --data-dir """)
 _RECOVERY_COMMANDS: dict[str, tuple[str, ...]] = {
 	"boss ai config": ("ai config",),
 	"boss config reset": ("config reset",),
+	"boss config set": ("config set",),
 	"boss me --section deliver": ("me --section deliver",),
 	"boss chat": ("chat",),
 	"boss preset remove": ("preset remove",),

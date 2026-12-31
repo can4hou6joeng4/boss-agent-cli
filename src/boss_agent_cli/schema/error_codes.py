@@ -249,6 +249,12 @@ ERROR_CODES: dict[str, dict[str, Any]] = {
 		# 平台按职位/账号限制主动沟通人数：等待权益恢复，不能自动重发。
 		"recovery_action": "今日主动沟通额度已用完：停止自动打招呼，等平台权益恢复后再试；不要自动重发本次招呼",
 	},
+	"LOCAL_GREET_LIMIT": {
+		"message": "已达到本地每日打招呼上限",
+		"recoverable": True,
+		# 本地配置的日历日上限：请求尚未发出，可按本地日等待或调整配置。
+		"recovery_action": "明日再试（按本地日历日），或提高配置 daily_greet_limit（如 boss config set daily_greet_limit 20；0 表示不限制）",
+	},
 	"INTERNAL_ERROR": {
 		"message": "CLI 内部错误，或平台返回了未预期的数据结构",
 		"recoverable": False,

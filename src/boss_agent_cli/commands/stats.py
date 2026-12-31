@@ -30,6 +30,10 @@ from boss_agent_cli.display import (
 	open_file_command,
 	render_action_result,
 )
+from boss_agent_cli.services.local_day import (
+	count_greeted_since,
+	local_day_start_ts as _local_day_start_ts,
+)
 from boss_agent_cli.services.output_path import prepare_output_path
 from boss_agent_cli.services.text_files import sanitize_surrogates, write_text_atomic
 
@@ -53,26 +57,6 @@ def _count_records(
 			return 0
 		raise
 	return result
-
-
-def _local_day_start_ts(now: datetime | None = None, tz: tzinfo | None = None) -> float:
-	"""返回本地日历日 00:00:00 的 Unix 时间戳。
-
-	``now`` 缺省取当前 UTC 时间；测试可传入 aware datetime 并配合 ``tz`` 固定
-	本地时区。先换算到本地时区再取当天零点；未显式给出 ``tz`` 时把零点交给
-	本机时区规则解析，避免 DST 切换日按当前偏移换算多出或少掉一小时（不能用
-	``now - now % 86400`` 或 UTC 日期截断）。
-	"""
-	current = now if now is not None else datetime.now(timezone.utc)
-	if current.tzinfo is None:
-		current = current.replace(tzinfo=tz) if tz is not None else current.astimezone()
-	local_now = current.astimezone(tz) if tz is not None else current.astimezone()
-	midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-	if tz is None:
-		# astimezone() 可能给出当前时刻的固定偏移；去掉 tzinfo 后 timestamp()
-		# 按本机时区规则解析该墙上时间，跨 DST 的零点偏移才准确。
-		midnight = midnight.replace(tzinfo=None)
-	return midnight.timestamp()
 
 
 def _ratio(numer: int, denom: int) -> float:
@@ -143,14 +127,12 @@ def _collect_stats(
 			applied_total = _count_records(conn, "apply_records")
 			shortlist_total = _count_records(conn, "shortlist_records")
 
-			greeted_window = _count_records(conn, "greet_records", window=("greeted_at", since))
+			greeted_window = count_greeted_since(conn, since)
 			applied_window = _count_records(conn, "apply_records", window=("applied_at", since))
 			shortlist_window = _count_records(conn, "shortlist_records", window=("created_at", since))
 			watch_window = _count_records(conn, "watch_hits", window=("first_seen_at", since))
 
-			greeted_today = _count_records(
-				conn, "greet_records", window=("greeted_at", today_start)
-			)
+			greeted_today = count_greeted_since(conn, today_start)
 			applied_today = _count_records(
 				conn, "apply_records", window=("applied_at", today_start)
 			)
