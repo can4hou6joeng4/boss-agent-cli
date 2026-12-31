@@ -551,6 +551,67 @@ def test_macos_prefers_default_when_several_profiles_hold_the_cookie(macos_profi
 	assert module.recorded_cookie_files == [str(default_db)]
 
 
+def test_macos_explicit_source_tries_next_profile_after_first_fails(macos_profiles):
+	"""Default 的库读取失败时，显式浏览器来源应继续尝试后续已登录 profile。"""
+	first_db = _write_cookie_db(macos_profiles / "Google/Chrome/Default/Cookies", [(".zhipin.com", "wt2")])
+	second_db = _write_cookie_db(macos_profiles / "Google/Chrome/Profile 1/Cookies", [(".zhipin.com", "wt2")])
+	calls: list[str | None] = []
+
+	def chrome_loader(domain_name=None, cookie_file=None):
+		calls.append(cookie_file)
+		if cookie_file == str(first_db):
+			raise RuntimeError("first profile is locked")
+		return _with_wt2("from-profile-1")(domain_name)
+
+	module = SimpleNamespace(chrome=chrome_loader)
+	module.recorded_cookie_files = calls
+
+	with patch.dict("sys.modules", {"browser_cookie3": module}):
+		result = extract_cookies(source="chrome")
+
+	assert result["cookies"]["wt2"] == "from-profile-1"
+	assert calls == [str(first_db), str(second_db)]
+
+
+def test_macos_auto_detect_tries_next_profile_after_first_fails(macos_profiles):
+	"""自动检测也不能因首个 profile 的库读取失败而漏掉后续 profile。"""
+	first_db = _write_cookie_db(macos_profiles / "Google/Chrome/Default/Cookies", [(".zhipin.com", "wt2")])
+	second_db = _write_cookie_db(macos_profiles / "Google/Chrome/Profile 1/Cookies", [(".zhipin.com", "wt2")])
+	calls: list[str | None] = []
+
+	def chrome_loader(domain_name=None, cookie_file=None):
+		calls.append(cookie_file)
+		if cookie_file == str(first_db):
+			raise RuntimeError("first profile is locked")
+		return _with_wt2("from-profile-1")(domain_name)
+
+	module = SimpleNamespace(chrome=chrome_loader)
+
+	with patch.dict("sys.modules", {"browser_cookie3": module}):
+		result = extract_cookies()
+
+	assert result["cookies"]["wt2"] == "from-profile-1"
+	assert calls == [str(first_db), str(second_db)]
+
+
+def test_macos_stops_profile_fallback_after_decryption_failure(macos_profiles):
+	"""明确解密失败时停止回退，避免重复触发同一浏览器的钥匙串访问。"""
+	first_db = _write_cookie_db(macos_profiles / "Google/Chrome/Default/Cookies", [(".zhipin.com", "wt2")])
+	_write_cookie_db(macos_profiles / "Google/Chrome/Profile 1/Cookies", [(".zhipin.com", "wt2")])
+	calls: list[str | None] = []
+
+	def chrome_loader(domain_name=None, cookie_file=None):
+		calls.append(cookie_file)
+		raise RuntimeError("Unable to get key for cookie decryption")
+
+	module = SimpleNamespace(chrome=chrome_loader)
+
+	with patch.dict("sys.modules", {"browser_cookie3": module}):
+		assert extract_cookies(source="chrome") is None
+
+	assert calls == [str(first_db)]
+
+
 def test_macos_stable_channel_before_beta_and_beta_used_when_stable_lacks_login(macos_profiles):
 	_write_cookie_db(macos_profiles / "Google/Chrome/Default/Cookies", [(".example.com", "sid")])
 	beta_db = _write_cookie_db(macos_profiles / "Google/Chrome Beta/Default/Cookies", [(".zhipin.com", "wt2")])

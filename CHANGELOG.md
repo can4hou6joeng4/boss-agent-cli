@@ -33,6 +33,7 @@
 - 招聘者回复现在区分调用 `sendText()` 前已确定未发送与调用后的未知结果：新增 `MESSAGE_NOT_SENT`，携带 `send_attempted=false`、`request_sent=false`、`outcome_unknown=false`、`replay_safe=true`，页面状态修复后可安全重试；调用 `sendText()` 后仍按 `ACTION_UNCONFIRMED` 处理；输入框脱离 DOM 或 `handleKeyup` 前置回调失败时不再进入 `sendText()`。
 - `clean --privacy` 现在会清理本地 AI API key 文件 `ai/api_key.enc`，避免敏感凭据残留。
 - `scripts/verify_release.py` 现在会扫描发布包中的普通文本成员，拒绝高置信凭据特征或超大成员，且错误信息不回显敏感内容。
+- macOS 浏览器 Cookie 导入在首个 profile 的库读取失败时会继续尝试同一浏览器的后续已登录 profile；明确的解密失败会立即停止，避免重复触发钥匙串授权。
 
 ### Added
 

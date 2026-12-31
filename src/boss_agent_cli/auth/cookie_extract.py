@@ -110,21 +110,25 @@ def extract_cookies(source: str | None = None, *, platform: str = "zhipin") -> d
 				file=sys.stderr,
 			)
 			return None
-		cookie_file = login_dbs[0] if login_dbs else None
+		cookie_files = login_dbs if login_dbs else [None]
 		failures: list[str] = []
-		result = _try_extract(
-			loader,
-			domain_name=domain_name,
-			required_cookie=required_cookie,
-			stoken_cookie=stoken_cookie,
-			failures=failures,
-			cookie_file=cookie_file,
-		)
-		if result is None:
-			print(_explain_extract_failure(source, failures, domain_name, required_cookie), file=sys.stderr)
-		elif cookie_file is not None:
-			print(f"从 {source}（{_profile_label(cookie_file)}）提取到 {platform} Cookie", file=sys.stderr)
-		return result
+		for candidate_file in cookie_files:
+			result = _try_extract(
+				loader,
+				domain_name=domain_name,
+				required_cookie=required_cookie,
+				stoken_cookie=stoken_cookie,
+				failures=failures,
+				cookie_file=candidate_file,
+			)
+			if result is not None:
+				if candidate_file is not None:
+					print(f"从 {source}（{_profile_label(candidate_file)}）提取到 {platform} Cookie", file=sys.stderr)
+				return result
+			if failures and _is_decryption_failure(failures[-1]):
+				break
+		print(_explain_extract_failure(source, failures, domain_name, required_cookie), file=sys.stderr)
+		return None
 
 	# 自动检测：按优先级尝试
 	skipped: list[str] = []
@@ -134,16 +138,24 @@ def extract_cookies(source: str | None = None, *, platform: str = "zhipin") -> d
 		if login_dbs == []:
 			skipped.append(name)
 			continue
-		cookie_file = login_dbs[0] if login_dbs else None
+		cookie_files = login_dbs if login_dbs else [None]
 		attempt_failures: list[str] = []
-		result = _try_extract(
-			loader,
-			domain_name=domain_name,
-			required_cookie=required_cookie,
-			stoken_cookie=stoken_cookie,
-			failures=attempt_failures,
-			cookie_file=cookie_file,
-		)
+		result = None
+		cookie_file: str | None = None
+		for candidate in cookie_files:
+			cookie_file = candidate
+			result = _try_extract(
+				loader,
+				domain_name=domain_name,
+				required_cookie=required_cookie,
+				stoken_cookie=stoken_cookie,
+				failures=attempt_failures,
+				cookie_file=candidate,
+			)
+			if result is not None:
+				break
+			if attempt_failures and _is_decryption_failure(attempt_failures[-1]):
+				break
 		if result:
 			profile = f"（{_profile_label(cookie_file)}）" if cookie_file is not None else ""
 			print(f"从 {name}{profile} 提取到 {platform} Cookie", file=sys.stderr)
@@ -166,7 +178,8 @@ def _macos_login_cookie_dbs(browser: str, *, domain_name: str, cookie_name: str)
 	"""macOS 上不碰钥匙串，列出该浏览器里含目标 Cookie 的库；其他系统一律判断不了。
 
 	browser_cookie3 只读每个浏览器的第一个配置（通常是 Default），登录在 Profile 1 等
-	其他配置里就永远读不到。调用方把列表第一项作为 cookie_file 交给 loader，钥匙串仍只读一次。
+	其他配置里就永远读不到。调用方按列表顺序把候选 cookie_file 交给 loader；明确的解密失败
+	会立即停止，避免重复触发钥匙串。
 	"""
 	if not _is_macos():
 		return None
