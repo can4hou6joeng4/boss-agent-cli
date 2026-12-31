@@ -793,7 +793,7 @@ class BossRecruiterClient(_BaseHttpClient):
 					__REQUIRE_SECURITY_ID__,
 					log,
 				);
-				if (!switched.ok) return switched;
+				if (!switched.ok) return __SWITCH_FAILURE__;
 				await sleep(args.settleMs);
 				const input = switched.input;
 				const editor = switched.editor;
@@ -801,9 +801,11 @@ class BossRecruiterClient(_BaseHttpClient):
 				__ACTION__
 			}
 		"""
+		switch_failure_js = "{...switched, send_attempted: false}" if action_js == _SEND_MESSAGE_ACTION_JS else "switched"
 		script = (
 			template.replace("__HELPERS__", _CHAT_FRONTEND_HELPERS_JS)
 			.replace("__REQUIRE_SECURITY_ID__", "true" if require_security_id else "false")
+			.replace("__SWITCH_FAILURE__", switch_failure_js)
 			.replace("__ACTION__", action_js)
 		)
 		args: dict[str, Any] = {

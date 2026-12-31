@@ -537,8 +537,8 @@ def test_exchange_request_by_friend_page_error_propagated():
 	client.close()
 
 
-def test_send_message_by_friend_pre_send_failure_is_replay_safe():
-	"""sendText 前的页面状态失败映射为可安全重试的 MESSAGE_NOT_SENT。"""
+def test_send_message_by_friend_switch_timeout_is_replay_safe():
+	"""会话切换失败时，发送脚本标记未发送并映射为可重放错误。"""
 	auth = _make_auth()
 	client = BossRecruiterClient(auth)
 	friend_detail_resp = {
@@ -547,24 +547,30 @@ def test_send_message_by_friend_pre_send_failure_is_replay_safe():
 			"friendList": [{"uid": 1, "encryptUid": "u", "encryptJobId": "j", "securityId": "s", "friendSource": 0}]
 		},
 	}
+	evaluated_script = ""
+
+	def evaluate(script, args, *, listen_ms):
+		nonlocal evaluated_script
+		evaluated_script = script
+		return {
+			"value": {
+				"ok": False,
+				"send_attempted": False,
+				"error": "editor did not switch to target friend in 5000ms",
+				"log": ["geekClick called"],
+			},
+			"events": [],
+		}
+
 	with (
 		patch.object(client, "_request", return_value=friend_detail_resp),
 		patch.object(client, "_get_browser") as mock_get_browser,
 	):
-		mock_browser = MagicMock()
-		mock_browser.evaluate_js_with_chat_events.return_value = {
-			"value": {
-				"ok": False,
-				"send_attempted": False,
-				"error": "conversation switched away from target before send",
-				"log": [],
-			},
-			"events": [],
-		}
-		mock_get_browser.return_value = mock_browser
-		client.chat_history = MagicMock()
+		mock_get_browser.return_value.evaluate_js_with_chat_events.side_effect = evaluate
+		client.chat_history = MagicMock(return_value={"code": 0, "zpData": {"messages": []}})
 
 		result = client.send_message_by_friend(1, "x")
+		assert "if (!switched.ok) return {...switched, send_attempted: false};" in evaluated_script
 		assert result["code"] == -1
 		assert result["__cli_error_code__"] == "MESSAGE_NOT_SENT"
 		details = result["__cli_error_details__"]
