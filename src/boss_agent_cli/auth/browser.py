@@ -1212,6 +1212,10 @@ def login_via_browser(
 			if response_risk is not None:
 				raise response_risk
 			_raise_if_security_page(page)
+			# 与主 cookie 校验及 CDP 路径同口径：最终未取得可用 stoken 时直接失败，
+			# 避免空 stoken 被保存并覆盖调用方已有的有效登录态。
+			if platform == "zhipin" and not _credential_string(stoken):
+				raise RuntimeError("登录态校验失败：最终读取未取得可用的 stoken（__zp_stoken__），凭证不落盘")
 
 		except PlatformRiskError as error:
 			if "login_diagnostic" not in error.details:
