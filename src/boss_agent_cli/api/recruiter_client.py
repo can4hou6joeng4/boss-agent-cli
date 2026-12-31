@@ -483,12 +483,17 @@ if (editor.conversation$ && editor.conversation$.friendId !== args.targetFriendI
 	log.push('conversation switched away before draft write');
 	return {ok: false, send_attempted: false, error: 'conversation switched away from target before send', log};
 }
-if (!editor.draft || !input || typeof editor.handleKeyup !== 'function') {
+if (!editor.draft || !input || input.isConnected === false || typeof editor.handleKeyup !== 'function') {
 	return {ok: false, send_attempted: false, error: 'editor input is not ready', log};
 }
 editor.draft[editor.uniqueId] = args.content;
 input.innerHTML = escaped;
-try { editor.handleKeyup({ key: '', keyCode: 0, preventDefault: () => {}, stopPropagation: () => {} }); } catch (e) { log.push('handleKeyup threw'); }
+try {
+	editor.handleKeyup({ key: '', keyCode: 0, preventDefault: () => {}, stopPropagation: () => {} });
+} catch (e) {
+	log.push('handleKeyup threw');
+	return {ok: false, send_attempted: false, error: 'editor input is not ready', log};
+}
 // 页面在自己的 input 回调里异步清 disabled：固定等 150ms 在慢页面/慢机器上会
 // 误判为「编辑器不可用」并放弃发送。改为有上限的轮询，仍不强制清除 disabled；
 // 每一拍都复查会话是否仍指向目标候选人，切走或重新加载立即放弃，不把草稿/回调落到别人会话。
