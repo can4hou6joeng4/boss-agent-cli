@@ -235,6 +235,7 @@ def candidate_action_provably_unsent(exc: BaseException) -> bool:
 	- ``AuthRequired`` / ``TokenRefreshFailed``：建立浏览器会话时取登录态失败；
 	- ``ProxyConfigurationError``：通道启动前解析代理环境变量失败；
 	- ``BrowserNavigationError``：首页导航在本次 fetch 之前失败；
+	- ``BrowserStartupError``：本地浏览器 / 系统依赖启动失败，fetch 之前终止；
 	- ``RequestTextEncodingError``：请求参数在编码阶段就失败（孤立代理项等），
 	  一个字节都没有发出（Issue #2533）；
 	- ``httpx`` 的连接 / 代理 / 协议选择异常（``was_request_provably_unsent``）：
@@ -254,13 +255,20 @@ def candidate_action_provably_unsent(exc: BaseException) -> bool:
 	from boss_agent_cli.api.browser_client import BrowserNavigationError
 	from boss_agent_cli.api.proxy import ProxyConfigurationError
 	from boss_agent_cli.auth.manager import AuthRequired, TokenRefreshFailed
-	from boss_agent_cli.services.browser_runtime import is_browser_kernel_missing
+	from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing
 
 	if was_request_provably_unsent(exc):
 		return True
 	if isinstance(
 		exc,
-		(AuthRequired, TokenRefreshFailed, ProxyConfigurationError, BrowserNavigationError, RequestTextEncodingError),
+		(
+			AuthRequired,
+			TokenRefreshFailed,
+			ProxyConfigurationError,
+			BrowserNavigationError,
+			BrowserStartupError,
+			RequestTextEncodingError,
+		),
 	):
 		return True
 	try:

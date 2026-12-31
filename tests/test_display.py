@@ -1,6 +1,7 @@
 """Tests for display.py — TTY detection, renderers, auth error decorator."""
 
 import io
+import json
 import re
 import shlex
 import sys
@@ -24,7 +25,7 @@ from boss_agent_cli.display import (
 	risk_error_message,
 	shell_argument,
 )
-from boss_agent_cli.services.browser_runtime import patchright_install_command
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, patchright_install_command
 
 
 _HTTP_URL = re.compile(r"https?://[^\s<>\"']+")
@@ -1431,6 +1432,57 @@ def test_unrelated_runtime_error_still_falls_back_to_network_error():
 	assert kwargs["code"] == "NETWORK_ERROR"
 	assert kwargs["recoverable"] is True
 	assert kwargs["recovery_action"] == "重试"
+
+
+def test_browser_start_failed_json_envelope(capsys, tmp_path):
+	"""本地浏览器启动失败（非内核缺失）必须输出不可重试的七键错误信封。"""
+	ctx = MagicMock()
+	ctx.obj = {"json_output": True, "data_dir": tmp_path, "platform": "zhipin", "role": "candidate"}
+
+	@handle_auth_errors("search")
+	def impl(ctx):
+		raise BrowserStartupError(
+			RuntimeError(
+				"error while loading shared libraries: libnss3.so: cannot open shared object file "
+				"wt2=secret-cookie-value"
+			)
+		)
+
+	with pytest.raises(SystemExit) as captured:
+		impl(ctx)
+	assert captured.value.code == 1
+
+	raw = capsys.readouterr().out
+	envelope = json.loads(raw)
+	assert set(envelope) == {
+		"ok",
+		"schema_version",
+		"command",
+		"data",
+		"pagination",
+		"error",
+		"hints",
+	}
+	assert envelope["ok"] is False
+	assert isinstance(envelope["command"], str)
+	error = envelope["error"]
+	assert error["code"] == "BROWSER_START_FAILED"
+	assert error["recoverable"] is False
+	assert error["recovery_action"] != "重试"
+	assert "boss" in error["recovery_action"]
+	assert "doctor" in error["recovery_action"]
+	assert "不要自动重试" in error["recovery_action"]
+	details = error["details"]
+	assert details["origin"] == "local_startup"
+	assert details["request_attempted"] is False
+	assert details["request_sent"] is False
+	assert details["response_received"] is False
+	assert "libnss3.so" in details["cause"]
+	assert "secret-cookie-value" not in raw
+	assert "[REDACTED]" in details["cause"]
+	next_actions = envelope["hints"]["next_actions"]
+	assert any("doctor" in action for action in next_actions)
+	assert envelope["hints"]["operator_actions"]
 
 
 # ── 登记表恢复文案按运行上下文改写（Issue #1092）─────────────

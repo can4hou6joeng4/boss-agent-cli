@@ -26,6 +26,7 @@ from boss_agent_cli.api.browser_client import (
 )
 from boss_agent_cli.api._base_client import PlatformResponseInvalid
 from boss_agent_cli.api.browser_urls import DEFAULT_CDP_URL, is_zhipin_url
+from boss_agent_cli.services.browser_runtime import BrowserStartupError
 
 
 def test_browser_session_defaults():
@@ -1204,3 +1205,148 @@ process.stdout.write(JSON.stringify(response));
 	assert response["__cli_unsafe_final_url__"] is True
 	assert response["code"] == -1
 	assert response["code"] not in (9, 36)
+
+
+# ── 本地浏览器启动失败：不能落进可重试的 NETWORK_ERROR ──────────────────
+
+
+def test_start_headless_libnss3_failure_raises_browser_startup_error():
+	"""缺少共享库不是内核缺失，也不是网络错误：应归类为 BrowserStartupError。"""
+	session = BrowserSession(cookies={"wt2": "secret-cookie-value"}, user_agent="UA")
+	session._pw = MagicMock()
+	session._pw.chromium.launch.side_effect = RuntimeError(
+		"error while loading shared libraries: libnss3.so: cannot open shared object file"
+	)
+
+	with pytest.raises(BrowserStartupError) as captured:
+		session._start_headless()
+
+	err = captured.value
+	assert err.code == "BROWSER_START_FAILED"
+	assert err.cause == "error while loading shared libraries: libnss3.so: cannot open shared object file"
+	assert "libnss3.so" in str(err)
+	assert "secret-cookie-value" not in str(err)
+	assert err.details() == {
+		"origin": "local_startup",
+		"request_attempted": False,
+		"request_sent": False,
+		"response_received": False,
+	}
+	assert session._started is False
+	session._pw.chromium.launch.assert_called_once()
+
+
+def test_browser_startup_error_sanitizes_launch_command_and_credentials():
+	"""异常文本可能带启动命令行和 cookie：诊断只保留 libnss3.so 这类原因。"""
+	raw = (
+		"BrowserType.launch: Target page, context or browser has been closed\n"
+		"<launching> /opt/chrome --user-data-dir=/tmp/private-profile --token=SECRET_TOKEN\n"
+		"Browser logs:\n"
+		"error while loading shared libraries: libnss3.so: cannot open shared object file\n"
+		"cookie=wt2=SECRET_COOKIE"
+	)
+	session = BrowserSession(cookies={}, user_agent="UA")
+	session._pw = MagicMock()
+	session._pw.chromium.launch.side_effect = RuntimeError(raw)
+
+	with pytest.raises(BrowserStartupError) as captured:
+		session._start_headless()
+
+	message = str(captured.value)
+	assert captured.value.cause == "error while loading shared libraries: libnss3.so: cannot open shared object file"
+	for secret in ("SECRET_TOKEN", "SECRET_COOKIE", "private-profile", "--user-data-dir"):
+		assert secret not in message
+	# 单行异常里的 cookie 也必须在诊断原因中脱敏。
+	redacted = BrowserStartupError(RuntimeError("failed to launch cookie=wt2=SECRET_COOKIE")).cause
+	assert "SECRET_COOKIE" not in redacted
+	assert "[REDACTED]" in redacted
+	# 只有启动命令行时不得回落透出完整命令行。
+	command_only = BrowserStartupError("<launching> /opt/chrome --user-data-dir=/tmp/private-profile").cause
+	assert command_only == "未知启动错误"
+
+
+@pytest.mark.parametrize(
+	"message",
+	[
+		"BrowserType.launch: Executable doesn't exist at /cache/chrome-headless-shell",
+		"Looks like Playwright was just installed or updated. Please run playwright install",
+	],
+)
+def test_start_headless_kernel_missing_keeps_original_exception(message):
+	"""内核缺失仍走 BROWSER_KERNEL_MISSING 的文本语义，不改成 BROWSER_START_FAILED。"""
+	session = BrowserSession(cookies={}, user_agent="UA")
+	session._pw = MagicMock()
+	session._pw.chromium.launch.side_effect = RuntimeError(message)
+
+	with pytest.raises(RuntimeError) as captured:
+		session._start_headless()
+
+	assert type(captured.value) is RuntimeError
+	assert not isinstance(captured.value, BrowserStartupError)
+	assert str(captured.value) == message
+
+
+def test_ensure_playwright_wraps_non_kernel_driver_start_failure():
+	session = BrowserSession(cookies={}, user_agent="")
+	with patch("boss_agent_cli.api.browser_client.sync_playwright") as mock_playwright:
+		mock_playwright.return_value.start.side_effect = RuntimeError(
+			"error while loading shared libraries: libnss3.so: cannot open shared object file"
+		)
+		with pytest.raises(BrowserStartupError) as captured:
+			session._ensure_playwright()
+
+	assert session._pw is None
+	assert "libnss3.so" in captured.value.cause
+	assert captured.value.details()["request_sent"] is False
+
+
+def test_ensure_playwright_kernel_missing_keeps_original_exception():
+	session = BrowserSession(cookies={}, user_agent="")
+	with patch("boss_agent_cli.api.browser_client.sync_playwright") as mock_playwright:
+		mock_playwright.return_value.start.side_effect = RuntimeError(
+			"Looks like Playwright was just installed or updated. Please run playwright install"
+		)
+		with pytest.raises(RuntimeError) as captured:
+			session._ensure_playwright()
+
+	assert not isinstance(captured.value, BrowserStartupError)
+
+
+def test_start_headless_preserves_proxy_and_request_stop_errors():
+	"""代理配置非法 / 风控停止类异常不得被吞成 BrowserStartupError。"""
+	from boss_agent_cli.api.proxy import ProxyConfigurationError
+
+	class _RiskLikeError(RuntimeError):
+		code = "ACCOUNT_RISK"
+
+	session = BrowserSession(cookies={}, user_agent="UA")
+	session._pw = MagicMock()
+	session._pw.chromium.launch.side_effect = ProxyConfigurationError("HTTPS_PROXY")
+	with patch("boss_agent_cli.api.browser_client.resolve_proxy", return_value=None):
+		with pytest.raises(ProxyConfigurationError):
+			session._start_headless()
+
+	session._pw = MagicMock()
+	session._pw.chromium.launch.side_effect = _RiskLikeError("risk stop")
+	with patch("boss_agent_cli.api.browser_client.resolve_proxy", return_value=None):
+		with pytest.raises(_RiskLikeError):
+			session._start_headless()
+
+
+def test_ensure_started_propagates_browser_startup_error_after_releasing_driver():
+	"""auto 通道链尾的启动失败必须上抛并释放 driver，不能再变成其它通道或网络错误。"""
+	session = BrowserSession(cookies={}, user_agent="", browser_source="auto")
+	session._pw = MagicMock()
+	driver = session._pw
+	session._pw.chromium.launch.side_effect = RuntimeError(
+		"error while loading shared libraries: libnss3.so: cannot open shared object file"
+	)
+	session._try_cdp = MagicMock(return_value=False)
+
+	with pytest.raises(BrowserStartupError):
+		session._ensure_started()
+
+	session._try_cdp.assert_called_once()
+	assert session._started is False
+	assert session._pw is None
+	driver.stop.assert_called_once()

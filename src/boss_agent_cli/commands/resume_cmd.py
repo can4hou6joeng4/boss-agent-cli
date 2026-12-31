@@ -10,6 +10,7 @@ from boss_agent_cli.display import (
 	boss_command_for_ctx,
 	error_contract_for_code,
 	handle_browser_kernel_missing,
+	handle_browser_start_failed,
 	handle_error_output,
 	handle_output,
 	open_file_command,
@@ -32,7 +33,7 @@ from boss_agent_cli.resume.store import (
 	_resume_filename_too_long,
 	resume_name_input_error,
 )
-from boss_agent_cli.services.browser_runtime import is_browser_kernel_missing, patchright_install_command
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing, patchright_install_command
 from boss_agent_cli.services.json_files import path_mode
 from boss_agent_cli.services.output_path import prepare_output_path
 from boss_agent_cli.services.text_files import is_utf8_encodable, write_text_atomic
@@ -176,6 +177,9 @@ def _emit_export_failure(ctx: click.Context, fmt: str, exc: Exception, *, target
 	但 HTML / JSON 导出只用本地模板与文件写入，从不启动浏览器：这两类格式的通用
 	失败必须换成与浏览器无关的恢复指引（Issue #1031）。
 	"""
+	if isinstance(exc, BrowserStartupError):
+		handle_browser_start_failed(ctx, "resume", exc)
+		return
 	if is_browser_kernel_missing(str(exc)):
 		handle_browser_kernel_missing(ctx, "resume", exc)
 		return

@@ -283,6 +283,47 @@ def test_login_missing_browser_kernel_recovery_is_patchright_install(mock_auth_c
 
 
 @patch("boss_agent_cli.commands.login.AuthManager")
+def test_login_browser_start_failed_is_non_retryable(mock_auth_cls):
+	"""本地浏览器非内核启动失败应返回不可重试的 BROWSER_START_FAILED 七键信封。"""
+	from boss_agent_cli.services.browser_runtime import BrowserStartupError
+
+	mock_auth = MagicMock()
+	mock_auth.login.side_effect = BrowserStartupError(
+		RuntimeError("error while loading shared libraries: libnss3.so: cannot open shared object file")
+	)
+	mock_auth_cls.return_value = mock_auth
+
+	runner = CliRunner()
+	result = runner.invoke(cli, ["login"])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert set(parsed) == {
+		"ok",
+		"schema_version",
+		"command",
+		"data",
+		"pagination",
+		"error",
+		"hints",
+	}
+	assert parsed["ok"] is False
+	error = parsed["error"]
+	assert error["code"] == "BROWSER_START_FAILED"
+	assert error["recoverable"] is False
+	assert "boss" in error["recovery_action"]
+	assert "doctor" in error["recovery_action"]
+	assert "不要自动重试" in error["recovery_action"]
+	assert error["recovery_action"] != "重试"
+	details = error["details"]
+	assert details["origin"] == "local_startup"
+	assert details["request_attempted"] is False
+	assert details["request_sent"] is False
+	assert details["response_received"] is False
+	assert "libnss3.so" in details["cause"]
+	assert any("doctor" in action for action in parsed["hints"]["next_actions"])
+
+
+@patch("boss_agent_cli.commands.login.AuthManager")
 def test_login_timeout_error_recovery_is_retry(mock_auth_cls):
 	"""TimeoutError 应返回 LOGIN_TIMEOUT + 重试建议。"""
 	mock_auth = MagicMock()

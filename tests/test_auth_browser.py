@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 import pytest
 
 from boss_agent_cli.api.browser_urls import is_zhipin_url
+from boss_agent_cli.services.browser_runtime import BrowserStartupError
 from boss_agent_cli.auth.browser import (
 	HOME_URL,
 	LOGIN_PAGE_URL,
@@ -171,6 +172,34 @@ def test_login_via_cdp_refuses_conflicting_final_wt2_snapshot(mock_sleep, mock_p
 	):
 		with pytest.raises(RuntimeError, match="主 Cookie 不唯一"):
 			login_via_cdp(timeout=1, platform="zhipin")
+
+
+@pytest.mark.parametrize(
+	("message", "expected_type"),
+	[
+		(
+			"error while loading shared libraries: libnss3.so: cannot open shared object file",
+			BrowserStartupError,
+		),
+		(
+			"BrowserType.launch: Executable doesn't exist at /x/chromium-1/chrome-headless-shell",
+			RuntimeError,
+		),
+	],
+)
+def test_login_via_browser_launch_failure_classification(message, expected_type):
+	"""登录浏览器启动失败：非内核缺失归为 BrowserStartupError，内核缺失保持原语义。"""
+	context_manager = _mock_playwright_context(MagicMock())
+	context_manager.__enter__.return_value.chromium.launch.side_effect = RuntimeError(message)
+
+	with patch("boss_agent_cli.auth.browser.sync_playwright", return_value=context_manager):
+		with pytest.raises(expected_type) as captured:
+			login_via_browser(timeout=2, platform="zhipin")
+
+	if expected_type is BrowserStartupError:
+		assert captured.value.details()["request_sent"] is False
+	else:
+		assert type(captured.value) is RuntimeError
 
 
 @patch("boss_agent_cli.auth.browser._extract_stoken", return_value="fresh-stoken")

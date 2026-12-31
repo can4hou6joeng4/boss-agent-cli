@@ -51,6 +51,7 @@ from boss_agent_cli.output import (
 )
 from boss_agent_cli.schema.error_codes import ERROR_CODES
 from boss_agent_cli.services.browser_runtime import (
+	BrowserStartupError,
 	is_browser_kernel_missing,
 	patchright_headless_shell_command,
 	patchright_install_command,
@@ -588,6 +589,38 @@ def handle_browser_kernel_missing(ctx: Any, command: str, exc: Exception) -> Non
 			"operator_actions": [
 				f"浏览器内核安装完成后重新执行原命令；缺的是 headless shell 时运行 {headless_command}",
 				f"仍失败时先跑 {doctor} 核对所需修订版与本机已安装版本",
+			],
+		},
+	)
+
+
+def handle_browser_start_failed(ctx: Any, command: str, exc: BrowserStartupError) -> None:
+	"""本地浏览器 / 系统依赖启动失败的统一出口：不可重试的 BROWSER_START_FAILED。
+
+	与 ``handle_browser_kernel_missing`` 同属确定性失败，但原因不是内核缺失：
+	缺少 ``libnss3.so`` 等共享库、浏览器文件无执行权限、启动器立即退出等本地
+	环境问题都发生在任何平台请求之前（``request_sent=False``）。重试或换通道
+	只会复现同一结果，必须让 Agent 看到 ``recoverable=False`` 并去跑
+	``boss doctor`` 排查浏览器内核与系统依赖。异常文本已在 BrowserStartupError
+	构造时脱敏并压成一行，这里只透传脱敏后的诊断原因。
+	"""
+	recoverable, recovery_action = error_contract_for_code("BROWSER_START_FAILED")
+	doctor = boss_command_for_ctx(ctx, "doctor", include_data_dir=True)
+	cause = exc.cause
+	details: dict[str, Any] = {"cause": cause, **exc.details()}
+	handle_error_output(
+		ctx,
+		command,
+		code="BROWSER_START_FAILED",
+		message=f"本地浏览器或系统依赖启动失败: {cause}",
+		recoverable=recoverable,
+		recovery_action=recovery_action,
+		details=details,
+		hints={
+			"next_actions": [doctor],
+			"operator_actions": [
+				f"本地浏览器或系统依赖启动失败，不要自动重试；先运行 {doctor} 检查浏览器内核与系统依赖",
+				"按错误详情中的原因（如缺失的共享库或执行权限）修复后，再手动重新执行原命令",
 			],
 		},
 	)
@@ -2227,6 +2260,10 @@ def handle_auth_errors(command_name: str) -> Callable[[Callable[..., Any]], Call
 						],
 					},
 				)
+			except BrowserStartupError as e:
+				# 本地浏览器 / 系统依赖启动失败发生在任何平台请求之前：确定性、不可重试，
+				# 不能落进下面的通用 NETWORK_ERROR +「重试」让 Agent 无限重试。
+				handle_browser_start_failed(ctx, command_name, e)
 			except CacheDatabaseInvalid as e:
 				# 缓存库损坏（含取数阶段才暴露的坏页）是确定性本地失败：给登记表的
 				# 「备份后删库」指引，不能兜成 NETWORK_ERROR +「重试」让 Agent 在

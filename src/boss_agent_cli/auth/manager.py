@@ -30,6 +30,7 @@ from boss_agent_cli.auth.curl_import import parse_curl_auth
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.token_store import RefreshLockBusy, TokenStore
 from boss_agent_cli.output import Logger
+from boss_agent_cli.services.browser_runtime import BrowserStartupError
 
 
 class AuthRequired(Exception):
@@ -527,7 +528,9 @@ class AuthManager:
 				except PlatformRiskError as error:
 					self._record_cdp_risk_lock(cdp_url, error=error, token=current)
 					raise
-				except (BrowserSourceUnavailable, TokenRefreshFailed, ProxyConfigurationError):
+				except (BrowserSourceUnavailable, TokenRefreshFailed, ProxyConfigurationError, BrowserStartupError):
+					# 本地浏览器启动失败（非内核缺失）保持类型，由命令层报 BROWSER_START_FAILED；
+					# 不能改写成 TokenRefreshFailed 诱导重新登录。
 					raise
 				except RefreshLockBusy:
 					raise

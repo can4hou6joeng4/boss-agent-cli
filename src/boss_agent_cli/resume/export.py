@@ -49,7 +49,14 @@ def export_pdf(resume: ResumeData, output_path: Path) -> Path:
 	temporary = Path(temporary_name)
 	try:
 		with sync_playwright() as p:
-			browser = p.chromium.launch(headless=True)
+			try:
+				browser = p.chromium.launch(headless=True)
+			except Exception as exc:
+				from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing
+
+				if is_browser_kernel_missing(str(exc)):
+					raise
+				raise BrowserStartupError(exc) from exc
 			try:
 				page = browser.new_page()
 				# 导入简历只应渲染本地内容：阻断任何非 data: 的外部请求，避免
