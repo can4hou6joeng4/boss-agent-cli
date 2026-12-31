@@ -463,6 +463,10 @@ boss search "golang" \
   --sort score
 ```
 
+`--salary` takes a platform salary band such as `10-20K` or `20-50K`. When local prefiltering and match scoring parse job salaries and expected ranges, dual-K forms like `10k-20k` and `10K-20K` are parsed as the full range, and daily formats like `200-300元/天`, `￥150-200/天`, `150元/天`, and `日薪150-200` are also supported; daily pay is converted to monthly K at 22 workdays per month (`daily CNY × 22 / 1000`), so `200-300元/天` becomes `4.4-6.6K`.
+
+`--experience` accepts comma-separated multi-select and common aliases: `应届生`, `应届毕业生`, and `在校/应届` are equivalent to `应届`; `1年以下` is equivalent to `1年以内`; `不限` is equivalent to `经验不限`. `在校生` resolves to platform code `108` (matching the platform filter) and is ranked at the entry-level tier for local experience threshold checks. Unknown labels still fail with a parameter error that lists valid choices.
+
 Search and export can reuse filters selected manually on the BOSS web UI:
 
 ```bash

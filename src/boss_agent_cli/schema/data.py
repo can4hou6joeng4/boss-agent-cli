@@ -177,12 +177,12 @@ SCHEMA_DATA = {
 				"--salary": {
 					"type": "string",
 					"default": None,
-					"description": "薪资范围（如 10-20K）",
+					"description": "薪资范围（平台档位，如 10-20K）；本地薪资比较解析双侧 K（如 10k-20k）与日薪（如 200-300元/天，按每月 22 个工作日折算为 K）",
 				},
 				"--experience": {
 					"type": "string",
 					"default": None,
-					"description": "经验要求（如 3-5年），支持逗号分隔多选",
+					"description": "经验要求（如 3-5年），支持逗号分隔多选；应届生、应届毕业生、在校/应届 按应届处理，1年以下同 1年以内，不限同 经验不限（在校生保留平台码 108，本地阈值按应届排序）",
 				},
 				"--education": {
 					"type": "string",
