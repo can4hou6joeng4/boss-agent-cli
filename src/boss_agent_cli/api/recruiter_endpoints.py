@@ -1,6 +1,6 @@
 """Recruiter-side API endpoint constants — loaded from recruiter.yaml.
 
-Endpoints sourced from newboss/boss-cli project (confirmed via reverse engineering).
+Endpoints sourced from newboss/boss-cli project; maintained in recruiter.yaml as local endpoint specifications.
 """
 
 from boss_agent_cli.api.endpoints_loader import get_recruiter_spec

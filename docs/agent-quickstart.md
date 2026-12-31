@@ -204,3 +204,7 @@ boss schema --format mcp-tools        # Model Context Protocol Tools
 record-only：AI 建议、匹配、诊断这类输出默认只产信封、只记录，不自动触发任何平台写操作；是否落地由真人确认。
 
 例子：`boss ai suggest` 与 `boss ai polish` 的职责就是「仅建议，不修改简历」（`src/boss_agent_cli/commands/ai_cmd.py` 命令说明），返回的 `next_actions` 指向本地命令（如 `boss ai optimize` / `boss resume show`）而非 `boss apply` / `boss greet`；结合上面的 [Agent 授权边界](#agent-授权边界)，泛泛的「想找工作」不会触发任何平台写操作。
+
+### 5.5 报告结论时标注证据等级
+
+向用户汇报能力或修复时，先说明结论依据到哪一级：源码检查、离线单测 / fixture、CLI 信封断言、TTY 渲染观察、真实账号只读验证、经用户确认的写操作。低一级证据不能表述为高一级结论；例如离线 mock 通过只说明契约路径成立，不代表真实平台已验证。写操作还需按 `replay_safe` / `outcome_unknown` 说明结果是否确定；未验证的能力直说未验证。
