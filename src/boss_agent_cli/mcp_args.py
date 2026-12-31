@@ -80,6 +80,8 @@ _EXPLICIT_EMPTY_KEYS: frozenset[tuple[str, str]] = frozenset(
 		("batch_greet", "salary"),
 		("batch_greet", "experience"),
 		("batch_greet", "education"),
+		("batch_greet", "message"),
+		("batch_greet", "exclude_keyword"),
 		("hr_candidates", "city"),
 		("hr_candidates", "job_id"),
 	}
@@ -533,6 +535,10 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 			for opt in ("city", "salary", "experience", "education", "industry", "scale", "stage"):
 				_optional(args, f"--{opt}", opt, arguments, command=name)
 			_optional(args, "--job-type", "job_type", arguments)
+			_optional(args, "--message", "message", arguments, command=name)
+			_optional(args, "--exclude-keyword", "exclude_keyword", arguments, command=name)
+			if arguments.get("skip_direct_post"):
+				args.append("--skip-direct-post")
 			# MCP 侧参数名是 limit，CLI 选项名是 --count。默认值要显式下发：不传就落到
 			# CLI 的默认 10，比工具声明的 5 多打一倍招呼。
 			args.extend(_option_pair("--count", str(arguments.get("limit", 5))))

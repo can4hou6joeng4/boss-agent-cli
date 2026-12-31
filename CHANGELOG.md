@@ -16,6 +16,10 @@
 - 空白门禁不再对干净工作树假绿：新增 `scripts/check_diff_whitespace.py`，同时检查未暂存、已暂存与相对 base（PR `base.sha` / push `before` / 发布上一 tag，经 `merge-base`）的已提交尾随空白与冲突标记；`ci.yml` lint、`release.yml` preflight 与 `quality_baseline.py` 的 `diff-check` 步骤统一调用它，缺 base 或首推全零 `before` 回退 `HEAD^` 并给出提示。
 - 修复薪资区间解析：`10k-20k`、`10K-20K`、`8k-15k` 等双侧带 K 写法此前只匹配左侧返回 `(10, 10)`，现按完整区间解析并保留原有 `20-50K` / `3K以下` 等行为；日薪格式（`200-300元/天`、`￥150-200/天`、`150元/天`、`日薪150-200` 等）按每月 22 个工作日折算为 K。
 
+### Added
+
+- `batch-greet` 新增 `--message` 自定义招呼语、`--exclude-keyword` 本地职位标题排除词（逗号分隔多个，大小写不敏感子串匹配）与 `--skip-direct-post` 跳过 ATS 直投岗位（仅原始字段 `atsDirectPost` 为布尔 `true` 时跳过）；`--dry-run` 输出与结果信封新增 `skipped` / `skipped_count` 及明确 `reason`，被跳过的岗位不写入招呼记录。
+
 ### Changed
 
 - 搜索经验要求新增共享别名归一化：`应届生`、`应届毕业生`、`在校/应届` 按 `应届` 处理，`1年以下` 同 `1年以内`，`不限` 同 `经验不限`，并支持逗号多值逐项解析；`在校生` 保留平台码 `108`，本地阈值按应届档位比较，未知值仍返回参数错误。
@@ -25,7 +29,6 @@
 ### Changed
 
 - 补齐 AI provider 同步守卫：`tests/test_ai_config.py` 校验 `boss schema` 与 `ai_cmd.py --provider` 的 provider 枚举和 `PROVIDER_BASE_URLS` 逐名一致，CONTRIBUTING 中英文的连锁更新清单补入 `schema/data.py`；代理语义测试固定到纯环境变量解析，避免 macOS 系统代理回退污染断言。
-
 
 ## [4.2.29] - 2026-12-30
 

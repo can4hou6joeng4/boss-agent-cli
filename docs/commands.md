@@ -190,13 +190,19 @@ MCP 的 `boss_crawl_shortlist.selectors` 与 `boss_wizard.requested_steps` 若�
 | 命令 | 说明 |
 |------|------|
 | `boss greet <sid> <jid>` | 向指定招聘者打招呼；重复记录返回 `ALREADY_GREETED`；请求派发前失败（未登录、代理配置非法、首页导航失败、浏览器内核缺失）会释放本地预约，修复后可重试 |
-| `boss batch-greet <query>` | 搜索后按显式 `--count` 批量打招呼，支持 `--dry-run`；命中 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` 立即停批并返回 `ok:false`，已成功项随 `error.details.greeted` 带回；单条招呼结果未确认（`ACTION_UNCONFIRMED`，请求已发出但响应中断）同样立即停批，返回 `ok:false` 且 `error.details` 带 `outcome_unknown: true` / `replay_safe: false`，不自动重发 |
+| `boss batch-greet <query>` | 搜索后按显式 `--count` 批量打招呼，支持 `--dry-run`、`--message <文本>` 自定义招呼语、`--exclude-keyword` 本地排除标题关键词与 `--skip-direct-post` 跳过 ATS 直投岗位；命中 `ACCOUNT_RISK` / `ENVIRONMENT_RISK` 立即停批并返回 `ok:false`，已成功项随 `error.details.greeted` 带回；单条招呼结果未确认（`ACTION_UNCONFIRMED`，请求已发出但响应中断）同样立即停批，返回 `ok:false` 且 `error.details` 带 `outcome_unknown: true` / `replay_safe: false`，不自动重发 |
 | `boss apply <sid> <jid>` | 发起投递或立即沟通；重复记录返回 `ALREADY_APPLIED`；派发前失败与 `greet` 同样释放预约 |
 | `boss exchange <uid-or-sid>` | 请求交换手机号或微信；优先使用 `boss chat` 输出的稳定 `uid` |
 
-`batch-greet --dry-run` 的执行提示保留本次数据目录以及显式给出的 `--browser-source` / `--cdp-url` / `--delay`，只去掉 `--dry-run`；照提示执行时使用的登录态、去重缓存、浏览器通道与节流区间与预览一致。
+`batch-greet --dry-run` 的执行提示保留本次数据目录以及显式给出的 `--browser-source` / `--cdp-url` / `--delay`、`--message`、`--exclude-keyword`、`--skip-direct-post`，只去掉 `--dry-run`；照提示执行时使用的登录态、去重缓存、浏览器通道与节流区间与预览一致。自定义消息等自由文本按 shell 参数转义，复制即可重放。结果中的 `skipped`（以及 `skipped_count`）列出未进入发送环节的岗位与 `reason`（本地筛选命中、ATS 直投、已在本地招呼记录中或标识无效），`--dry-run` 同样可见，且被跳过的岗位不会写入招呼记录。
 
-`greet --message` 与 `batch-greet` 的 `--city` / `--salary` / `--experience` / `--education` 显式传空串或纯空白时按 `INVALID_PARAM` 拒绝，提示不发起任何平台调用；省略选项仍分别使用默认招呼语与不筛选。这避免变量未展开时静默发出默认正文，或在无限定范围的搜索结果上批量招呼（Issue #2602 / #2603）。
+`batch-greet` 的投递前本地筛选不会发送给平台：`--exclude-keyword` 支持逗号分隔多个关键词，对职位标题做大小写不敏感子串匹配（如 `--exclude-keyword 外包,驻场`）；`--skip-direct-post` 仅在平台原始字段 `atsDirectPost` 严格为布尔 `true` 时跳过，缺失、`false`、字符串 `"true"` 或 `1` 都不会误杀。两者都在本地预过滤、预约与 `--count` 截断之前生效。例如：
+
+```bash
+boss batch-greet "Python 后端" --city 北京 --exclude-keyword 外包,驻场 --skip-direct-post --message "您好，我对该岗位很感兴趣" --dry-run
+```
+
+`greet --message` 与 `batch-greet` 的 `--message` / `--city` / `--salary` / `--experience` / `--education` / `--exclude-keyword` 显式传空串或纯空白时按 `INVALID_PARAM` 拒绝，提示不发起任何平台调用；`--exclude-keyword` 只有分隔符或含无法按 UTF-8 编码的字符、`--message` 含无法按 UTF-8 编码的字符同样在入口拒绝。省略选项仍分别使用默认招呼语与不筛选。这避免变量未展开时静默发出默认正文，或在无限定范围的搜索结果上批量招呼（Issue #2602 / #2603）。
 
 `apply` / `greet` / `batch-greet` 的后继命令保留原 `--data-dir` 与平台：投递成功或被重复记录拦截后查看投递记录、跟进会话，以及招呼后的搜索、推荐、会话提示，均使用同一目录。空编号的搜索恢复指引和重复操作的 `error.recovery_action` 同样携带目录。批量招呼已发送但记账失败时，只提示在原目录核对会话，不自动重发；目录里的空格、引号与 Rich 标签按 shell 参数转义并按字面显示。
 
