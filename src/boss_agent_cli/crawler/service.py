@@ -973,10 +973,10 @@ class CrawlService:
 					status = "stopped"
 					error = f"连续 {zero_new_pages} 页没有新增职位，已触发饱和保护"
 					list_stop_reason = "saturation_guard"
-				page_status = "stopped" if list_stop_reason == "saturation_guard" else "running"
+				# 饱和只停止翻页；详情与导出还在执行，断点须保持可接受 stop 的活跃态。
 				self._cache.update_crawl_run(
 					run_id,
-					status=page_status,
+					status="running",
 					next_page=current_page,
 					error=error,
 					list_finished=list_finished,
@@ -987,6 +987,7 @@ class CrawlService:
 				detail_checks += self._complete_pending_details(
 					run_id, settings, transport, budget, run_budget, failed_keys=failed_detail_keys
 				)
+				self._raise_if_stop_requested(run_id)
 				write_run_outputs(output_dir, [item["payload"] for item in self._cache.list_crawl_jobs(run_id)])
 				_discard_artifacts_if_run_removed(self._cache, run_id, output_dir)
 				if list_finished or list_stop_reason == "saturation_guard":
@@ -1000,6 +1001,7 @@ class CrawlService:
 			rows = [item["payload"] for item in self._cache.list_crawl_jobs(run_id)]
 			paths = write_run_outputs(output_dir, rows)
 			_discard_artifacts_if_run_removed(self._cache, run_id, output_dir)
+			self._raise_if_stop_requested(run_id)
 		except HookRegistrationError as exc:
 			# Hook 注入失败是确定性本地失败：保存断点后原样抛出，由入口按
 			# LOCAL_IO_ERROR 回报并给出具体目录。落成普通 stopped 会让调用方拿到

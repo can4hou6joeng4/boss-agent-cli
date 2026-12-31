@@ -9,16 +9,19 @@
    目录，resume 会在 cwd 删锁并写 Chrome 配置；必须按记录损坏拒绝。
 """
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from click.testing import CliRunner
 
 from boss_agent_cli.cache.store import CacheRecordInvalid, CacheStore
 from boss_agent_cli.crawler.controls import CrawlExportError
 from boss_agent_cli.crawler.exporter import write_run_outputs
 from boss_agent_cli.crawler.service import CrawlBudget, CrawlService, CrawlSettings
+from boss_agent_cli.main import cli
 
 _MISSING = object()
 
@@ -38,6 +41,7 @@ class _FakeTransport:
 	def __init__(self, pages: dict[int, dict]) -> None:
 		self.pages = pages
 		self.page_calls: list[int] = []
+		self.detail_calls: list[str] = []
 
 	def open(self) -> list:
 		return []
@@ -47,6 +51,7 @@ class _FakeTransport:
 		return self.pages[page_no]
 
 	def fetch_detail(self, security_id: str) -> dict:
+		self.detail_calls.append(security_id)
 		return {"code": 0, "zpData": {"jobCard": {}}}
 
 	def close(self) -> None:
@@ -73,7 +78,7 @@ def _settings(tmp_path, *, pages: int = 3) -> CrawlSettings:
 
 
 def _service(tmp_path, transport: _FakeTransport) -> tuple[CacheStore, CrawlService]:
-	cache = CacheStore(tmp_path / "cache.db")
+	cache = CacheStore(tmp_path / "cache" / "boss_agent.db")
 	return cache, CrawlService(
 		cache,
 		data_dir=tmp_path,
@@ -176,6 +181,58 @@ def test_saturation_guard_stops_after_consecutive_duplicate_pages(tmp_path):
 	assert run["list_finished"] is False
 	assert run["list_stop_reason"] == "saturation_guard"
 	assert run["zero_new_pages"] == 2
+
+
+@pytest.mark.parametrize("stop_phase", ["before_detail", "final_export"])
+def test_saturation_guard_remains_stoppable_during_followup(tmp_path, monkeypatch, stop_phase):
+	duplicate = _job("job-1")
+	# 首次缺少详情标识，触发饱和的重复页才补齐，确保断点后确实有请求待派发。
+	without_security_id = {key: value for key, value in duplicate.items() if key != "securityId"}
+	transport = _FakeTransport({1: _page(without_security_id), 2: _page(duplicate)})
+	cache, service = _service(tmp_path, transport)
+	settings = replace(_settings(tmp_path, pages=3), with_detail=True, saturation_pages=1)
+	run_id = service.create(settings)
+	stop_results = []
+	exports = 0
+
+	def request_stop():
+		stop_results.append(CliRunner().invoke(cli, ["--data-dir", str(tmp_path), "--json", "crawl", "stop", run_id]))
+
+	if stop_phase == "before_detail":
+		update_checkpoint = cache.update_crawl_run
+
+		def update_and_stop(*args, **kwargs):
+			update_checkpoint(*args, **kwargs)
+			if kwargs.get("list_stop_reason") == "saturation_guard" and not stop_results:
+				request_stop()
+
+		monkeypatch.setattr(cache, "update_crawl_run", update_and_stop)
+	else:
+		def export_and_stop(output_dir, rows):
+			nonlocal exports
+			exports += 1
+			if exports == 3:  # 两次逐页导出之后，停在最终导出中。
+				request_stop()
+			return write_run_outputs(output_dir, rows)
+
+		monkeypatch.setattr("boss_agent_cli.crawler.service.write_run_outputs", export_and_stop)
+
+	outcome = service.resume(run_id)
+
+	(result,) = stop_results
+	assert result.exit_code == 0, result.output
+	assert json.loads(result.output)["data"]["status"] == "stop_requested"
+	assert transport.page_calls == [1, 2]
+	assert transport.detail_calls == ([] if stop_phase == "before_detail" else ["sec-job-1"])
+	assert outcome.error == "stop requested"
+	assert outcome.status == "stopped"
+	assert outcome.next_page == 3
+	run = cache.get_crawl_run(run_id)
+	assert run["status"] == "stopped"
+	assert run["stop_requested"] is True
+	assert run["list_finished"] is False
+	assert run["list_stop_reason"] == "saturation_guard"
+	assert cache.list_crawl_jobs(run_id)[0]["detail_done"] is (stop_phase == "final_export")
 
 
 def test_saturation_counter_resets_when_a_new_job_is_persisted(tmp_path):
