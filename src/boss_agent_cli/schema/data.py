@@ -1291,8 +1291,9 @@ SCHEMA_DATA = {
 				"analyze-jd": {
 				"description": "分析职位描述并评估简历匹配度。",
 					"args": [
-						{"name": "jd_text", "required": True, "description": "职位描述文本或 @文件路径"},
+						{"name": "jd_text", "required": False, "description": "职位描述文本或 @文件路径；与 --job-id 必须且只能给一个"},
 					],
+					"--job-id": {"type": "string", "default": None, "description": "从缓存读取职位描述的 job_id；与 JD_TEXT 必须且只能给一个"},
 					"--resume": {"type": "string", "required": True, "description": "对比的本地简历名称"},
 				},
 				"polish": {

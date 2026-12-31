@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+from boss_agent_cli.cache.store import CacheStore
 from boss_agent_cli.main import cli
 
 
@@ -147,6 +148,142 @@ def test_analyze_jd_success(tmp_path, monkeypatch):
 	parsed = json.loads(result.output)
 	assert parsed["ok"] is True
 	assert parsed["data"]["match_score"] == 85
+
+
+def test_analyze_jd_with_job_id_loads_from_cache(tmp_path, monkeypatch):
+	"""--job-id 从本地详情缓存读取 JD 并送入 AI 分析"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.put_job_desc("job-123", "需要熟悉 Django 和 PostgreSQL 的 Python 开发。")
+	runner = CliRunner()
+
+	mock_result = {"match_score": 82, "match_analysis": "缓存 JD 匹配"}
+	with patch("boss_agent_cli.ai.service.httpx.post", return_value=_mock_ai_response(mock_result)) as mock_post:
+		result = _invoke(runner, tmp_path, ["analyze-jd", "--job-id", "job-123", "--resume", "test-resume"])
+
+	assert result.exit_code == 0, result.output
+	parsed = json.loads(result.output)
+	assert parsed["ok"] is True
+	assert parsed["data"]["match_score"] == 82
+	payload = json.dumps(mock_post.call_args.kwargs["json"], ensure_ascii=False)
+	assert "Django" in payload
+	assert "PostgreSQL" in payload
+
+
+def test_analyze_jd_job_id_cache_text_is_not_at_file_expanded(tmp_path, monkeypatch):
+	"""缓存中的 @ 文本按原文使用，不展开 @file"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	cached_jd = "岗位要求见 @/no/such/file.txt 描述"
+	with CacheStore(tmp_path / "cache" / "boss_agent.db") as cache:
+		cache.put_job_desc("job-at", cached_jd)
+	runner = CliRunner()
+
+	with patch("boss_agent_cli.ai.service.httpx.post", return_value=_mock_ai_response({"match_score": 60})) as mock_post:
+		result = _invoke(runner, tmp_path, ["analyze-jd", "--job-id", "job-at", "--resume", "test-resume"])
+
+	assert result.exit_code == 0, result.output
+	payload = json.dumps(mock_post.call_args.kwargs["json"], ensure_ascii=False)
+	assert "@" in payload and "file.txt" in payload
+
+
+def test_analyze_jd_rejects_text_and_job_id_together(tmp_path, monkeypatch):
+	"""JD_TEXT 与 --job-id 同时提供时返回 INVALID_PARAM"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, [
+		"analyze-jd", "some jd", "--job-id", "job-1", "--resume", "test-resume",
+	])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert "JD_TEXT" in parsed["error"]["message"]
+	assert "--job-id" in parsed["error"]["message"]
+	assert "二选一" in parsed["error"]["message"]
+
+
+def test_analyze_jd_rejects_both_sources_before_ai_config_check(tmp_path, monkeypatch):
+	"""互斥校验先于 AI 配置校验"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, [
+		"analyze-jd", "some jd", "--job-id", "job-1", "--resume", "test-resume",
+	])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert "二选一" in parsed["error"]["message"]
+
+
+def test_analyze_jd_requires_text_or_job_id(tmp_path, monkeypatch):
+	"""JD_TEXT 与 --job-id 都不给时返回 INVALID_PARAM 并提示 search"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, ["analyze-jd", "--resume", "test-resume"])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert "JD_TEXT" in parsed["error"]["message"]
+	assert "search" in parsed["error"]["recovery_action"]
+	search_hint = f"boss --data-dir {tmp_path.resolve()} search --help"
+	assert parsed["hints"]["next_actions"] == [search_hint]
+
+
+def test_analyze_jd_missing_source_still_checks_ai_config_first(tmp_path, monkeypatch):
+	"""未配置 AI 时，缺 JD 来源仍优先返回 AI_NOT_CONFIGURED"""
+	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "test-machine")
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, ["analyze-jd", "--resume", "test-resume"])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "AI_NOT_CONFIGURED"
+
+
+def test_analyze_jd_reports_cache_miss_for_job_id(tmp_path, monkeypatch):
+	"""缓存没有该 job_id 的职位描述时返回 CACHE_MISS 与 detail 恢复命令"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, ["analyze-jd", "--job-id", "job-999", "--resume", "test-resume"])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "CACHE_MISS"
+	assert parsed["error"]["recoverable"] is True
+	assert "job-999" in parsed["error"]["message"]
+	assert parsed["error"]["recovery_action"] == (
+		f"boss --data-dir {tmp_path.resolve()} detail <security_id> --job-id job-999"
+	)
+
+
+def test_analyze_jd_quotes_job_id_in_cache_miss_recovery(tmp_path, monkeypatch):
+	"""job_id 拼进 detail 恢复命令前按 shell 参数转义"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, [
+		"analyze-jd", "--job-id", "job; echo pwn", "--resume", "test-resume",
+	])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "CACHE_MISS"
+	assert parsed["error"]["recovery_action"] == (
+		f"boss --data-dir {tmp_path.resolve()} detail <security_id> --job-id 'job; echo pwn'"
+	)
+
+
+def test_analyze_jd_blank_text_is_rejected(tmp_path, monkeypatch):
+	"""显式 JD_TEXT 只有空白字符时返回 INVALID_PARAM"""
+	_setup_ai_config(tmp_path, monkeypatch)
+	_setup_resume(tmp_path)
+	runner = CliRunner()
+	result = _invoke(runner, tmp_path, ["analyze-jd", "   ", "--resume", "test-resume"])
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["error"]["code"] == "INVALID_PARAM"
+	assert parsed["error"]["message"] == "职位描述不能为空或只包含空白字符"
 
 
 # ── polish 成功路径 ───────────────────────────────────────

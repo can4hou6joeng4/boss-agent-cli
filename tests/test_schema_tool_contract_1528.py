@@ -132,7 +132,7 @@ def test_export_requires_query_or_url():
 
 
 def test_ai_jd_tools_declare_mutual_exclusion():
-	for name in ("boss_ai_cover_letter", "boss_ai_resume_optimize"):
+	for name in ("boss_ai_analyze_jd", "boss_ai_cover_letter", "boss_ai_resume_optimize"):
 		schema = _tools()[name].input_schema
 		assert schema["not"] == {"required": ["jd_text", "job_id"]}, name
 
@@ -174,6 +174,21 @@ def test_ai_jd_mutual_exclusion_rejects_both_sources(tmp_path):
 	result = CliRunner().invoke(
 		cli,
 		["--data-dir", str(tmp_path), "--json", "ai", "cover-letter", "简历", "--jd", "职位描述", "--job-id", "job-1"],
+	)
+	assert result.exit_code == 1, result.output
+	payload = json.loads(result.stdout)
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert "二选一" in payload["error"]["message"]
+
+
+def test_ai_analyze_jd_mutual_exclusion_rejects_both_sources(tmp_path):
+	"""analyze-jd 的 JD_TEXT 与 --job-id 同样互斥。"""
+	result = CliRunner().invoke(
+		cli,
+		[
+			"--data-dir", str(tmp_path), "--json", "ai", "analyze-jd",
+			"职位描述", "--job-id", "job-1", "--resume", "简历",
+		],
 	)
 	assert result.exit_code == 1, result.output
 	payload = json.loads(result.stdout)

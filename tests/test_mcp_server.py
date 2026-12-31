@@ -2238,6 +2238,11 @@ def test_build_args_ai_analyze_jd():
 	assert args == ["ai", "analyze-jd", "需要 Python", "--resume", "my"]
 
 
+def test_build_args_ai_analyze_jd_with_job_id():
+	args = _build_args("boss_ai_analyze_jd", {"job_id": "job-123", "resume": "my"})
+	assert args == ["ai", "analyze-jd", "--job-id", "job-123", "--resume", "my"]
+
+
 def test_build_args_ai_optimize():
 	args = _build_args("boss_ai_optimize", {"resume": "my", "jd_text": "后端岗位"})
 	assert args == ["ai", "optimize", "my", "--jd", "后端岗位"]

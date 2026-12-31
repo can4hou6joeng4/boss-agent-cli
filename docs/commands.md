@@ -370,7 +370,7 @@ boss hr download-resume <friend_id> --message-id <attachment_mid> --output ./res
 | `boss ai local configure --runtime ollama --model qwen3:14b` | 配置本地 Ollama OpenAI 兼容服务 |
 | `boss ai local pull --model qwen3:14b --confirm-download` | 显式下载本地模型权重 |
 | `boss ai local smoke` | 调用本地模型做一次健康检查 |
-| `boss ai analyze-jd` | 分析岗位要求 |
+| `boss ai analyze-jd [JD_TEXT] --resume <name> [--job-id <job_id>]` | 分析岗位要求（JD 文本或缓存中的职位描述二选一） |
 | `boss ai polish` | 润色简历 |
 | `boss ai optimize` | 针对目标岗位优化 |
 | `boss ai suggest` | 求职建议 |
@@ -397,6 +397,8 @@ AI 配置项（`boss ai config` 查看与设置）：
 本地简历全部存放在 `--data-dir` 的 `resumes/` 下，因此简历族的后继与恢复提示都显式携带该目录：`resume init` / `list` / `show` / `edit` / `delete` / `export` / `import` / `clone` / `diff` / `link` / `applications` 的 `hints.next_actions`、终端 `next_steps`、错误的 `recovery_action`，以及损坏文件的 `operator_actions` 都指回产生这份简历的目录；`resume link` 后继的 `apply`、取参用的 `search` 与 `init` 后的 `me` 也在同一目录。换一个工作目录照抄提示时，仍操作同一份简历与职位关联，而不会在默认目录另建一份或读取另一个账号的缓存。
 
 AI 命令同样读取 `--data-dir` 中的 AI 配置、`resumes/`、候选池与详情缓存，因此整个 `ai` 命令族的后继与恢复提示都显式携带该目录：`ai config` / `ai local status|configure|pull|import|smoke` 的 `hints.next_actions` 与终端 `next_steps`，`ai analyze-jd` / `polish` / `optimize` / `suggest` / `fit` / `reply` / `interview-prep` / `chat-coach` / `suggest-keywords` / `resume-optimize` / `cover-letter` 的后继命令，以及 AI 未配置、API 报错、缺 JD、`CACHE_MISS`、候选池为空、下载未确认时的 `recovery_action` 都指回同一份配置与简历。照抄提示时不会把新密钥写进默认目录，也不会读取或写入另一个账号的候选池缓存。
+
+`boss ai analyze-jd --resume <name>` 的 `JD_TEXT` 与 `--job-id` 必须且只能提供一个：`JD_TEXT` 支持 `@文件路径`（缓存内容按原文使用，不展开 `@file`）；`--job-id` 从 `--data-dir` 的职位详情缓存读取 JD，未缓存时返回 `CACHE_MISS`，恢复动作给出 `detail <security_id> --job-id <job_id>` 拉取缓存后重试。两者同时提供或都未提供均返回 `INVALID_PARAM`。
 
 ## 系统管理
 

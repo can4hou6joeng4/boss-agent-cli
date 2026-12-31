@@ -69,6 +69,8 @@ _EXPLICIT_EMPTY_KEYS: frozenset[tuple[str, str]] = frozenset(
 		# 映射层丢弃空串会让调用方以为指定的简历生效，实际按「未指定」生成
 		# （Issue #2176）。
 		("ai_reply", "resume"),
+		("ai_analyze_jd", "jd_text"),
+		("ai_analyze_jd", "job_id"),
 		("ai_resume_optimize", "jd_text"),
 		("ai_resume_optimize", "job_id"),
 		("ai_cover_letter", "jd_text"),
@@ -936,10 +938,13 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 		route = ('ai', 'analyze-jd',)
 
 		def render_tail() -> list[str]:
-			return (_literal_positionals(
-				[*route, arguments["jd_text"], *_option_pair("--resume", arguments["resume"])],
-				start=2,
-			))[len(route):]
+			args = [*route]
+			# 位置参数 jd_text 可选；显式空串按登记表原样下发，交由 CLI 诊断。
+			if "jd_text" in arguments:
+				args.append(arguments["jd_text"])
+			_optional(args, "--job-id", "job_id", arguments, command=name)
+			args.extend(_option_pair("--resume", arguments["resume"]))
+			return (_literal_positionals(args, start=2, count=1 if "jd_text" in arguments else 0))[len(route):]
 
 		return InvocationPlan(route, render_tail)
 

@@ -24,13 +24,14 @@
 
 - `batch-greet` 新增 `--message` 自定义招呼语、`--exclude-keyword` 本地职位标题排除词（逗号分隔多个，大小写不敏感子串匹配）与 `--skip-direct-post` 跳过 ATS 直投岗位（仅原始字段 `atsDirectPost` 为布尔 `true` 时跳过）；`--dry-run` 输出与结果信封新增 `skipped` / `skipped_count` 及明确 `reason`，被跳过的岗位不写入招呼记录。
 
+- `boss ai analyze-jd` 支持 `--job-id` 从本地职位详情缓存读取 JD（与 `JD_TEXT` 二选一，未缓存返回 `CACHE_MISS` 并给出 `detail` 恢复命令）；同步 MCP 工具参数与文档，JD 分析提示词要求信息不足时明确标注不确定、不得编造经历或数据。
+- 修正 `ai config`、`ai local smoke` 等处指向 `ai analyze-jd <security_id>` 的错误后继指引，改为真实的 `--resume` / `--job-id` 用法。
 ### Changed
 
 - 搜索经验要求新增共享别名归一化：`应届生`、`应届毕业生`、`在校/应届` 按 `应届` 处理，`1年以下` 同 `1年以内`，`不限` 同 `经验不限`，并支持逗号多值逐项解析；`在校生` 保留平台码 `108`，本地阈值按应届档位比较，未知值仍返回参数错误。
 - 浏览器扫码登录在最终未取得可用 `stoken` 时拒绝落盘凭证，避免空 `stoken` 覆盖已有有效登录态。
 - 招聘者 `boss hr reply` 的页面脚本在写入草稿、设置输入框与调用 `handleKeyup` 前先校验 `conversation$.friendId` 是否仍是目标候选人：入口已错位时直接返回 `switched away` 错误，不改动编辑器状态；等待 `editor.disabled` 清除的轮询每一拍也复查会话错位与重新加载，发现被切走立即放弃，不再等到超时或调用 `sendText`，避免把回复写进错误的候选人会话。
 - 离线 eval harness 的标识符校验拒绝首尾空白标识符，并在搜索结果中所选 `security_id` 对应行的 `job_id` 畸形时返回明确错误，不再静默跳过该行；补齐详情流程顺序与边界回归测试。
-### Changed
 
 - 补齐 AI provider 同步守卫：`tests/test_ai_config.py` 校验 `boss schema` 与 `ai_cmd.py --provider` 的 provider 枚举和 `PROVIDER_BASE_URLS` 逐名一致，CONTRIBUTING 中英文的连锁更新清单补入 `schema/data.py`；代理语义测试固定到纯环境变量解析，避免 macOS 系统代理回退污染断言。
 

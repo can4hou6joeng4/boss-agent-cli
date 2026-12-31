@@ -629,7 +629,7 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 			render=lambda d: render_action_result(
 				d, title="ai config", next_steps=[
 					_hint_command(ctx, "ai local status"),
-					_hint_command(ctx, "ai analyze-jd <security_id>"),
+					_hint_command(ctx, 'ai analyze-jd "<职位描述>" --resume <name>'),
 				]
 			),
 			hints={"next_actions": [
@@ -858,31 +858,73 @@ def ai_config_cmd(ctx: click.Context, provider: str | None, model: str | None, a
 		hints={"next_actions": [
 			_hint_command(ctx, "ai config"),
 			_hint_command(ctx, "ai local status"),
-			_hint_command(ctx, "ai analyze-jd <security_id> --resume <name>"),
+			_hint_command(ctx, "ai analyze-jd --job-id <job_id> --resume <name>"),
 		]},
 	)
 
 
 @ai_group.command("analyze-jd")
-@click.argument("jd_text")
+@click.argument("jd_text", required=False, default=None)
+@click.option("--job-id", default=None, help="从缓存读取职位描述的 job_id")
 @click.option("--resume", "resume_name", required=True, help="对比的本地简历名称")
 @click.pass_context
-def ai_analyze_jd_cmd(ctx: click.Context, jd_text: str, resume_name: str) -> None:
+def ai_analyze_jd_cmd(
+	ctx: click.Context, jd_text: str | None, job_id: str | None, resume_name: str
+) -> None:
 	"""分析职位描述并评估简历匹配度
 
-	JD_TEXT 可以是职位描述文本，也可以是 @文件路径 读取文件内容。
+	JD_TEXT 可以是职位描述文本，也可以是 @文件路径 读取文件内容；也可以改用 --job-id 从缓存读取。
 	"""
+	if jd_text is not None and job_id is not None:
+		handle_error_output(
+			ctx,
+			"ai",
+			code="INVALID_PARAM",
+			message="JD_TEXT 与 --job-id 只能二选一，不能同时提供",
+			recovery_action="只保留 JD_TEXT <职位描述> 或 --job-id <编号> 后重新执行",
+		)
+		ctx.exit(1)
+		return
+
 	svc = _require_ai_service(ctx)
 	if svc is None:
 		return
 
-	# 支持 @file 语法读取文件
-	resolved = _read_text_argument(ctx, jd_text)
-	if resolved is None:
+	if not jd_text and not job_id:
+		search_cmd = _hint_command(ctx, "search <关键词>")
+		handle_error_output(
+			ctx,
+			"ai",
+			code="INVALID_PARAM",
+			message="需要指定 JD_TEXT 或 --job-id",
+			recovery_action=f"补上 JD_TEXT <职位描述> 或 --job-id <编号> 后重试；编号可从 {search_cmd} 的结果中取到",
+			hints={"next_actions": [search_cmd]},
+		)
+		ctx.exit(1)
 		return
-	jd_text = resolved
 
-	_ensure_text_not_blank(ctx, "ai", "职位描述", jd_text, 'ai analyze-jd "<职位描述>" --resume <name>')
+	if job_id:
+		# 缓存内容按原文使用，@file 语法只适用于显式 JD_TEXT。
+		with CacheStore(ctx.obj["data_dir"] / "cache" / "boss_agent.db") as cache:
+			jd_text = cache.get_job_desc(job_id)
+		if not jd_text:
+			handle_error_output(
+				ctx,
+				"ai",
+				code="CACHE_MISS",
+				message=f"job_id '{job_id}' 的职位描述未缓存",
+				recoverable=True,
+				recovery_action=_hint_command(ctx, f"detail <security_id> --job-id {shell_argument(job_id)}"),
+			)
+			ctx.exit(1)
+			return
+	else:
+		resolved = _read_text_argument(ctx, jd_text or "")
+		if resolved is None:
+			return
+		jd_text = resolved
+		_ensure_text_not_blank(ctx, "ai", "职位描述", jd_text, 'ai analyze-jd "<职位描述>" --resume <name>')
+
 	resume_text = _load_resume_text(ctx, resume_name)
 	if resume_text is None:
 		return

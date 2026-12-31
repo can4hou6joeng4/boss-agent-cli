@@ -28,10 +28,12 @@ from boss_agent_cli.services.operation_identity import (
 # PR #3641），新旧两版逐行 diff 确认无 callback / parser / default / 类型漂移。
 # 2026-12-31 复核更新：batch-greet 新增 --message / --exclude-keyword / --skip-direct-post
 # 三个选项，仅新增参数定义（string/string/bool 选项，无 callback / parser / 默认值漂移）。
-_FROZEN_METADATA_SHA256 = 'b960c5970316b087d6790234e5f6ae77a208e986f0de6986f41f958cbfa7fcb0'
+# 后续复核：ai analyze-jd 的 jd_text 改为可选位置参数并新增 --job-id，无 callback / parser 漂移。
+_FROZEN_METADATA_SHA256 = '6717e8ed9d29aba7b3ff47c7cbcc394673304381af37036cad43778fdab094b4'
 # 2026-12-28 高危工具 usage 元数据从 8 个扩至 14 个；仅新增选择指引文案，
 # 工具集合、参数 schema 与七键信封均未变化。
-_FROZEN_TOOLS_SHA256 = 'eba6b4b6faae5957c135c2e2a8222b4d228e28fc48915b30ec789a097b35cc47'
+# 后续复核：boss_ai_analyze_jd 的 jd_text 改为可选并新增 job_id（与 jd_text 二选一），工具总数不变。
+_FROZEN_TOOLS_SHA256 = 'a717f10a99c4fdd9bf90262dd4ea49f449a6e20178f7df08c5bab5df6745287b'
 _FROZEN_OPERATIONS = ('agent.control', 'agent.crawl', 'agent.history', 'agent.pending.list', 'agent.review.approve', 'agent.review.list', 'agent.review.reject', 'agent.run', 'agent.stats', 'agent.stop', 'agent.train', 'ai.analyze-jd', 'ai.chat-coach', 'ai.config', 'ai.cover-letter', 'ai.fit', 'ai.interview-prep', 'ai.local.configure', 'ai.local.import', 'ai.local.pull', 'ai.local.smoke', 'ai.local.status', 'ai.optimize', 'ai.polish', 'ai.reply', 'ai.resume-optimize', 'ai.suggest', 'ai.suggest-keywords', 'apply', 'batch-greet', 'chat', 'chat-summary', 'chatmsg', 'cities', 'clean', 'config.get', 'config.list', 'config.reset', 'config.set', 'crawl.configure', 'crawl.results', 'crawl.resume', 'crawl.run', 'crawl.shortlist', 'crawl.start', 'crawl.status', 'crawl.stop', 'detail', 'digest', 'doctor', 'exchange', 'export', 'favorites.list', 'favorites.sync', 'follow-up', 'greet', 'history', 'hr.accept-resume', 'hr.applications', 'hr.candidates', 'hr.chat', 'hr.chatmsg', 'hr.collect', 'hr.download-resume', 'hr.greet', 'hr.jobs.detail', 'hr.jobs.list', 'hr.jobs.offline', 'hr.jobs.online', 'hr.last-messages', 'hr.location', 'hr.recommendations', 'hr.reply', 'hr.request-resume', 'hr.resume.exchange', 'hr.resume.show', 'hr.whoami', 'interviews', 'login', 'logout', 'mark', 'me', 'pipeline', 'platforms', 'preset.add', 'preset.list', 'preset.remove', 'recommend', 'resume.applications', 'resume.clone', 'resume.delete', 'resume.diff', 'resume.edit', 'resume.export', 'resume.import', 'resume.init', 'resume.link', 'resume.list', 'resume.show', 'schema', 'search', 'shortlist.add', 'shortlist.annotate', 'shortlist.compare', 'shortlist.list', 'shortlist.remove', 'show', 'stats', 'status', 'watch.add', 'watch.list', 'watch.remove', 'watch.run', 'wizard.resume', 'wizard.run', 'wizard.status', 'wizard.stop')
 # 历史冻结行中的 boss_clean `pending_claims + days` 是旧基线；4.2.22 起
 # 定向清理与显式 --days 互斥，该行保留用于校验底层 argv/身份映射，合法 MCP
