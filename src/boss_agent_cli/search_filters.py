@@ -201,11 +201,102 @@ def resolve_active_level(value: str | None) -> str | None:
 	return level
 
 
+# 数值型相对时间文案（如「5分钟前活跃」「10天前活跃」）：平台除了固定文案外
+# 还可能返回这类带数字的写法。只识别明确的相对时间文案并折算成距今天数，
+# 再套用现有等级；不认识的文案仍返回 None（继续按 unknown 排除）。
+_ACTIVE_DESC_REL_RE = re.compile(r"^(\d+)(分钟|小时|天|日|周|个月|年)(前|内)?(?:活跃)?$")
+_ACTIVE_DESC_JUST_NOW_TEXTS = frozenset({"刚刚活跃", "现在活跃", "当前活跃"})
+_ACTIVE_DESC_FIXED_DAYS: dict[str, int] = {
+	"昨天活跃": 1,
+	"昨日活跃": 1,
+	"前天活跃": 2,
+	"上个月活跃": 30,
+	"上月活跃": 30,
+}
+# 超过 6 位的数字统一按上限处理：既避免 int() 的 4300 位限制与浮点溢出，
+# 也足够让天 / 周 / 月 / 年都落到「半年前活跃」以下。
+_ACTIVE_DESC_COUNT_DIGITS = 6
+_ACTIVE_DESC_COUNT_CAP = 999_999
+
+
+def _parse_active_desc_count(digits: str) -> int:
+	normalized = digits.lstrip("0") or "0"
+	if len(normalized) > _ACTIVE_DESC_COUNT_DIGITS:
+		return _ACTIVE_DESC_COUNT_CAP
+	try:
+		return int(normalized)
+	except (ValueError, OverflowError):
+		# 与 parse_salary_range 同口径：异常数字串不能让整次搜索失败。
+		return _ACTIVE_DESC_COUNT_CAP
+
+
+def _parse_active_desc_days(text: str) -> int | float | None:
+	"""把数值型相对时间文案折算成距今天数；不认识返回 None。
+
+	分钟 / 小时级以及「刚刚 / 现在 / 当前 + 活跃」返回 float（按口径归刚活跃），
+	「0 天」返回 int 0（视为今日）；其余单位折算成非负 int 天数。
+	"""
+	if text in _ACTIVE_DESC_JUST_NOW_TEXTS:
+		return 0.0
+	if text in _ACTIVE_DESC_FIXED_DAYS:
+		return _ACTIVE_DESC_FIXED_DAYS[text]
+	match = _ACTIVE_DESC_REL_RE.fullmatch(text)
+	if match is None:
+		return None
+	digits, unit, direction = match.group(1), match.group(2), match.group(3)
+	if unit in ("分钟", "小时"):
+		if direction != "前":
+			return None
+		per_day = 1440 if unit == "分钟" else 24
+		return _parse_active_desc_count(digits) / per_day
+	if unit in ("天", "日", "周"):
+		if direction not in ("前", "内"):
+			return None
+		multiplier = 1 if unit in ("天", "日") else 7
+		return _parse_active_desc_count(digits) * multiplier
+	if unit == "个月":
+		# 认「N个月前/内(活跃)」以及「N个月(活跃)」这类写法。
+		if direction not in (None, "前", "内"):
+			return None
+		return _parse_active_desc_count(digits) * 30
+	if direction != "前":  # unit == "年"，只认「N年前(活跃)」
+		return None
+	return _parse_active_desc_count(digits) * 365
+
+
+def _active_rank_for_days(days: int | float) -> int:
+	if isinstance(days, float):
+		return 7
+	if days <= 0:
+		return 6
+	if days <= 3:
+		return 5
+	if days <= 7:
+		return 4
+	if days <= 14:
+		return 3
+	if days <= 30:
+		return 2
+	if days <= 180:
+		return 1
+	return 0
+
+
 def active_desc_rank(desc: Any) -> int | None:
-	"""activeTimeDesc 文案对应的等级；不认识的文案返回 None。"""
+	"""activeTimeDesc 文案对应的等级；不认识的文案返回 None。
+
+	固定文案精确匹配优先；数值型相对时间文案折算成距今天数后映射到同一等级。
+	"""
 	if not isinstance(desc, str):
 		return None
-	return _ACTIVE_DESC_RANK.get(re.sub(r"\s+", "", desc))
+	text = re.sub(r"\s+", "", desc)
+	rank = _ACTIVE_DESC_RANK.get(text)
+	if rank is not None:
+		return rank
+	days = _parse_active_desc_days(text)
+	if days is None:
+		return None
+	return _active_rank_for_days(days)
 
 
 def list_active_decision(raw_item: dict[str, Any], level: str) -> tuple[str, str]:

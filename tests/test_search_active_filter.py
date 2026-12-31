@@ -115,16 +115,151 @@ def test_active_desc_scale_is_ordered():
 	ranks = [active_desc_rank(desc) for desc in ordered]
 	assert ranks == sorted(ranks, reverse=True)
 	assert active_desc_rank("在线") == active_desc_rank("刚刚活跃")
-	assert active_desc_rank("4日内活跃") is None
+	assert active_desc_rank("4日内活跃") == 4
+	assert active_desc_rank("活跃中") is None
 	assert active_desc_rank(None) is None
+
+
+@pytest.mark.parametrize(
+	("desc", "rank"),
+	[
+		("在线", 7),
+		("刚刚活跃", 7),
+		("今日活跃", 6),
+		("3日内活跃", 5),
+		("本周活跃", 4),
+		("2周内活跃", 3),
+		("本月活跃", 2),
+		("近半年活跃", 1),
+		("半年前活跃", 0),
+		(" 今 日 活 跃 ", 6),
+	],
+)
+def test_active_desc_exact_texts_unchanged(desc, rank):
+	assert active_desc_rank(desc) == rank
+
+
+@pytest.mark.parametrize(
+	("desc", "rank"),
+	[
+		# 分钟 / 小时级统一归为刚活跃（7），与「刚刚活跃」一致
+		("5分钟前活跃", 7),
+		("30分钟前", 7),
+		("1小时前活跃", 7),
+		("23小时前", 7),
+		# 天：0 天视为今日（6）；1–3 天=5；4–7 天=4；8–14 天=3；15–30 天=2；31–180 天=1；>180 天=0
+		("0天前活跃", 6),
+		("1天前活跃", 5),
+		("3天前", 5),
+		# 口径：1 天内活跃按 1 天落入 1–3 天档（5），与「3日内活跃」同档，不单独算今日
+		("1天内活跃", 5),
+		("4天前活跃", 4),
+		("4日内活跃", 4),
+		("7天前", 4),
+		("8天前活跃", 3),
+		("14天前活跃", 3),
+		("15天前活跃", 2),
+		("30天前活跃", 2),
+		("31天前活跃", 1),
+		("180天前活跃", 1),
+		("181天前活跃", 0),
+		("999天前活跃", 0),
+		# 周：N * 7 天
+		("1周前活跃", 4),
+		("1周内活跃", 4),
+		("2周前", 3),
+		("2周内", 3),
+		("3周前活跃", 2),
+		("26周前活跃", 0),
+		# 月：N * 30 天
+		("1个月前活跃", 2),
+		("1个月内活跃", 2),
+		("1个月前", 2),
+		("1个月内", 2),
+		("1个月活跃", 2),
+		("2个月前活跃", 1),
+		("6个月前活跃", 1),
+		("6个月内活跃", 1),
+		("7个月前活跃", 0),
+		("12个月前", 0),
+		# 年：N * 365 天
+		("1年前活跃", 0),
+		("1年前", 0),
+		("2年前活跃", 0),
+		# 固定相对词与含「活跃」的刚活跃变体
+		("昨天活跃", 5),
+		("昨日活跃", 5),
+		("前天活跃", 5),
+		("上个月活跃", 2),
+		("上月活跃", 2),
+		("现在活跃", 7),
+		("当前活跃", 7),
+		# 压缩空白后解析
+		(" 5 分钟前 活跃 ", 7),
+		("10 天 前 活跃", 3),
+	],
+)
+def test_active_desc_numeric_relative_texts(desc, rank):
+	assert active_desc_rank(desc) == rank
+
+
+@pytest.mark.parametrize("unit", ["天", "周", "个月", "年"])
+def test_active_desc_huge_counts_map_to_stale_without_overflow(unit):
+	# 任意长度数字：不得抛 ValueError / OverflowError，超上限按半年前以下处理
+	assert active_desc_rank("9" * 5000 + unit + "前活跃") == 0
+
+
+@pytest.mark.parametrize("unit", ["分钟", "小时"])
+def test_active_desc_huge_subday_counts_stay_just_now_without_overflow(unit):
+	assert active_desc_rank("9" * 5000 + unit + "前活跃") == 7
+
+
+@pytest.mark.parametrize(
+	"desc",
+	[
+		"",
+		"   ",
+		"活跃中",
+		"很久以前",
+		"未知",
+		"最近活跃",
+		"3天前活跃中",
+		"大约3天前活跃",
+		"3个月后活跃",
+		"3周",
+		"3天",
+		None,
+		123,
+		["3天前活跃"],
+	],
+)
+def test_active_desc_unknown_or_non_string_stays_none(desc):
+	assert active_desc_rank(desc) is None
 
 
 def test_list_active_decision():
 	assert list_active_decision(_job("a", active_desc="今日活跃"), "3d") == ("pass", "今日活跃")
 	assert list_active_decision(_job("a", active_desc="本月活跃"), "3d") == ("reject", "本月活跃")
 	assert list_active_decision(_job("a", active_desc="神秘活跃"), "3d") == ("unknown", "神秘活跃")
+	assert list_active_decision(_job("a", active_desc="3天前活跃"), "3d") == ("pass", "3天前活跃")
+	assert list_active_decision(_job("a", active_desc="10天前活跃"), "3d") == ("reject", "10天前活跃")
+	assert list_active_decision(_job("a", active_desc="5分钟前活跃"), "online") == ("pass", "5分钟前活跃")
 	assert list_active_decision(_job("a", online=True), "online") == ("pass", "在线")
 	assert list_active_decision(_job("a"), "3d") == ("detail", "")
+
+
+def test_numeric_list_desc_decides_without_detail_calls():
+	client = FakeClient([_page(
+		_job("keep", active_desc="2小时前活跃"),
+		_job("drop", active_desc="10天前活跃"),
+		_job("unknown", active_desc="活跃中"),
+	)])
+	result = run_search_pipeline(client, FakeCache(), FakeLogger(), criteria=SearchFilterCriteria(query="go"), active="today")
+	assert [item["security_id"] for item in result.items] == ["keep"]
+	assert client.detail_calls == []
+	assert result.stats.active_rejected == 1
+	assert result.active_unknown_descs == {"活跃中": 1}
+	assert result.stats.active_unknown == 1
 
 
 def test_job_item_exposes_boss_active_desc_and_keeps_boss_active():
