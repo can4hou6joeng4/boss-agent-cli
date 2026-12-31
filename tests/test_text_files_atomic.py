@@ -29,6 +29,22 @@ from boss_agent_cli.services.private_files import write_private_bytes
 from boss_agent_cli.services.text_files import write_text_atomic
 
 
+def _mode(path: Path) -> int:
+	return stat.S_IMODE(path.lstat().st_mode)
+
+
+@pytest.fixture
+def set_umask():
+	old = os.umask(0)
+	os.umask(old)
+
+	def apply(mask: int) -> None:
+		os.umask(mask)
+
+	yield apply
+	os.umask(old)
+
+
 def _write_error(path: Path) -> OSError:
 	"""带 filename 的本地 IO 错误：main 才会归类为 LOCAL_IO_ERROR。"""
 	return OSError(errno.ENOSPC, "No space left on device", str(path))
@@ -55,6 +71,92 @@ def test_write_text_atomic_creates_parent_directories(tmp_path: Path):
 	target = tmp_path / "nested" / "deeper" / "report.md"
 	write_text_atomic(target, "body")
 	assert target.read_text(encoding="utf-8") == "body"
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022, 0o002], ids=["umask000", "umask022", "umask002"])
+def test_write_text_atomic_creates_private_parent_chain(mask, tmp_path: Path, set_umask):
+	set_umask(mask)
+	target = tmp_path / "nested" / "deeper" / "report.md"
+
+	write_text_atomic(target, "body")
+
+	assert target.read_text(encoding="utf-8") == "body"
+	if os.name == "nt":
+		return
+	assert _mode(tmp_path / "nested") == 0o700
+	assert _mode(tmp_path / "nested" / "deeper") == 0o700
+	assert _mode(target) == 0o600
+
+
+def test_write_text_atomic_leaves_existing_parent_permissions_alone(tmp_path: Path, set_umask):
+	set_umask(0o000)
+	shared = tmp_path / "shared"
+	shared.mkdir()
+	shared.chmod(0o777)
+	existing = tmp_path / "existing"
+	existing.mkdir(mode=0o755)
+
+	write_text_atomic(shared / "nested" / "report.md", "body")
+	write_text_atomic(existing / "report.md", "body")
+
+	if os.name == "nt":
+		return
+	assert _mode(shared) == 0o777
+	assert _mode(shared / "nested") == 0o700
+	assert _mode(existing) == 0o755
+	assert _mode(existing / "report.md") == 0o600
+
+
+def test_write_text_atomic_dotdot_does_not_create_extra_dir(tmp_path: Path):
+	home = tmp_path / "home"
+	home.mkdir()
+	home.chmod(0o755)
+
+	result = write_text_atomic(home / "gone" / ".." / "report.md", "body")
+
+	assert result == home.resolve() / "report.md"
+	assert not (home / "gone").exists()
+	assert (home / "report.md").read_text(encoding="utf-8") == "body"
+	if os.name == "nt":
+		return
+	assert _mode(home) == 0o755
+
+
+def test_write_text_atomic_rejects_dotdot_crossing_symlink(tmp_path: Path):
+	real = tmp_path / "real" / "sub"
+	real.mkdir(parents=True)
+	work = tmp_path / "work"
+	work.mkdir()
+	try:
+		(work / "link").symlink_to(real, target_is_directory=True)
+	except (OSError, NotImplementedError):
+		return
+
+	with pytest.raises(OSError) as raised:
+		write_text_atomic(work / "link" / ".." / "report.md", "body")
+
+	assert raised.value.errno == errno.EINVAL
+	assert not (real.parent / "report.md").exists()
+	assert not (work / "report.md").exists()
+
+
+def test_write_text_atomic_dotdot_folding_checks_symlink_target(tmp_path: Path):
+	home = tmp_path / "home"
+	home.mkdir()
+	real = home / "real.md"
+	real.write_text("old", encoding="utf-8")
+	link = home / "link.md"
+	try:
+		link.symlink_to(real)
+	except (OSError, NotImplementedError):
+		return
+
+	with pytest.raises(OSError) as raised:
+		write_text_atomic(home / "gone" / ".." / "link.md", "new")
+
+	assert raised.value.errno == errno.EINVAL
+	assert real.read_text(encoding="utf-8") == "old"
+	assert link.is_symlink()
 
 
 def test_write_text_atomic_preserves_existing_file_on_write_failure(tmp_path: Path):

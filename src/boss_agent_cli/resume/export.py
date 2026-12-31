@@ -14,6 +14,7 @@ from pathlib import Path
 from boss_agent_cli.resume.models import ResumeData
 from boss_agent_cli.resume.templates import render_resume_html
 from boss_agent_cli.services.output_path import refuse_non_regular_target
+from boss_agent_cli.services.private_files import ensure_private_directory, normalize_private_path
 from boss_agent_cli.services.text_files import write_text_atomic
 
 
@@ -24,8 +25,7 @@ def export_html(resume: ResumeData, output_path: Path) -> Path:
 	Returns the output path.
 	"""
 	html = render_resume_html(resume)
-	write_text_atomic(output_path, html)
-	return output_path
+	return write_text_atomic(output_path, html)
 
 
 def export_pdf(resume: ResumeData, output_path: Path) -> Path:
@@ -34,12 +34,13 @@ def export_pdf(resume: ResumeData, output_path: Path) -> Path:
 	Creates parent directories if they don't exist.
 	Returns the output path.
 	"""
+	output_path = normalize_private_path(output_path)
 	# 在导入浏览器依赖前检查目标，先报告路径错误。
 	refuse_non_regular_target(output_path)
 	from patchright.sync_api import sync_playwright
 
 	html = render_resume_html(resume)
-	output_path.parent.mkdir(parents=True, exist_ok=True)
+	ensure_private_directory(output_path.parent)
 	# Chromium 直接写目标路径时，中断会留下半截 PDF；先写临时文件再替换。
 	# 临时名不含目标文件名：长但合法的 PDF 输出名会让「.<完整名称>.<随机>.pdf」
 	# 超过 NAME_MAX 并报 ENAMETOOLONG（Issue #1985）。

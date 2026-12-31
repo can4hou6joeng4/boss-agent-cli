@@ -18,6 +18,22 @@ from boss_agent_cli.resume.models import (
 )
 
 
+def _mode(path: Path) -> int:
+	return stat.S_IMODE(path.lstat().st_mode)
+
+
+@pytest.fixture
+def set_umask():
+	old = os.umask(0)
+	os.umask(old)
+
+	def apply(mask: int) -> None:
+		os.umask(mask)
+
+	yield apply
+	os.umask(old)
+
+
 def _make_resume(**kwargs) -> ResumeData:
 	defaults = {
 		"name": "test",
@@ -71,6 +87,27 @@ def test_export_html_overwrites_existing(tmp_path):
 	content = out.read_text(encoding="utf-8")
 	assert "Version 2" in content
 	assert "Version 1" not in content
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022, 0o002], ids=["umask000", "umask022", "umask002"])
+def test_export_html_creates_private_parent_chain_and_returns_normalized_path(mask, tmp_path, set_umask):
+	set_umask(mask)
+	home = tmp_path / "home"
+	home.mkdir()
+	home.chmod(0o755)
+	out = home / "gone" / ".." / "nested" / "resume.html"
+
+	result = export_html(_make_resume(), out)
+
+	expected = home.resolve() / "nested" / "resume.html"
+	assert result == expected
+	assert expected.exists()
+	assert not (home / "gone").exists()
+	if os.name == "nt":
+		return
+	assert _mode(home) == 0o755
+	assert _mode(home / "nested") == 0o700
+	assert _mode(expected) == 0o600
 
 
 # ── export_pdf ───────────────────────────────────────────────
@@ -211,6 +248,85 @@ def test_export_pdf_creates_parent_dirs(tmp_path):
 
 	assert out.parent.exists()
 	assert out.exists()
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022, 0o002], ids=["umask000", "umask022", "umask002"])
+def test_export_pdf_creates_private_parent_chain(mask, tmp_path, set_umask):
+	set_umask(mask)
+	resume = _make_resume()
+	out = tmp_path / "sub" / "dir" / "resume.pdf"
+
+	_, _, _, mock_context_manager = _mock_patchright()
+	with patch("patchright.sync_api.sync_playwright", return_value=mock_context_manager):
+		export_pdf(resume, out)
+
+	assert out.read_bytes() == b"%PDF-1.4 mock"
+	if os.name == "nt":
+		return
+	assert _mode(tmp_path / "sub") == 0o700
+	assert _mode(tmp_path / "sub" / "dir") == 0o700
+	assert _mode(out) == 0o600
+
+
+def test_export_pdf_leaves_existing_parent_permissions_alone(tmp_path, set_umask):
+	set_umask(0o000)
+	shared = tmp_path / "shared"
+	shared.mkdir()
+	shared.chmod(0o777)
+	out = shared / "nested" / "resume.pdf"
+
+	_, _, _, mock_context_manager = _mock_patchright()
+	with patch("patchright.sync_api.sync_playwright", return_value=mock_context_manager):
+		export_pdf(_make_resume(), out)
+
+	if os.name == "nt":
+		return
+	assert _mode(shared) == 0o777
+	assert _mode(shared / "nested") == 0o700
+	assert _mode(out) == 0o600
+
+
+def test_export_pdf_folds_dotdot_and_keeps_temp_in_normalized_directory(tmp_path):
+	home = tmp_path / "home"
+	home.mkdir()
+	home.chmod(0o755)
+	out = home / "gone" / ".." / "nested" / "resume.pdf"
+
+	mock_page, _, _, mock_context_manager = _mock_patchright()
+	with patch("patchright.sync_api.sync_playwright", return_value=mock_context_manager):
+		result = export_pdf(_make_resume(), out)
+
+	expected = home.resolve() / "nested" / "resume.pdf"
+	assert result == expected
+	assert not (home / "gone").exists()
+	assert expected.read_bytes() == b"%PDF-1.4 mock"
+	temp_path = Path(mock_page.pdf.call_args.kwargs["path"])
+	assert temp_path.parent == expected.parent
+	if os.name == "nt":
+		return
+	assert _mode(home) == 0o755
+	assert _mode(expected.parent) == 0o700
+	assert _mode(expected) == 0o600
+
+
+def test_export_pdf_rejects_dotdot_crossing_symlink(tmp_path):
+	real = tmp_path / "real" / "sub"
+	real.mkdir(parents=True)
+	work = tmp_path / "work"
+	work.mkdir()
+	try:
+		(work / "link").symlink_to(real, target_is_directory=True)
+	except (OSError, NotImplementedError):
+		return
+
+	with patch("patchright.sync_api.sync_playwright") as playwright:
+		with pytest.raises(OSError) as raised:
+			export_pdf(_make_resume(), work / "link" / ".." / "resume.pdf")
+
+	assert raised.value.errno == errno.EINVAL
+	playwright.assert_not_called()
+	assert not (real.parent / "resume.pdf").exists()
+	assert not (work / "resume.pdf").exists()
 
 
 # ── CLI integration: --format html ───────────────────────────
@@ -421,4 +537,24 @@ def test_export_pdf_refuses_symlink_target(tmp_path):
 
 	assert caught.value.filename == str(link)
 	assert real.read_text(encoding="utf-8") == "old"
+	assert link.is_symlink()
+
+
+def test_export_pdf_refuses_symlink_target_after_dotdot_folding(tmp_path):
+	home = tmp_path / "home"
+	home.mkdir()
+	real = home / "real.pdf"
+	real.write_bytes(b"old")
+	link = home / "link.pdf"
+	try:
+		link.symlink_to(real)
+	except (OSError, NotImplementedError):
+		return
+
+	with pytest.raises(OSError) as caught:
+		export_pdf(_make_resume(), home / "gone" / ".." / "link.pdf")
+
+	assert caught.value.errno == errno.EINVAL
+	assert caught.value.filename == str(link)
+	assert real.read_bytes() == b"old"
 	assert link.is_symlink()

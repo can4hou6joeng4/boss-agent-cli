@@ -86,8 +86,11 @@ def write_json_atomic(
 	单个数值漂移不应中止整份产物（Issue #2388）。本地状态（配置、简历、
 	登记表）保持既有契约——超长整数按本地 IO 错误收口（Issue #1891）。
 	"""
+	from boss_agent_cli.services.private_files import ensure_private_directory, normalize_private_path
+
+	path = normalize_private_path(path)
 	refuse_non_regular_target(path)
-	path.parent.mkdir(parents=True, exist_ok=True)
+	ensure_private_directory(path.parent)
 	temporary: Path | None = None
 	try:
 		# 临时名不含目标文件名：NAME_MAX=255 时「.<完整名称>.<随机>」会让 241–255
