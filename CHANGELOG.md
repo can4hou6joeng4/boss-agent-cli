@@ -4,9 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `boss stats` 新增 `today` 计数（`greeted` / `applied` / `shortlist` / `watch_hits`），按本地时区当日 00:00 至今统计，与累计 `funnel`、滚动 `window` 在同一 SQLite 读取快照内查询；TTY 与 HTML 报表同步展示今日计数，缓存尚未建立时返回全 0。
+
 ### Fixed
 
 - 福利筛选英文关键词改为 ASCII 词边界匹配：`Go` 不再误命中 `Google`、`AI` 不再误命中 `EMAIL`/`Maintained`、`SQL` 不再误命中 `MySQL`、`C++` 不再误命中 `C++Builder`；中文及含非 ASCII 字符的关键词保持子串匹配，匹配仍区分大小写，空/纯空白关键词不再匹配任意文本，非字符串关键词跳过不崩溃。
+- `boss agent stats` 的 `today_executed` 改按本地日历日归日：事件时间戳解析为带时区时间后换算到本地日期再与今日比较，修复 UTC+8 等非 UTC 时区要到 08:00 才翻日的问题；兼容历史无时区时间戳，畸形或非字符串值按不计入处理且不再导致崩溃。
 - 空白门禁不再对干净工作树假绿：新增 `scripts/check_diff_whitespace.py`，同时检查未暂存、已暂存与相对 base（PR `base.sha` / push `before` / 发布上一 tag，经 `merge-base`）的已提交尾随空白与冲突标记；`ci.yml` lint、`release.yml` preflight 与 `quality_baseline.py` 的 `diff-check` 步骤统一调用它，缺 base 或首推全零 `before` 回退 `HEAD^` 并给出提示。
 - 修复薪资区间解析：`10k-20k`、`10K-20K`、`8k-15k` 等双侧带 K 写法此前只匹配左侧返回 `(10, 10)`，现按完整区间解析并保留原有 `20-50K` / `3K以下` 等行为；日薪格式（`200-300元/天`、`￥150-200/天`、`150元/天`、`日薪150-200` 等）按每月 22 个工作日折算为 K。
 

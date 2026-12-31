@@ -48,3 +48,4 @@ def test_all_counts_share_one_read_snapshot_during_concurrent_write(tmp_path: Pa
 	assert inserted
 	assert data["funnel"]["greeted"] == 0
 	assert data["window"]["greeted"] == 0
+	assert data["today"]["greeted"] == 0

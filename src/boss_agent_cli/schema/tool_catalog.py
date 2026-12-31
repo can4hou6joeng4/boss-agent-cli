@@ -607,7 +607,7 @@ def _tool_definitions(data: dict[str, Any]) -> list[ToolDefinition]:
 		),
 		ToolDefinition(
 			name="boss_stats",
-			description="投递转化漏斗统计（只读聚合打招呼、投递、候选池、监控数据）",
+			description="投递转化漏斗统计（只读聚合打招呼、投递、候选池、监控数据，含本地日历日今日计数）",
 			input_schema={
 				"type": "object",
 				"properties": {
