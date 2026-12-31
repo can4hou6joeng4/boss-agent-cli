@@ -29,6 +29,100 @@ def is_browser_kernel_missing(message: str) -> bool:
 	return any(signature in text for signature in BROWSER_KERNEL_MISSING_SIGNATURES)
 
 
+#: 启动期错误文本里，能直接解释失败原因的诊断行特征（Playwright 报错常把
+#: 真正原因放在 ``Browser logs:`` 后面，而不是首行 ``BrowserType.launch:``）。
+_STARTUP_DIAGNOSTIC_SIGNATURES: tuple[str, ...] = (
+	"error while loading shared libraries",
+	"cannot open shared object",
+	"libnss3",
+	"libatk",
+	"libgbm",
+	"libxkbcommon",
+	"libasound",
+	"permission denied",
+	"eacces",
+	"exec format error",
+	"no such file or directory",
+	"missing dependencies",
+	"failed to launch",
+	"browser has been closed",
+	"browser closed",
+	"crashed",
+)
+
+#: 启动命令行在异常文本里的标记：可能带完整路径 / 代理凭据 / profile 目录，
+#: 不进入诊断字段。
+_LAUNCH_COMMAND_MARKERS: tuple[str, ...] = (
+	"<launching>",
+	"<launched>",
+	"--user-data-dir",
+	"--remote-debugging-pipe",
+)
+
+
+def sanitize_browser_startup_cause(exc: BaseException | str) -> str:
+	"""把浏览器启动异常压成一行、脱敏后的诊断原因。
+
+	保留 ``libnss3.so`` 这类能定位问题的诊断信息；去掉控制字符、凭据与完整
+	启动命令行，长度与其它错误 ``details.cause`` 保持同一上限（300）。
+	"""
+	from boss_agent_cli.output import redact_sensitive_text
+	from boss_agent_cli.services.text_files import strip_control
+
+	if isinstance(exc, BaseException):
+		raw = str(exc) or type(exc).__name__
+	else:
+		raw = str(exc or "")
+	lines: list[str] = []
+	for raw_line in raw.splitlines():
+		line = redact_sensitive_text(strip_control(raw_line)).strip()
+		if not line:
+			continue
+		lower = line.lower()
+		if any(marker in lower for marker in _LAUNCH_COMMAND_MARKERS):
+			continue
+		lines.append(line)
+	if not lines:
+		return "未知启动错误"
+	# 按特征优先级选诊断行，而不是按出现顺序：Playwright 首行常是泛化的
+	# 「browser has been closed」，真正原因（libnss3.so 等）在后面。
+	ranked: list[tuple[int, int, str]] = []
+	for index, line in enumerate(lines):
+		lowered = line.lower()
+		for rank, signature in enumerate(_STARTUP_DIAGNOSTIC_SIGNATURES):
+			if signature in lowered:
+				ranked.append((rank, index, line))
+				break
+	diagnostic = min(ranked)[2] if ranked else lines[0]
+	return diagnostic[:300] or "未知启动错误"
+
+
+class BrowserStartupError(RuntimeError):
+	"""本地浏览器或系统依赖启动失败（确定性失败，请求未发出）。
+
+	覆盖浏览器内核已安装、但本机环境仍无法启动 Chromium 的情形（缺少
+	``libnss3.so`` 等共享库、无执行权限、启动器立即退出等）。与
+	``BROWSER_KERNEL_MISSING`` 分开：内核缺失有专门的安装指引；其余启动失败
+	需要先跑 ``boss doctor`` 排查系统依赖，重试或换浏览器通道都不会成功。
+	异常本身不携带平台响应、平台码或风控码——启动发生在任何平台请求之前。
+	"""
+
+	code = "BROWSER_START_FAILED"
+
+	def __init__(self, cause: BaseException | str) -> None:
+		self.cause = sanitize_browser_startup_cause(cause)
+		super().__init__(f"本地浏览器或系统依赖启动失败: {self.cause}")
+
+	def details(self) -> dict[str, Any]:
+		"""结构化证据：失败发生在本地启动阶段，未向平台发出任何请求。"""
+		return {
+			"origin": "local_startup",
+			"request_attempted": False,
+			"request_sent": False,
+			"response_received": False,
+		}
+
+
 def _matching_revision_override(overrides: Any) -> str | None:
 	"""从驱动的 revisionOverrides 中挑出当前平台对应的修订版。
 

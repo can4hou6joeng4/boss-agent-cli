@@ -150,6 +150,11 @@ ERROR_CODES: dict[str, dict[str, Any]] = {
 		"recoverable": True,
 		"recovery_action": "boss doctor",
 	},
+	"BROWSER_START_FAILED": {
+		"message": "本地浏览器或系统依赖启动失败",
+		"recoverable": False,
+		"recovery_action": "本地浏览器或系统依赖启动失败：先运行 boss doctor 检查浏览器内核与系统依赖，修复后手动重新执行，不要自动重试",
+	},
 	"BROWSER_KERNEL_MISSING": {
 		"message": "patchright 浏览器内核缺失或与所需修订版不匹配",
 		"recoverable": True,

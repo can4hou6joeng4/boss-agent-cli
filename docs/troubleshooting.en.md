@@ -443,6 +443,7 @@ Every error response contains `code`, `recoverable`, and `recovery_action`, so a
 | `AI_PARSE_ERROR` | AI response not JSON | Retry |
 | `PLATFORM_NOT_SUPPORTED` | The current platform does not support this role or subcommand | Switch to a supported platform (e.g. `boss --platform zhipin hr ...`) |
 | `BROWSER_KERNEL_MISSING` | patchright browser kernel missing or mismatched (including non-login commands that launch a browser: `search` / `detail` / `greet` / `chat` / `me` / `wizard`, and `resume export --format pdf`) | `<interpreter running boss> -m patchright install chromium` (the envelope's `recovery_action` gives the full command); if the headless shell is missing, run `-m patchright install chromium-headless-shell` with the same interpreter. This is a deterministic failure; retrying will not help |
+| `BROWSER_START_FAILED` | Local browser or system dependency startup failed (not a missing kernel: for example a missing shared library such as `libnss3.so`, no execute permission, or the launcher exiting immediately); the command fails before sending any platform request | Do not retry automatically: run `boss doctor` to check the browser kernel and system dependencies, fix the cause shown in `error.details.cause` (install the missing shared library, correct permissions), then rerun the original command manually |
 
 ## Windows smoke checklist
 

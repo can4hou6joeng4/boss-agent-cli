@@ -16,6 +16,7 @@
 - `--active` 活跃度筛选支持数值型文案兜底：`active_desc_rank` 在保留固定文案精确匹配优先级的前提下，识别「N分钟前/小时前」「N天前/日内」「N周前/内」「N个月前/内」「N年前」及「昨天/昨日/前天活跃」「上个月/上月活跃」「现在/当前活跃」等相对时间文案并折算到现有活跃度等级；无法识别的文案仍按 unknown 排除。
 - 官方风险页与安全验证页判定现在统一归一化平台主机名的尾点与大小写，避免 `zhipin.com.` 形式漏判或丢失 403 页的 `code=31/32` 精确原因；非平台主机与子串陷阱仍被拒绝。
 - 原子写入本地 JSON/文本及简历 HTML/PDF 导出时，新建父目录链收紧到 `0700`（已存在目录不改），并安全折叠 `..`、拒绝跨越符号链接的路径，避免宽松 umask 暴露导出内容或留下悬空父层。
+- 本地浏览器非内核启动失败（缺少共享库、无执行权限、启动器立即退出等）归类为不可重试的 `BROWSER_START_FAILED`：`search` / `detail` / `me` / `resume` / `wizard` / 登录链路不再落入 `NETWORK_ERROR` 被 Agent 无限重试；信封携带 `origin=local_startup`、`request_attempted=false`、`request_sent=false`、`response_received=false`，并引导先运行 `boss doctor` 检查系统依赖、修复后手动重新执行。
 - 空白门禁不再对干净工作树假绿：新增 `scripts/check_diff_whitespace.py`，同时检查未暂存、已暂存与相对 base（PR `base.sha` / push `before` / 发布上一 tag，经 `merge-base`）的已提交尾随空白与冲突标记；`ci.yml` lint、`release.yml` preflight 与 `quality_baseline.py` 的 `diff-check` 步骤统一调用它，缺 base 或首推全零 `before` 回退 `HEAD^` 并给出提示。
 - 修复薪资区间解析：`10k-20k`、`10K-20K`、`8k-15k` 等双侧带 K 写法此前只匹配左侧返回 `(10, 10)`，现按完整区间解析并保留原有 `20-50K` / `3K以下` 等行为；日薪格式（`200-300元/天`、`￥150-200/天`、`150元/天`、`日薪150-200` 等）按每月 22 个工作日折算为 K。
 

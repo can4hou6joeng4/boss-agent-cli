@@ -23,12 +23,14 @@ from boss_agent_cli.api.browser_urls import (
 	is_valid_cdp_ws_url,
 	is_secure_zhipin_url,
 )
-from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, resolve_proxy
+from boss_agent_cli.api.proxy import WEBRTC_LEAK_GUARD_ARGS, ProxyConfigurationError, resolve_proxy
+from boss_agent_cli.api.request_budget import is_request_stop
 from boss_agent_cli.auth._chrome_cdp import pin_chrome_cdp
 from boss_agent_cli.auth.identity import account_fingerprint
 from boss_agent_cli.auth.login_diagnostics import login_diagnostic
 from boss_agent_cli.auth.page_identity import PageIdentityCapture
 from boss_agent_cli.output import redact_sensitive_text
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing
 from boss_agent_cli.services.text_files import strip_control
 
 if TYPE_CHECKING:
@@ -1049,6 +1051,17 @@ def _hold_browser_open_on_risk(seconds: int) -> None:
 		pass
 
 
+def _wrap_launch_failure(exc: Exception) -> BrowserStartupError | None:
+	"""把浏览器启动失败包装成 BrowserStartupError；内核缺失等保持原语义。"""
+	if (
+		isinstance(exc, (BrowserStartupError, ProxyConfigurationError))
+		or is_request_stop(exc)
+		or is_browser_kernel_missing(str(exc))
+	):
+		return None
+	return BrowserStartupError(exc)
+
+
 def login_via_browser(
 	*, timeout: int = 120, platform: str = "zhipin", keep_open_on_risk: int = 0
 ) -> dict[str, Any]:
@@ -1073,11 +1086,17 @@ def login_via_browser(
 	cookie_domain = config["cookie_domain"]
 	success_cookie = config["success_cookie"]
 	with sync_playwright() as p:
-		browser = p.chromium.launch(
+		try:
+			browser = p.chromium.launch(
 				headless=False,
 				proxy=resolve_proxy(),
 				args=list(WEBRTC_LEAK_GUARD_ARGS),
 			)
+		except Exception as exc:
+			wrapped = _wrap_launch_failure(exc)
+			if wrapped is not None:
+				raise wrapped from exc
+			raise
 		stage = "open_login"
 		page: Any = None
 		try:
@@ -1339,11 +1358,17 @@ def refresh_stoken(cookies: dict[str, Any], user_agent: str) -> str:
 	previous = cookies.get("__zp_stoken__")
 	previous_stoken = previous if isinstance(previous, str) else ""
 	with sync_playwright() as p:
-		browser = p.chromium.launch(
-			headless=True,
-			proxy=resolve_proxy(),
-			args=list(WEBRTC_LEAK_GUARD_ARGS),
-		)
+		try:
+			browser = p.chromium.launch(
+				headless=True,
+				proxy=resolve_proxy(),
+				args=list(WEBRTC_LEAK_GUARD_ARGS),
+			)
+		except Exception as exc:
+			wrapped = _wrap_launch_failure(exc)
+			if wrapped is not None:
+				raise wrapped from exc
+			raise
 		context = browser.new_context(user_agent=user_agent)
 		context.add_cookies(
 			[

@@ -5196,6 +5196,38 @@ def test_runner_does_not_auto_retry_browser_kernel_missing(tmp_path):
 	assert run["error"]["code"] == "BROWSER_KERNEL_MISSING"
 
 
+def test_runner_reports_browser_start_failed_without_retry(tmp_path):
+	"""本地浏览器非内核启动失败是确定性失败：wizard 不重试，也不报 NETWORK_ERROR。"""
+	from boss_agent_cli.services.browser_runtime import BrowserStartupError
+
+	attempts = []
+
+	def broken(context, inputs, prior):
+		attempts.append(1)
+		raise BrowserStartupError(
+			RuntimeError("error while loading shared libraries: libnss3.so: cannot open shared object file")
+		)
+
+	with WorkflowStore(tmp_path) as store:
+		run = WorkflowRunner(store, {"broken": broken}).run(
+			_plan("broken"), SimpleNamespace(data_dir=tmp_path), run_id="startup-failed-run", max_retries=3
+		)
+
+	assert len(attempts) == 1, attempts
+	error = run["error"]
+	assert error["code"] == "BROWSER_START_FAILED"
+	assert error["recoverable"] is False
+	assert "boss" in error["recovery_action"]
+	assert "doctor" in error["recovery_action"]
+	assert "不要自动重试" in error["recovery_action"]
+	assert error["details"]["origin"] == "local_startup"
+	assert error["details"]["request_attempted"] is False
+	assert error["details"]["request_sent"] is False
+	assert error["details"]["response_received"] is False
+	assert "libnss3.so" in error["details"]["cause"]
+	assert error["details"]["doctor_command"] == f"boss --data-dir {tmp_path.resolve()} doctor"
+
+
 def test_runner_reports_local_file_error_as_local_io_error(tmp_path):
 	"""导出路径不可写时重试同一 run_id 也不会成功，不能报成可重试的 NETWORK_ERROR。"""
 

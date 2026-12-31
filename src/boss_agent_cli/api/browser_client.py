@@ -52,6 +52,7 @@ from boss_agent_cli.api.request_budget import (
 )
 from boss_agent_cli.api.zhipin_errors import platform_risk_page_response, raise_platform_risk_response
 from boss_agent_cli.output import redact_sensitive_text
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing
 from boss_agent_cli.services.json_files import path_mode
 from boss_agent_cli.services.text_files import strip_control
 
@@ -913,9 +914,10 @@ class BrowserSession:
 						return
 				elif channel == CHANNEL_HEADLESS:
 					self._ensure_playwright()
-					# _start_headless 成功即置 _started，失败抛 playwright 原生异常
-					# 并原样上抛（→ display 兜底 NETWORK_ERROR）。这一支只出现在
-					# auto 的链尾；显式来源不允许此兜底。
+					# _start_headless 成功即置 _started；本地启动失败抛
+					# BrowserStartupError（内核缺失 / 风控 / 代理解析错误保持原异常），
+					# 由命令层分类为不可重试错误。这一支只出现在 auto 的链尾；
+					# 显式来源不允许此兜底。
 					self._start_headless()
 					return
 				else:  # pragma: no cover - 由门禁 test_every_declared_channel_is_dispatchable 拦住
@@ -935,7 +937,19 @@ class BrowserSession:
 
 	def _ensure_playwright(self) -> None:
 		if self._pw is None:
-			self._pw = sync_playwright().start()
+			try:
+				self._pw = sync_playwright().start()
+			except Exception as exc:
+				# 驱动启动失败同样是本地环境问题：内核缺失保留原有安装语义；
+				# 代理配置非法 / 停止类异常原样上抛；其余确定性启动失败不能再
+				# 落到 NETWORK_ERROR +「重试」让 Agent 无限重试。
+				if (
+					isinstance(exc, (BrowserStartupError, ProxyConfigurationError))
+					or is_request_stop(exc)
+					or is_browser_kernel_missing(str(exc))
+				):
+					raise
+				raise BrowserStartupError(exc) from exc
 
 	def _release_playwright(self) -> None:
 		if self._pw is not None:
@@ -1223,27 +1237,40 @@ class BrowserSession:
 
 	def _start_headless(self) -> None:
 		"""Fallback: launch headless patchright Chromium."""
-		self._browser = self._pw.chromium.launch(
-			headless=True,
-			proxy=resolve_proxy(),
-			args=list(WEBRTC_LEAK_GUARD_ARGS),
-		)
-		self._context = self._browser.new_context(
-			user_agent=self._user_agent,
-			viewport={"width": 1280, "height": 800},
-			locale="zh-CN",
-			timezone_id="Asia/Shanghai",
-			proxy=resolve_proxy(),
-		)
-		self._own_context = True
-		self._own_page = True
-		self._context.add_cookies(
-			[
-				{"name": name, "value": value, "domain": ".zhipin.com", "path": "/", "secure": True}
-				for name, value in self._cookies.items()
-			]
-		)
-		self._page = self._context.new_page()
+		try:
+			self._browser = self._pw.chromium.launch(
+				headless=True,
+				proxy=resolve_proxy(),
+				args=list(WEBRTC_LEAK_GUARD_ARGS),
+			)
+			self._context = self._browser.new_context(
+				user_agent=self._user_agent,
+				viewport={"width": 1280, "height": 800},
+				locale="zh-CN",
+				timezone_id="Asia/Shanghai",
+				proxy=resolve_proxy(),
+			)
+			self._own_context = True
+			self._own_page = True
+			self._context.add_cookies(
+				[
+					{"name": name, "value": value, "domain": ".zhipin.com", "path": "/", "secure": True}
+					for name, value in self._cookies.items()
+				]
+			)
+			self._page = self._context.new_page()
+		except Exception as exc:
+			# 内核缺失继续走 BROWSER_KERNEL_MISSING 的安装指引；代理配置非法与
+			# 停止 / 风控类异常保持原语义。其余 launch / context / page 创建阶段
+			# 的本地失败（缺 libnss3.so、EACCES、启动器立即退出等）是确定性环境
+			# 问题，请求尚未发出，归为不可重试的 BrowserStartupError。
+			if (
+				isinstance(exc, (BrowserStartupError, ProxyConfigurationError))
+				or is_request_stop(exc)
+				or is_browser_kernel_missing(str(exc))
+			):
+				raise
+			raise BrowserStartupError(exc) from exc
 		self._navigate_home(channel="headless")
 		try:
 			self._page.wait_for_load_state("networkidle", timeout=_HEADLESS_NETWORKIDLE_GRACE_MS)

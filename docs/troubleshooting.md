@@ -416,6 +416,7 @@ httpx 带着从 Chrome 拷出来的 Cookie，把 `__zp_stoken__` 当查询参数
 | `AI_PARSE_ERROR` | AI 返回结果解析失败 | 重试（模型输出不稳定时可能发生） |
 | `PLATFORM_NOT_SUPPORTED` | 当前平台不支持该角色或子命令 | 切换到支持的平台 |
 | `BROWSER_KERNEL_MISSING` | patchright 浏览器内核缺失或版本不匹配（含非登录命令：`search` / `detail` / `greet` / `chat` / `me` / `wizard` 等启动浏览器时，以及 `resume export --format pdf`） | `<运行 boss 的解释器> -m patchright install chromium`（信封 `recovery_action` 给出完整命令）；缺 headless shell 时运行同一解释器的 `-m patchright install chromium-headless-shell`。这是确定性失败，重试不会成功 |
+| `BROWSER_START_FAILED` | 本地浏览器或系统依赖启动失败（非内核缺失，例如缺少 `libnss3.so` 等共享库、无执行权限或启动器立即退出），命令在发出任何平台请求前就失败 | 不要自动重试：先运行 `boss doctor` 检查浏览器内核与系统依赖，按 `error.details.cause` 修复（如安装缺失共享库或修正权限）后，再手动重新执行原命令 |
 
 ## Windows smoke checklist
 

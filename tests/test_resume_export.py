@@ -428,6 +428,34 @@ def test_cli_export_pdf_kernel_missing_is_not_export_failed(tmp_path):
 	assert "chrome-headless-shell" not in parsed["error"]["message"]
 
 
+def test_cli_export_pdf_browser_start_failed_is_non_retryable(tmp_path):
+	"""PDF 导出启动浏览器失败（非内核缺失）按不可重试的 BROWSER_START_FAILED 上报。"""
+	runner = CliRunner()
+	_invoke(runner, tmp_path, ["init", "--name", "pdfstartfail", "--template", "default"])
+
+	with patch("patchright.sync_api.sync_playwright") as mock_playwright:
+		mock_playwright.return_value.__enter__.return_value.chromium.launch.side_effect = RuntimeError(
+			"error while loading shared libraries: libnss3.so: cannot open shared object file"
+		)
+		result = _invoke(runner, tmp_path, ["export", "pdfstartfail", "--format", "pdf"])
+
+	assert result.exit_code == 1
+	parsed = json.loads(result.output)
+	assert parsed["ok"] is False
+	error = parsed["error"]
+	assert error["code"] == "BROWSER_START_FAILED"
+	assert error["recoverable"] is False
+	assert "boss" in error["recovery_action"]
+	assert "doctor" in error["recovery_action"]
+	assert "不要自动重试" in error["recovery_action"]
+	assert str(tmp_path.resolve()) in parsed["hints"]["next_actions"][0]
+	assert error["details"]["origin"] == "local_startup"
+	assert error["details"]["request_attempted"] is False
+	assert error["details"]["request_sent"] is False
+	assert error["details"]["response_received"] is False
+	assert "libnss3.so" in error["details"]["cause"]
+
+
 def test_cli_export_html_to_directory_is_invalid_param_not_export_failed(tmp_path):
 	"""HTML 导出写到目录时是参数错误，不能给「装浏览器内核」的指引。
 

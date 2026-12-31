@@ -45,7 +45,7 @@ from boss_agent_cli.display import (
 from boss_agent_cli.output import is_local_io_error
 from boss_agent_cli.schema.error_codes import ERROR_CODES
 from boss_agent_cli.search_filters import SearchPipelinePlatformError
-from boss_agent_cli.services.browser_runtime import is_browser_kernel_missing, patchright_install_command
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing, patchright_install_command
 from boss_agent_cli.wizard.models import StepResult, WorkflowInputError, WorkflowPlan, WorkflowStatus
 from boss_agent_cli.wizard.store import WorkflowStore
 
@@ -123,6 +123,29 @@ class WorkflowActionError(Exception):
 		if not self.replay_safe:
 			result["replay_safe"] = False
 		return result
+
+
+def _browser_startup_failed_error(
+	exc: BrowserStartupError, plan: WorkflowPlan, data_dir: Path | None
+) -> WorkflowActionError:
+	"""本地浏览器 / 系统依赖启动失败的 workflow 错误：不可重试 + doctor 指引。
+
+	与 ``_browser_kernel_missing_error`` 同属确定性本地失败，但原因不是内核缺失。
+	启动发生在任何平台请求之前，因此 ``replay_safe`` 保持 True；``auto_retry``
+	必须关闭，避免 runner 反复拉起同一个坏掉的本机浏览器。``doctor`` 带本次
+	运行的数据目录与平台，保证自定义 --data-dir 下诊断到同一份登录态。
+	"""
+	recoverable, recovery = error_contract_for_code("BROWSER_START_FAILED")
+	doctor = boss_command("doctor", platform_name=plan.platform, data_dir=data_dir)
+	cause = exc.cause
+	return WorkflowActionError(
+		"BROWSER_START_FAILED",
+		f"本地浏览器或系统依赖启动失败: {cause}",
+		recoverable=recoverable,
+		auto_retry=False,
+		recovery_action=(recovery or "").replace("boss doctor", doctor),
+		details={"cause": cause, **exc.details(), "doctor_command": doctor},
+	)
 
 
 def _browser_kernel_missing_error(
@@ -902,6 +925,10 @@ class WorkflowRunner:
 						),
 						replay_safe=True,
 					)
+				# 本地浏览器 / 系统依赖启动失败发生在任何平台请求之前：确定性、
+				# 不可重试，不能兜成 NETWORK_ERROR +「重试当前 run_id」。
+				elif isinstance(exc, BrowserStartupError):
+					error = _browser_startup_failed_error(exc, plan, data_dir)
 				# 约束冲突 / 绑定值非法是调用方输入问题，缓存库本身健康：
 				# 不能兜成可重试的 NETWORK_ERROR（Issue #1886）。
 				elif isinstance(exc, CacheWriteRejected):

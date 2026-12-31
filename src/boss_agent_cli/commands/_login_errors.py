@@ -18,7 +18,7 @@ from boss_agent_cli.display import (
 	risk_lock_persistence_actions,
 )
 from boss_agent_cli.output import is_local_io_error, redact_sensitive_text
-from boss_agent_cli.services.browser_runtime import is_browser_kernel_missing, patchright_install_command
+from boss_agent_cli.services.browser_runtime import BrowserStartupError, is_browser_kernel_missing, patchright_install_command
 
 
 def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
@@ -62,6 +62,24 @@ def classify_login_error(exc: Exception, ctx: click.Context) -> dict[str, Any]:
 				"operator_actions": operator_actions,
 			},
 		}
+
+	if isinstance(exc, BrowserStartupError):
+		# 本地浏览器 / 系统依赖启动失败发生在任何平台请求之前，且是确定性失败：
+		# 不能落进下面的文本启发式被报成可重试 NETWORK_ERROR。恢复动作取登记表
+		# 原文（含 boss doctor / 不要自动重试），details 保留结构化未发出证据。
+		_, startup_recovery = error_contract_for_code("BROWSER_START_FAILED")
+		result = payload(
+			"BROWSER_START_FAILED",
+			f"本地浏览器或系统依赖启动失败: {exc.cause}",
+			[doctor_cmd],
+			[
+				f"本地浏览器或系统依赖启动失败，不要自动重试；先运行 {doctor_cmd} 检查浏览器内核与系统依赖",
+				"按错误详情中的原因（如缺失的共享库或执行权限）修复后，再手动重新执行登录",
+			],
+			recovery=startup_recovery,
+		)
+		result["details"] = {"cause": exc.cause, **exc.details()}
+		return result
 
 	if isinstance(exc, RefreshLockBusy):
 		result = payload(
