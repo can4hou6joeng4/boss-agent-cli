@@ -1,5 +1,7 @@
 """Tests for AI configuration store."""
 
+import re
+
 import pytest
 
 from boss_agent_cli.ai.config import (
@@ -12,6 +14,8 @@ from boss_agent_cli.ai.config import (
 	validate_ai_settings,
 )
 from boss_agent_cli.ai.local_models import RUNTIME_BASE_URLS
+from boss_agent_cli.commands.ai_cmd import ai_config_cmd
+from boss_agent_cli.schema.data import SCHEMA_DATA
 
 #: registry 的期望全集。新增 / 移除 provider 时必须同步这里——这正是让
 #: 「移除」这件事无法静默发生的那道门禁，见 test_provider_registry_matches_the_declared_set_exactly。
@@ -283,13 +287,66 @@ def test_provider_registry_matches_the_declared_set_exactly():
 		f"provider 被移除：{sorted(removed)}。\n"
 		"移除是允许的（CONTRIBUTING「新增 AI provider」第 3 条），但必须是有意的：\n"
 		"  1. 从本文件的 _EXPECTED_PROVIDERS 里删掉\n"
-		"  2. 同步 ai_cmd.py 的 --provider help 文案与 docs/integrations/ai-models.md（中英两份）\n"
+		"  2. 同步 ai_cmd.py 的 --provider help 文案、schema/data.py 的 --provider 描述\n"
+		"     与 docs/integrations/ai-models.md（中英两份）\n"
 		"  3. 在 CHANGELOG 的 [Unreleased] 记一笔——用户的 config 里可能还存着这个值"
 	)
 	assert not added, (
 		f"新增 provider：{sorted(added)}。\n"
 		"请把它加进本文件的 _EXPECTED_PROVIDERS，并走完 CONTRIBUTING「新增 AI provider」\n"
-		"的五处连锁更新（config.py / ai_cmd.py help / ai-models 中英两份 / 本文件 / CHANGELOG）。"
+		"的六处连锁更新（config.py / ai_cmd.py help / schema/data.py --provider 描述 /\n"
+		"ai-models 中英两份 / 本文件 / CHANGELOG）。"
+	)
+
+
+def _provider_enum_from_text(text: str, source: str) -> set[str]:
+	"""从「括号内斜杠分隔」的说明里提取 provider 枚举全集。"""
+	groups = re.findall(r"[（(]([^（）()]+)[）)]", text)
+	assert len(groups) == 1, (
+		f"{source} 的 provider 枚举无法唯一解析（期望恰好一对括号）：{text!r}\n"
+		"请同步 src/boss_agent_cli/schema/data.py 与 src/boss_agent_cli/commands/ai_cmd.py。"
+	)
+	names = [item.strip() for item in groups[0].split("/")]
+	assert all(names), f"{source} 的 provider 枚举含空项：{text!r}"
+	assert len(names) == len(set(names)), f"{source} 的 provider 枚举含重复项：{text!r}"
+	return set(names)
+
+
+def _ai_config_provider_help() -> str:
+	for param in ai_config_cmd.params:
+		if "--provider" in getattr(param, "opts", []):
+			help_text = getattr(param, "help", None)
+			assert isinstance(help_text, str), (
+				"src/boss_agent_cli/commands/ai_cmd.py 的 --provider 缺少 help 文案"
+			)
+			return help_text
+	raise AssertionError("src/boss_agent_cli/commands/ai_cmd.py 的 ai config 缺少 --provider 选项")
+
+
+@pytest.mark.parametrize("doc_source", ["schema_data", "ai_cmd_help"])
+def test_provider_enum_docs_match_registry_exactly(doc_source):
+	"""boss schema 与 ai_cmd 的 --provider 文案必须与 PROVIDER_BASE_URLS 逐名相等。"""
+	if doc_source == "schema_data":
+		source = "src/boss_agent_cli/schema/data.py 的 ai.options.config.--provider.description"
+		text = SCHEMA_DATA["commands"]["ai"]["options"]["config"]["--provider"]["description"]
+	else:
+		source = "src/boss_agent_cli/commands/ai_cmd.py 的 --provider help"
+		text = _ai_config_provider_help()
+
+	documented = _provider_enum_from_text(text, source)
+	registered = set(PROVIDER_BASE_URLS)
+
+	assert documented == registered, (
+		f"{source} 与 PROVIDER_BASE_URLS 不一致：\n"
+		f"  文档多出：{sorted(documented - registered)}\n"
+		f"  文档缺少：{sorted(registered - documented)}\n"
+		"新增 / 移除 provider 时必须同步：\n"
+		"  1. src/boss_agent_cli/ai/config.py 的 PROVIDER_BASE_URLS\n"
+		"  2. src/boss_agent_cli/commands/ai_cmd.py 的 --provider help\n"
+		"  3. src/boss_agent_cli/schema/data.py 的 ai.options.config.--provider.description\n"
+		"  4. docs/integrations/ai-models.md 与 docs/integrations/ai-models.en.md\n"
+		"  5. tests/test_ai_config.py 的 _EXPECTED_PROVIDERS\n"
+		"  6. CHANGELOG.md 的 [Unreleased]"
 	)
 
 

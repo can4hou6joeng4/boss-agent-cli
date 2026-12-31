@@ -16,6 +16,9 @@
 - 浏览器扫码登录在最终未取得可用 `stoken` 时拒绝落盘凭证，避免空 `stoken` 覆盖已有有效登录态。
 - 招聘者 `boss hr reply` 的页面脚本在写入草稿、设置输入框与调用 `handleKeyup` 前先校验 `conversation$.friendId` 是否仍是目标候选人：入口已错位时直接返回 `switched away` 错误，不改动编辑器状态；等待 `editor.disabled` 清除的轮询每一拍也复查会话错位与重新加载，发现被切走立即放弃，不再等到超时或调用 `sendText`，避免把回复写进错误的候选人会话。
 - 离线 eval harness 的标识符校验拒绝首尾空白标识符，并在搜索结果中所选 `security_id` 对应行的 `job_id` 畸形时返回明确错误，不再静默跳过该行；补齐详情流程顺序与边界回归测试。
+### Changed
+
+- 补齐 AI provider 同步守卫：`tests/test_ai_config.py` 校验 `boss schema` 与 `ai_cmd.py --provider` 的 provider 枚举和 `PROVIDER_BASE_URLS` 逐名一致，CONTRIBUTING 中英文的连锁更新清单补入 `schema/data.py`；代理语义测试固定到纯环境变量解析，避免 macOS 系统代理回退污染断言。
 
 
 ## [4.2.29] - 2026-12-30

@@ -216,13 +216,14 @@ This rule is what lets the first two stay permissive: because removal is cheap, 
 
 ### Chain updates
 
-Adding a provider touches five places (`boss schema` does not enumerate providers, so it needs no change):
+Adding a provider touches six places:
 
 1. `PROVIDER_BASE_URLS` in `src/boss_agent_cli/ai/config.py`
-2. The `--provider` help text in `src/boss_agent_cli/commands/ai_cmd.py` — it is the only documentation of the value domain, because that option has no `click.Choice` validation
-3. `docs/integrations/ai-models.md` and `docs/integrations/ai-models.en.md` (both languages must stay in sync)
-4. `tests/test_ai_config.py`: a base-URL resolution test plus the membership assertion in `test_provider_base_urls_completeness`
-5. The `[Unreleased]` section of `CHANGELOG.md`
+2. The `--provider` help text in `src/boss_agent_cli/commands/ai_cmd.py` — one of the value-domain docs, because that option has no `click.Choice` validation
+3. The provider enum in `SCHEMA_DATA["commands"]["ai"]["options"]["config"]["--provider"]["description"]` in `src/boss_agent_cli/schema/data.py` (`boss schema` exposes it to agents, and `tests/test_ai_config.py` guards exact parity with `PROVIDER_BASE_URLS`)
+4. `docs/integrations/ai-models.md` and `docs/integrations/ai-models.en.md` (both languages must stay in sync)
+5. `tests/test_ai_config.py`: the `_EXPECTED_PROVIDERS` list plus base-URL resolution tests (such as `test_provider_registry_matches_the_declared_set_exactly`)
+6. The `[Unreleased]` section of `CHANGELOG.md`
 
 > **Watch out for brand-adjacent names.** `--provider` accepts a free string, so a typo raises nothing. `boss ai config` echoes `resolved_base_url`, and `tests/test_ai_config_cmd.py` asserts that all `*router` providers resolve to distinct endpoints — if your provider's name is close to an existing one, confirm that test still passes.
 
