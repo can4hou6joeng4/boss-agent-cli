@@ -640,6 +640,7 @@ def test_defaults_crawl_lists_only_consumed_keys():
 		"max_details",
 		"max_seconds",
 		"max_retries",
+		"saturation_pages",
 	}
 
 

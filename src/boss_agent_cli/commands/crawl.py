@@ -281,6 +281,7 @@ def _settings_from_context(
 		max_details=crawl_int_setting(cfg, "max_details", 50),
 		max_seconds=crawl_int_setting(cfg, "max_seconds", 600),
 		max_retries=crawl_int_setting(cfg, "max_retries", 1, minimum=0),
+		saturation_pages=crawl_int_setting(cfg, "saturation_pages", 3),
 		operating_mode=operating_mode(ctx),
 	)
 
@@ -792,6 +793,14 @@ def _run_service(
 					f"进度可用 {status_command} 查看",
 				],
 			}
+	elif getattr(outcome, "list_stop_reason", "") == "saturation_guard":
+		hints = {
+			"next_actions": [resume_command],
+			"operator_actions": [
+				"连续列表页没有新增职位，已触发饱和保护；可执行 resume 从下一页继续采集。",
+				f"进度可用 {status_command} 查看",
+			],
+		}
 	elif outcome.status == "workflow_stopped":
 		hints = _stop_pending_hints(status_command)
 	elif outcome.status == "stopped" and _run_stop_pending(ctx, outcome.run_id):
@@ -926,6 +935,8 @@ def _prepare_background_resume(
 			previous_updated_at = _tolerated_timestamp(run.get("updated_at"))
 			previous_status = str(run.get("status") or "")
 			previous_error = str(run.get("error") or "")
+			previous_list_stop_reason = str(run.get("list_stop_reason") or "")
+			previous_zero_new_pages = int(run.get("zero_new_pages") or 0)
 			if clear_stop and previous_stop:
 				cache.clear_crawl_stop_request(run_id)
 			# 标记本身也可能失败（本地 IO）：此时没有写入时间，还原按旧口径处理。
@@ -959,6 +970,8 @@ def _prepare_background_resume(
 						error=previous_error,
 						updated_at=previous_updated_at,
 						marked_at=marked_at,
+						list_stop_reason=previous_list_stop_reason,
+						zero_new_pages=previous_zero_new_pages,
 					)
 				except Exception as exc:
 					restore_failures.append(f"运行状态还原失败（{type(exc).__name__}: {exc}）")
@@ -1054,6 +1067,7 @@ def _settle_unstarted_worker(data_dir: Path, run_id: str, detail: str) -> None:
 @click.option("--max-details", type=click.IntRange(1), default=None, help="每个 crawl run 的详情请求上限")
 @click.option("--max-seconds", type=click.IntRange(1), default=None, help="每个 crawl run 的墙钟秒数上限")
 @click.option("--max-retries", type=click.IntRange(0), default=None, help="单请求的重试次数上限")
+@click.option("--saturation-pages", type=click.IntRange(1), default=None, help="连续无新增职位的列表页数上限")
 @click.pass_context
 def configure_cmd(
 	ctx: click.Context,
@@ -1063,9 +1077,10 @@ def configure_cmd(
 	max_details: int | None,
 	max_seconds: int | None,
 	max_retries: int | None,
+	saturation_pages: int | None,
 ) -> None:
 	"""设置 crawl 专用 Chrome 和 Hook 配置。"""
-	if all(value is None for value in (chrome_path, cdp_port, max_requests, max_details, max_seconds, max_retries)):
+	if all(value is None for value in (chrome_path, cdp_port, max_requests, max_details, max_seconds, max_retries, saturation_pages)):
 		configure_help = boss_command_for_ctx(ctx, "crawl configure --help", include_data_dir=True)
 		handle_error_output(
 			ctx,
@@ -1097,6 +1112,7 @@ def configure_cmd(
 		"max_details": max_details,
 		"max_seconds": max_seconds,
 		"max_retries": max_retries,
+		"saturation_pages": saturation_pages,
 	}
 	data_dir = Path(ctx.obj["data_dir"])
 	try:

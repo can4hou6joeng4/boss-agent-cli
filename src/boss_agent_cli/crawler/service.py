@@ -105,6 +105,7 @@ class CrawlSettings:
 	max_details: int = 50
 	max_seconds: int = 600
 	max_retries: int = 1
+	saturation_pages: int = 3
 	operating_mode: str = "assisted"
 
 	def as_dict(self) -> dict[str, Any]:
@@ -131,6 +132,7 @@ class CrawlSettings:
 				"max_details": self.max_details,
 				"max_seconds": self.max_seconds,
 				"max_retries": self.max_retries,
+				"saturation_pages": self.saturation_pages,
 			},
 			"operating_mode": self.operating_mode,
 		}
@@ -294,6 +296,7 @@ class CrawlSettings:
 				max_details=_limit("max_details", 50, minimum=1),
 				max_seconds=_limit("max_seconds", 600, minimum=1),
 				max_retries=_limit("max_retries", 1, minimum=0),
+				saturation_pages=_limit("saturation_pages", 3, minimum=1),
 				operating_mode=str(raw.get("operating_mode", "assisted")),
 			)
 		except (TypeError, ValueError, OverflowError) as exc:
@@ -371,6 +374,7 @@ class CrawlOutcome:
 	error: str = ""
 	risk_lock: dict[str, Any] | None = None
 	data_dir: Path | None = None
+	list_stop_reason: str = ""
 
 	def as_dict(self) -> dict[str, Any]:
 		result = {
@@ -393,6 +397,7 @@ class CrawlOutcome:
 				for item in self.hooks
 			],
 			"error": self.error,
+			"list_stop_reason": self.list_stop_reason,
 		}
 		if self.risk_lock is not None:
 			result["risk_lock"] = self.risk_lock
@@ -745,6 +750,8 @@ class CrawlService:
 		previous_updated_at = float(run.get("updated_at") or 0.0)
 		previous_status = str(run.get("status") or "")
 		previous_error = str(run.get("error") or "")
+		previous_list_stop_reason = str(run.get("list_stop_reason") or "")
+		previous_zero_new_pages = int(run.get("zero_new_pages") or 0)
 		if clear_stop and previous_stop:
 			self._cache.clear_crawl_stop_request(run_id)
 		# 标记本身也可能失败（本地 IO）：此时没有写入时间，还原按旧口径处理。
@@ -786,6 +793,8 @@ class CrawlService:
 					error=previous_error,
 					updated_at=previous_updated_at,
 					marked_at=marked_at,
+					list_stop_reason=previous_list_stop_reason,
+					zero_new_pages=previous_zero_new_pages,
 				)
 			except Exception as exc:
 				restore_failures.append(f"运行状态还原失败（{type(exc).__name__}: {exc}）")
@@ -820,6 +829,7 @@ class CrawlService:
 			elapsed_seconds=int(run["elapsed_seconds"]),
 			error=str(run.get("error", "")),
 			data_dir=self._data_dir,
+			list_stop_reason=str(run.get("list_stop_reason", "")),
 		)
 
 	def _run(
@@ -830,6 +840,8 @@ class CrawlService:
 		next_page: int,
 		output_dir: Path,
 		list_finished: bool = False,
+		zero_new_pages: int = 0,
+		list_stop_reason: str = "",
 	) -> CrawlOutcome:
 		# 预检 / 构造阶段也必须在 try 内（Issue #2466）：transport_factory 抛确定性
 		# 失败或命中风控锁时，只有进入 finally 才会写回终态；留在 try 外会把
@@ -865,6 +877,10 @@ class CrawlService:
 			baseline_requests = int(previous["requests_attempted"])
 			baseline_details = int(previous["detail_requests_attempted"])
 			baseline_elapsed = int(previous["elapsed_seconds"])
+			if not list_stop_reason:
+				list_stop_reason = str(previous.get("list_stop_reason", ""))
+			if zero_new_pages == 0:
+				zero_new_pages = int(previous.get("zero_new_pages", 0))
 			self._check_risk_lock()
 			transport = self._transport_factory(settings)
 			budget = self._budget_factory(self._cache)
@@ -924,6 +940,7 @@ class CrawlService:
 				# _fetch_list 已在有限重试范围内校验结构；未取得列表不能推进断点。
 				jobs_data = body["zpData"]
 				jobs = jobs_data["jobList"]
+				new_jobs_count = 0
 				for rank, raw in enumerate(jobs, 1):
 					if not isinstance(raw, dict):
 						continue
@@ -942,7 +959,8 @@ class CrawlService:
 							self._put_crawl_job(run_id, job_key, existing["page_no"], previous, detail_done=False)
 						continue
 					# 原始列表项必须先落库：详情的风险码或第二次超时不会丢失待补队列。
-					self._put_crawl_job(run_id, job_key, current_page, row, detail_done=False)
+					if self._put_crawl_job(run_id, job_key, current_page, row, detail_done=False):
+						new_jobs_count += 1
 
 				current_page += 1
 				# 只有平台显式返回布尔 false 才算列表结束。`not bool(None)` 为真，
@@ -950,11 +968,20 @@ class CrawlService:
 				# completed；缺失 / null / 类型漂移一律继续翻页到页数上限
 				# （Issue #1345）。
 				list_finished = jobs_data.get("hasMore") is False
+				zero_new_pages = 0 if new_jobs_count else zero_new_pages + 1
+				if not list_finished and zero_new_pages >= settings.saturation_pages:
+					status = "stopped"
+					error = f"连续 {zero_new_pages} 页没有新增职位，已触发饱和保护"
+					list_stop_reason = "saturation_guard"
+				page_status = "stopped" if list_stop_reason == "saturation_guard" else "running"
 				self._cache.update_crawl_run(
 					run_id,
-					status="running",
+					status=page_status,
 					next_page=current_page,
+					error=error,
 					list_finished=list_finished,
+					list_stop_reason=list_stop_reason,
+					zero_new_pages=zero_new_pages,
 					hook_results=_hook_metadata(hooks),
 				)
 				detail_checks += self._complete_pending_details(
@@ -962,7 +989,7 @@ class CrawlService:
 				)
 				write_run_outputs(output_dir, [item["payload"] for item in self._cache.list_crawl_jobs(run_id)])
 				_discard_artifacts_if_run_removed(self._cache, run_id, output_dir)
-				if list_finished:
+				if list_finished or list_stop_reason == "saturation_guard":
 					break
 			# 最后一页的导出必须在 completed 落库之前（Issue #1238）：第二次 resume
 			# 时页循环不执行，若导出留在 finally 之后，completed 会先写进数据库，
@@ -1100,6 +1127,8 @@ class CrawlService:
 					next_page=current_page,
 					error=error,
 					list_finished=list_finished,
+					list_stop_reason=list_stop_reason,
+					zero_new_pages=zero_new_pages,
 					hook_results=_hook_metadata(hooks) if hooks_recorded else None,
 				)
 			except Exception as exc:
@@ -1143,6 +1172,7 @@ class CrawlService:
 			elapsed_seconds=run_budget.elapsed_seconds if run_budget is not None else baseline_elapsed,
 			risk_lock=risk_lock,
 			data_dir=self._data_dir,
+			list_stop_reason=list_stop_reason,
 		)
 
 	def _check_risk_lock(self) -> None:
@@ -1385,12 +1415,14 @@ class CrawlService:
 		payload: dict[str, Any],
 		*,
 		detail_done: bool,
-	) -> None:
+	) -> bool:
 		"""写入职位行；断点已消失时按停止结算，不复活已清理的数据（Issue #2208）。"""
-		if not self._cache.put_crawl_job(
+		inserted = self._cache.put_crawl_job(
 			run_id, job_key, page_no, payload, detail_done=detail_done, require_existing_run=True
-		):
+		)
+		if not inserted:
 			raise CrawlStopRequested("采集断点已被删除（可能执行了 clean --privacy），停止本次采集")
+		return True
 
 	@staticmethod
 	def _validate_settings(settings: CrawlSettings) -> None:
@@ -1408,6 +1440,8 @@ class CrawlService:
 			raise ValueError("max_seconds 必须是正整数")
 		if settings.max_retries < 0:
 			raise ValueError("max_retries 不能为负数")
+		if settings.saturation_pages < 1:
+			raise ValueError("saturation_pages 必须是正整数")
 
 	def validate_resume_settings(self, settings: CrawlSettings) -> None:
 		"""后台父进程的本地校验：与执行器同口径拒绝坏设置与坏 Hook 目录（Issue #2242）。

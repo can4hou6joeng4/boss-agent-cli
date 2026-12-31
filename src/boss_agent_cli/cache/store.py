@@ -908,6 +908,8 @@ class CacheStore:
 				list_finished INTEGER NOT NULL DEFAULT 0,
 				output_dir TEXT NOT NULL,
 				error TEXT NOT NULL DEFAULT '',
+				list_stop_reason TEXT NOT NULL DEFAULT '',
+				zero_new_pages INTEGER NOT NULL DEFAULT 0,
 				hook_results TEXT NOT NULL DEFAULT '[]',
 				created_at REAL NOT NULL,
 				updated_at REAL NOT NULL
@@ -1075,6 +1077,8 @@ class CacheStore:
 			"requests_attempted",
 			"detail_requests_attempted",
 			"elapsed_seconds",
+			"list_stop_reason",
+			"zero_new_pages",
 			"hook_results",
 		} <= columns:
 			return
@@ -1093,6 +1097,10 @@ class CacheStore:
 				self._conn.execute("ALTER TABLE crawl_runs ADD COLUMN detail_requests_attempted INTEGER NOT NULL DEFAULT 0")
 			if "elapsed_seconds" not in columns:
 				self._conn.execute("ALTER TABLE crawl_runs ADD COLUMN elapsed_seconds INTEGER NOT NULL DEFAULT 0")
+			if "list_stop_reason" not in columns:
+				self._conn.execute("ALTER TABLE crawl_runs ADD COLUMN list_stop_reason TEXT NOT NULL DEFAULT ''")
+			if "zero_new_pages" not in columns:
+				self._conn.execute("ALTER TABLE crawl_runs ADD COLUMN zero_new_pages INTEGER NOT NULL DEFAULT 0")
 			if "hook_results" not in columns:
 				self._conn.execute("ALTER TABLE crawl_runs ADD COLUMN hook_results TEXT NOT NULL DEFAULT '[]'")
 
@@ -1165,7 +1173,7 @@ class CacheStore:
 	def get_crawl_run(self, run_id: str) -> dict[str, Any] | None:
 		row = self._conn.execute(
 			"SELECT run_id, params, status, stop_requested, requests_attempted, detail_requests_attempted, elapsed_seconds, "
-			"next_page, list_finished, output_dir, error, hook_results, created_at, updated_at "
+			"next_page, list_finished, output_dir, error, list_stop_reason, zero_new_pages, hook_results, created_at, updated_at "
 			"FROM crawl_runs WHERE run_id = ?",
 			(run_id,),
 		).fetchone()
@@ -1183,12 +1191,14 @@ class CacheStore:
 			"list_finished": _decode_bool_column("crawl_run", run_id, "list_finished", row[8]),
 			"output_dir": _decode_text_column("crawl_run", run_id, "output_dir", row[9]),
 			"error": _decode_text_column("crawl_run", run_id, "error", row[10], allow_none=True),
-			"hook_results": _decode_record("crawl_run", run_id, "hook_results", row[11], expected=list),
+			"list_stop_reason": _decode_text_column("crawl_run", run_id, "list_stop_reason", row[11]),
+			"zero_new_pages": _decode_int_column("crawl_run", run_id, "zero_new_pages", row[12]),
+			"hook_results": _decode_record("crawl_run", run_id, "hook_results", row[13], expected=list),
 			# crawl 的 updated_at 不参与契约校验（Issue #1192）：后台恢复只拿它做
 			# 预检失败时的还原，漂移按 0 降级（Issue #1206），不能在这里报损坏而
 			# 打断恢复；归一成数值也保证信封可序列化。
-			"created_at": _tolerated_timestamp(row[12]),
-			"updated_at": _tolerated_timestamp(row[13]),
+			"created_at": _tolerated_timestamp(row[14]),
+			"updated_at": _tolerated_timestamp(row[15]),
 		}
 		# 范围与文本校验：负的 next_page 会让 resume 反复抓第 1 页并把
 		# crawl_jobs.page_no 写成负数，负计数器会推迟预算触发；BLOB 的
@@ -1214,14 +1224,18 @@ class CacheStore:
 				"next_page",
 				f"超过页数上限 pages + 1（{raw_pages + 1}），实际是 {record['next_page']}",
 			)
-		for column in ("requests_attempted", "detail_requests_attempted", "elapsed_seconds"):
+		for column in ("requests_attempted", "detail_requests_attempted", "elapsed_seconds", "zero_new_pages"):
 			if record[column] < 0:
 				raise CacheRecordInvalid("crawl_run", run_id, column, f"不能为负数，实际是 {record[column]}")
-		for column in ("status", "output_dir", "error"):
+		for column in ("status", "output_dir", "error", "list_stop_reason"):
 			if not isinstance(record[column], str):
 				raise CacheRecordInvalid(
 					"crawl_run", run_id, column, f"期望字符串，实际是 {type(record[column]).__name__}"
 				)
+		if record["list_stop_reason"] not in ("", "saturation_guard"):
+			raise CacheRecordInvalid(
+				"crawl_run", run_id, "list_stop_reason", f"无法识别的列表停止原因 {record['list_stop_reason']!r}"
+			)
 		# 状态枚举校验：停止 / 恢复依赖精确字符串比较。未知状态（如 "RUNNING"）
 		# 会让 `crawl stop` 把活跃任务当成已结束、`crawl status` 以 ok:true 透传
 		# 一个不存在的终态，真正在跑的执行器收不到停止请求（Issue #3410）。
@@ -1231,6 +1245,13 @@ class CacheStore:
 				run_id,
 				"status",
 				f"无法识别的状态 {record['status']!r}；停止与恢复依赖已知状态判断，请重新执行 crawl start 创建任务",
+			)
+		if record["status"] == "completed" and record["list_stop_reason"]:
+			raise CacheRecordInvalid(
+				"crawl_run",
+				run_id,
+				"list_stop_reason",
+				"completed 状态不能带列表停止原因",
 			)
 		# 输出目录必须是绝对路径：配置允许相对 `--data-dir`，但落盘的必须是解析
 		# 后的绝对路径，否则换个 cwd 的 resume 会把产物写到无关目录（Issue #1481）。
@@ -1301,14 +1322,34 @@ class CacheStore:
 		next_page: int,
 		error: str = "",
 		list_finished: bool | None = None,
+		list_stop_reason: str | None = None,
+		zero_new_pages: int | None = None,
 		hook_results: list[dict[str, Any]] | None = None,
 	) -> None:
 		self._require_known_crawl_status(status)
+		if status == "completed" and list_stop_reason is None:
+			list_stop_reason = ""
 		assignments = ["status = ?", "next_page = ?", "error = ?", "updated_at = ?"]
 		values: list[Any] = [status, next_page, error, time.time()]
 		if list_finished is not None:
 			assignments.append("list_finished = ?")
 			values.append(int(list_finished))
+		if list_stop_reason is not None:
+			if list_stop_reason not in ("", "saturation_guard"):
+				raise ValueError(f"未知的 crawl 列表停止原因 {list_stop_reason!r}")
+			if status == "completed" and list_stop_reason:
+				raise ValueError("completed 状态不能带列表停止原因")
+			assignments.append("list_stop_reason = ?")
+			values.append(list_stop_reason)
+		if zero_new_pages is not None:
+			if (
+				isinstance(zero_new_pages, bool)
+				or not isinstance(zero_new_pages, int)
+				or zero_new_pages < 0
+			):
+				raise ValueError("zero_new_pages 必须是非负整数")
+			assignments.append("zero_new_pages = ?")
+			values.append(zero_new_pages)
 		if hook_results is not None:
 			assignments.append("hook_results = ?")
 			values.append(json.dumps(hook_results, ensure_ascii=True, sort_keys=True))
@@ -1364,7 +1405,7 @@ class CacheStore:
 		"""
 		marked_at = time.time()
 		self._conn.execute(
-			"UPDATE crawl_runs SET status = ?, error = '', updated_at = ? WHERE run_id = ?",
+			"UPDATE crawl_runs SET status = ?, error = '', list_stop_reason = '', zero_new_pages = 0, updated_at = ? WHERE run_id = ?",
 			(status, marked_at, run_id),
 		)
 		self._conn.commit()
@@ -1383,6 +1424,8 @@ class CacheStore:
 		error: str,
 		updated_at: float,
 		marked_at: float | None = None,
+		list_stop_reason: str = "",
+		zero_new_pages: int = 0,
 	) -> None:
 		"""预检失败时还原恢复前的状态 / 错误 / 时间戳（Issue #2240）。
 
@@ -1392,11 +1435,24 @@ class CacheStore:
 		``restore_crawl_stop_request`` 同口径）。``marked_at`` 是本次
 		``mark_crawl_run_active`` 写入的时间；未提供时保持旧的「只增不减」口径。
 		"""
+		if status not in CRAWL_RUN_STATUSES:
+			raise ValueError(f"未知的 crawl 状态 {status!r}")
+		if list_stop_reason not in ("", "saturation_guard"):
+			raise ValueError(f"未知的 crawl 列表停止原因 {list_stop_reason!r}")
+		if (
+			isinstance(zero_new_pages, bool)
+			or not isinstance(zero_new_pages, int)
+			or zero_new_pages < 0
+		):
+			raise ValueError("zero_new_pages 必须是非负整数")
+		if status == "completed" and list_stop_reason:
+			raise ValueError("completed 状态不能带列表停止原因")
+
 		floor = updated_at if marked_at is None else marked_at
 		self._conn.execute(
-			"UPDATE crawl_runs SET status = ?, error = ?, "
+			"UPDATE crawl_runs SET status = ?, error = ?, list_stop_reason = ?, zero_new_pages = ?, "
 			"updated_at = CASE WHEN updated_at > ? THEN updated_at ELSE ? END WHERE run_id = ?",
-			(status, error, floor, updated_at, run_id),
+			(status, error, list_stop_reason, zero_new_pages, floor, updated_at, run_id),
 		)
 		self._conn.commit()
 

@@ -2546,7 +2546,7 @@ def _crawl_partial_details(data: Any) -> dict[str, Any]:
 	if not isinstance(data, Mapping):
 		return {}
 	details: dict[str, Any] = {}
-	for key in ("run_id", "status", "next_page", "pages_completed", "jobs_seen", "detail_checks", "output_paths"):
+	for key in ("run_id", "status", "next_page", "pages_completed", "jobs_seen", "detail_checks", "output_paths", "list_stop_reason", "zero_new_pages"):
 		if key in data:
 			details[key] = data[key]
 	checkpoint = data.get("checkpoint")
@@ -2603,6 +2603,17 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 	# stopped 本身已是终态，不依赖错误文案是否含 stop token：文案漂移时
 	# 旧判定会落进通用 NETWORK_ERROR 并让 runner 自动重放 crawl_resume，
 	# 而该步骤带 clear_stop=True，等于撤销用户刚发出的停止（Issue #3303）。
+	if getattr(outcome, "list_stop_reason", "") == "saturation_guard":
+		return StepResult(
+			data,
+			status=WorkflowStatus.WAITING_INPUT,
+			next_action=resume_command,
+			artifacts=tuple(outcome.output_paths.values()),
+			operator_actions=(
+				"连续列表页没有新增职位，已触发饱和保护。",
+				f"可执行 {resume_command} 从下一页继续采集。",
+			),
+		)
 	if outcome.status in {"workflow_stopped", "stopped"}:
 		raise WorkflowActionError(
 			"WORKFLOW_STOPPED",
@@ -2993,6 +3004,7 @@ def _crawl_start(context: ActionContext, inputs: Mapping[str, Any], prior: Mappi
 			max_details=crawl_int_setting(crawl_config, "max_details", 50),
 			max_seconds=crawl_int_setting(crawl_config, "max_seconds", 600),
 			max_retries=crawl_int_setting(crawl_config, "max_retries", 1, minimum=0),
+			saturation_pages=crawl_int_setting(crawl_config, "saturation_pages", 3),
 		)
 	except (TypeError, ValueError) as exc:
 		# 手工编辑 config.json 写坏 crawl 段时不能落成可重试的 NETWORK_ERROR：

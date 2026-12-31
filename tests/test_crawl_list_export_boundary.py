@@ -9,6 +9,7 @@
    目录，resume 会在 cwd 删锁并写 Chrome 配置；必须按记录损坏拒绝。
 """
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -147,6 +148,78 @@ def test_explicit_false_has_more_stops_after_first_page(tmp_path):
 	assert outcome.status == "completed"
 	assert outcome.next_page == 2
 	assert cache.get_crawl_run(outcome.run_id)["list_finished"] is True
+
+
+# ── 连续无新增的饱和保护 ─────────────────────────────────────────────
+
+
+def test_saturation_guard_stops_after_consecutive_duplicate_pages(tmp_path):
+	duplicate = _job("job-1")
+	transport = _FakeTransport({
+		1: _page(duplicate),
+		2: _page(duplicate),
+		3: _page(duplicate),
+		4: _page(duplicate),
+	})
+	cache, service = _service(tmp_path, transport)
+	settings = replace(_settings(tmp_path, pages=4), saturation_pages=2)
+
+	outcome = service.create_and_run(settings)
+
+	assert transport.page_calls == [1, 2, 3]
+	assert outcome.status == "stopped"
+	assert outcome.next_page == 4
+	assert outcome.list_stop_reason == "saturation_guard"
+	assert outcome.error == "连续 2 页没有新增职位，已触发饱和保护"
+	run = cache.get_crawl_run(outcome.run_id)
+	assert run["status"] == "stopped"
+	assert run["list_finished"] is False
+	assert run["list_stop_reason"] == "saturation_guard"
+	assert run["zero_new_pages"] == 2
+
+
+def test_saturation_counter_resets_when_a_new_job_is_persisted(tmp_path):
+	job_1 = _job("job-1")
+	job_2 = _job("job-2")
+	transport = _FakeTransport({
+		1: _page(job_1),
+		2: _page(job_1),
+		3: _page(job_2),
+		4: _page(job_2),
+		5: _page(job_2),
+	})
+	cache, service = _service(tmp_path, transport)
+	settings = replace(_settings(tmp_path, pages=5), saturation_pages=2)
+
+	outcome = service.create_and_run(settings)
+
+	assert transport.page_calls == [1, 2, 3, 4, 5]
+	assert outcome.status == "stopped"
+	assert outcome.list_stop_reason == "saturation_guard"
+	assert outcome.next_page == 6
+	run = cache.get_crawl_run(outcome.run_id)
+	assert run["zero_new_pages"] == 2
+	assert len(cache.list_crawl_jobs(outcome.run_id)) == 2
+
+
+def test_explicit_false_has_more_wins_over_saturation_guard(tmp_path):
+	duplicate = _job("job-1")
+	transport = _FakeTransport({
+		1: _page(duplicate),
+		2: _page(duplicate, has_more=False),
+	})
+	cache, service = _service(tmp_path, transport)
+	settings = replace(_settings(tmp_path, pages=2), saturation_pages=1)
+
+	outcome = service.create_and_run(settings)
+
+	assert transport.page_calls == [1, 2]
+	assert outcome.status == "completed"
+	assert outcome.list_stop_reason == ""
+	assert outcome.next_page == 3
+	run = cache.get_crawl_run(outcome.run_id)
+	assert run["list_finished"] is True
+	assert run["list_stop_reason"] == ""
 
 
 # ── 导出替换失败 ─────────────────────────────────────────────────────

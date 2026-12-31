@@ -32,7 +32,8 @@ from boss_agent_cli.services.operation_identity import (
 # 后续复核：detail 新增 --share-text 布尔旗标（默认 false），仅新增选项定义，无 callback / parser 漂移。
 # 2026-12-31 复核更新：search 新增 --exclude-company 选项（string，无 callback / parser / 默认值漂移）；boss_search 新增 exclude_company 属性。
 # 2026-12-31 复核更新：ai cover-letter 新增 --review-rounds（integer，范围 0-3，默认 0），仅新增一个选项定义。
-_FROZEN_METADATA_SHA256 = '9e9e79d40cb645736cccf8001e47cb1d0395d4aa67ce1a90cce5b62a4f17f022'
+# 2026-12-31 复核更新：crawl configure 新增 --saturation-pages（integer，默认 None，最小值 1），仅新增一个选项定义。
+_FROZEN_METADATA_SHA256 = '35cdcf825183ea039640b2a218b7df9494c8c91d4c56dfd3a056d47d76543112'
 # 2026-12-28 高危工具 usage 元数据从 8 个扩至 14 个；仅新增选择指引文案，
 # 工具集合、参数 schema 与七键信封均未变化。
 # 后续复核：boss_ai_analyze_jd 的 jd_text 改为可选并新增 job_id（与 jd_text 二选一），工具总数不变。

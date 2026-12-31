@@ -37,7 +37,7 @@
 		},
 		{
 			"name": "crawl_runs",
-			"sql": "CREATE TABLE crawl_runs (\n\t\t\t\trun_id TEXT PRIMARY KEY,\n\t\t\t\tparams TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tstop_requested INTEGER NOT NULL DEFAULT 0,\n\t\t\t\trequests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tdetail_requests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\telapsed_seconds INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tnext_page INTEGER NOT NULL,\n\t\t\t\tlist_finished INTEGER NOT NULL DEFAULT 0,\n\t\t\t\toutput_dir TEXT NOT NULL,\n\t\t\t\terror TEXT NOT NULL DEFAULT '',\n\t\t\t\thook_results TEXT NOT NULL DEFAULT '[]',\n\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t)",
+			"sql": "CREATE TABLE crawl_runs (\n\t\t\t\trun_id TEXT PRIMARY KEY,\n\t\t\t\tparams TEXT NOT NULL,\n\t\t\t\tstatus TEXT NOT NULL,\n\t\t\t\tstop_requested INTEGER NOT NULL DEFAULT 0,\n\t\t\t\trequests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tdetail_requests_attempted INTEGER NOT NULL DEFAULT 0,\n\t\t\t\telapsed_seconds INTEGER NOT NULL DEFAULT 0,\n\t\t\t\tnext_page INTEGER NOT NULL,\n\t\t\t\tlist_finished INTEGER NOT NULL DEFAULT 0,\n\t\t\t\toutput_dir TEXT NOT NULL,\n\t\t\t\terror TEXT NOT NULL DEFAULT '',\n\t\t\t\tlist_stop_reason TEXT NOT NULL DEFAULT '',\n\t\t\t\tzero_new_pages INTEGER NOT NULL DEFAULT 0,\n\t\t\t\thook_results TEXT NOT NULL DEFAULT '[]',\n\t\t\t\tcreated_at REAL NOT NULL,\n\t\t\t\tupdated_at REAL NOT NULL\n\t\t\t)",
 			"type": "table"
 		},
 		{

@@ -362,6 +362,7 @@ def config_set_cmd(ctx: click.Context, key: str, value: str) -> None:
 				crawl_int_setting(parsed_value, "max_details", 50)
 				crawl_int_setting(parsed_value, "max_seconds", 600)
 				crawl_int_setting(parsed_value, "max_retries", 1, minimum=0)
+				crawl_int_setting(parsed_value, "saturation_pages", 3)
 				crawl_chrome_path(parsed_value.get("chrome_path"))
 				raw_port = parsed_value.get("cdp_port")
 				if raw_port is not None:

@@ -684,6 +684,12 @@ SCHEMA_DATA = {
 					"--max-details": {"type": "int", "default": None, "minimum": 1, "description": "每个 crawl run 的详情请求上限（≥1）"},
 					"--max-seconds": {"type": "int", "default": None, "minimum": 1, "description": "每个 crawl run 的墙钟秒数上限（≥1）"},
 					"--max-retries": {"type": "int", "default": None, "minimum": 0, "description": "单请求的重试次数上限（≥0）"},
+					"--saturation-pages": {
+						"type": "int",
+						"default": None,
+						"minimum": 1,
+						"description": "连续无新增职位的列表页数上限（默认 3）",
+					},
 				},
 				"run": {
 				"description": "开始一个可恢复的 DP 批量采集任务。",
