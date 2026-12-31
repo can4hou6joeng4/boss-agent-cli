@@ -47,8 +47,9 @@ from boss_agent_cli.services.candidate_actions import (
 	candidate_action_provably_unsent,
 	candidate_release_recovery_action,
 	candidate_release_reference,
-	classify_platform_response,
+	classify_greet_platform_response,
 	cli_error_details,
+	greet_outcome_override,
 	outcome_unknown_cause,
 	release_candidate_action,
 	reserve_candidate_action,
@@ -175,7 +176,7 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 					action="greet",
 					account=account,
 					send=lambda: platform.greet(security_id, job_id, message),
-					classify=lambda response: classify_platform_response(platform, response),
+					classify=lambda response: classify_greet_platform_response(platform, response),
 				)
 			except CandidateActionBlocked as blocked:
 				# 预检查与真实发送之间，另一个进程可能已经预约 / 完成同一动作。
@@ -248,6 +249,29 @@ def greet_cmd(ctx: click.Context, security_id: str, job_id: str, message: str | 
 					)
 					return
 				raise
+
+			# code=0 只表示 HTTP / 业务码成功，不代表招呼一定发出：平台可能用
+			# 嵌套 toast / chatRemindDialog 返回额度用尽或「开聊提醒」二级确认。
+			# 必须在判成功前消费，且 run_candidate_action 已按同一 override 保留或
+			# 释放预约，避免首页成功文案与本地状态分叉。
+			override = greet_outcome_override(platform, resp)
+			if override is not None:
+				override_code, override_message = override
+				if override_code == "GREET_LIMIT":
+					recoverable, recovery_action = error_contract_for_code("GREET_LIMIT")
+					handle_error_output(
+						ctx, "greet",
+						code="GREET_LIMIT",
+						message=override_message,
+						recoverable=recoverable,
+						recovery_action=recovery_action,
+					)
+				else:
+					_emit_greet_unconfirmed(
+						ctx,
+						"平台返回开聊提醒，未确认招呼是否已发送；请先核对，不要直接重试",
+					)
+				return
 
 			if not platform.is_success(resp):
 				error_code, _ = platform.parse_error(resp)
@@ -633,6 +657,42 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 					for attempt in range(2):
 						try:
 							resp = platform.greet(item.security_id, item.job_id, message)
+							override = greet_outcome_override(platform, resp)
+							if override is not None:
+								override_code, _ = override
+								if override_code == "GREET_LIMIT":
+									# 额度上限是平台明确拒绝，释放本地预约并立即停批；
+									# 形态与 parse_error 返回 GREET_LIMIT 的分支保持一致。
+									results.append({
+										"security_id": item.security_id,
+										"job_id": item.job_id,
+										"title": item.title,
+										"company": item.company,
+										"status": "failed",
+										"error": "GREET_LIMIT",
+										"details": cli_error_details(resp),
+									})
+									if not _release_or_stop(item):
+										stopped_reason = "LOCAL_STATE_WRITE_FAILED"
+										break
+									stopped_reason = "GREET_LIMIT"
+									break
+								unconfirmed = {
+									**item.to_dict(),
+									"status": "unconfirmed",
+									"error": override_code,
+									"details": {
+										"outcome_unknown": True,
+										"replay_safe": False,
+										**cli_error_details(resp),
+									},
+								}
+								results.append(unconfirmed)
+								stopped_reason = override_code
+								logger.warning(
+									f"招呼结果未确认，停止批量打招呼: {item.title} @ {item.company}"
+								)
+								break
 							if not platform.is_success(resp):
 								error_code, error_message = platform.parse_error(resp)
 								risk_cls = RISK_ERROR_BY_CODE.get(error_code)
@@ -645,7 +705,7 @@ def batch_greet_cmd(ctx: click.Context, query: str, city: str | None, salary: st
 									# 这是明确失败而不是结果未知（Issue #3105）。按普通失败
 									# 重试一次，最终进 failed，不停批。
 									error_msg = error_code
-								elif classify_platform_response(platform, resp) == "unknown":
+								elif classify_greet_platform_response(platform, resp) == "unknown":
 									# 请求已发出/结果未知：INTERNAL_ERROR、UNKNOWN、
 									# NETWORK_ERROR 与 ACTION_UNCONFIRMED 都不能重试。
 									# 以前只有后三者停批，INTERNAL_ERROR 会重试同一写请求

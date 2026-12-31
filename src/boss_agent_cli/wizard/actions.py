@@ -47,6 +47,7 @@ from boss_agent_cli.services.candidate_actions import (
 	candidate_action_provably_unsent,
 	candidate_release_recovery_action,
 	exception_reports_request_unsent,
+	greet_outcome_override,
 	response_provably_unsent,
 	run_candidate_action,
 )
@@ -968,6 +969,9 @@ def _classify_action_error(
 	if code == "ACTION_UNCONFIRMED":
 		# 写操作可能已生效：沿用登记表的「先核实、勿重试」契约，不落到「稍后重试」兜底。
 		return code, False, str(ERROR_CODES[code]["recovery_action"])
+	if code == "GREET_LIMIT":
+		# 额度用尽：使用登记表的停止自动打招呼指引，不提示稍后重试。
+		return code, False, str(ERROR_CODES[code]["recovery_action"])
 	if code == "ENDPOINT_DEPRECATED":
 		return code, False, str(ERROR_CODES[code]["recovery_action"])
 	if code == "EXCHANGE_NOT_AVAILABLE":
@@ -1006,6 +1010,7 @@ def _unwrap(
 	context: ActionContext | None = None,
 	write: bool = False,
 	check_command: str | None = None,
+	greet_override: bool = False,
 ) -> Any:
 	"""解包平台响应；失败时转成 ``WorkflowActionError``。
 
@@ -1013,9 +1018,13 @@ def _unwrap(
 	没有生效，必须按「先核对、勿自动重试」处理，且 ``replay_safe=False`` 让
 	runner 的自动重试与 ``--resume`` 都不再重跑该步骤（Issue #990）。
 	"""
-	if platform.is_success(response):
+	override = greet_outcome_override(platform, response) if greet_override else None
+	if platform.is_success(response) and override is None:
 		return platform.unwrap_data(response) or {}
-	code, message = platform.parse_error(response)
+	if override is not None:
+		code, message = override
+	else:
+		code, message = platform.parse_error(response)
 	text = message or fallback
 	risk_commands = _risk_commands(context)
 	code, recoverable, recovery = _classify_action_error(
@@ -1080,6 +1089,7 @@ def _write_call(
 	*,
 	check_command: str | None = None,
 	provably_unsent: Callable[[BaseException], bool] | None = None,
+	greet_override: bool = False,
 ) -> Any:
 	"""发出一次写请求并按写语义解包响应；所有写动作都经由这里。
 
@@ -1140,6 +1150,7 @@ def _write_call(
 			context=context,
 			write=not (precheck or unsent),
 			check_command=check_command,
+			greet_override=greet_override,
 		)
 	except BaseException as exc:
 		if provably_unsent is not None and provably_unsent(exc) and control is not None:
@@ -1593,6 +1604,7 @@ def _candidate_greet(context: ActionContext, inputs: Mapping[str, Any], prior: M
 						platform,
 						lambda: platform.greet(security_id, job_id, message),
 						"打招呼失败",
+						greet_override=True,
 					),
 				)
 			except CandidateActionBlocked as blocked:

@@ -181,6 +181,41 @@ def classify_platform_response(platform: Any, response: Any) -> Outcome:
 	return "retryable"
 
 
+def greet_outcome_override(platform: Any, response: Any) -> tuple[str, str] | None:
+	"""读取平台适配器对 greet 响应的保守覆盖结论。
+
+	只接受严格的 ``(code, message)`` 字符串二元组：测试替身或 MagicMock 上
+	缺失该方法时返回 MagicMock，不能被当成有效结论。
+	"""
+	resolver = getattr(platform, "greet_outcome_override", None)
+	if not callable(resolver):
+		return None
+	try:
+		result = resolver(response)
+	except Exception:
+		return None
+	if (
+		isinstance(result, tuple)
+		and len(result) == 2
+		and isinstance(result[0], str)
+		and isinstance(result[1], str)
+		and result[0].strip()
+		and result[1].strip()
+	):
+		return result[0].strip(), result[1].strip()
+	return None
+
+
+def classify_greet_platform_response(platform: Any, response: Any) -> Outcome:
+	"""greet 专用的动作结局判定：额度上限可安全释放，其余覆盖结论一律保留预约。"""
+	override = greet_outcome_override(platform, response)
+	if override is not None:
+		if override[0] == "GREET_LIMIT":
+			return "retryable"
+		return "unknown"
+	return classify_platform_response(platform, response)
+
+
 def exception_reports_request_unsent(exc: BaseException) -> bool:
 	"""异常本身是否带着「写请求确定未发出」的显式证据（``request_sent=False``）。
 

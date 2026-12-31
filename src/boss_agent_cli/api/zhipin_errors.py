@@ -79,20 +79,158 @@ _TOKEN_NOT_EXPIRED_MARKERS = (
 )
 
 
+_TOP_LEVEL_MESSAGE_KEYS = ("message", "msg", "error", "zpData")
+_DIALOG_TEXT_KEYS = ("title", "content", "subTitle", "desc", "text")
+_CHAT_REMIND_MARKER = "开聊提醒"
+_GREET_LIMIT_MARKERS = (
+	"今日主动沟通人数已达上限",
+	"今日沟通人数已达上限",
+	"今日沟通上限",
+	"沟通人数已达上限",
+	"主动沟通人数已达上限",
+	"打招呼次数已达上限",
+	"今日打招呼次数已达上限",
+	"今日沟通次数已达上限",
+	"沟通次数已达上限",
+	"今日主动沟通额度已用完",
+	"今日沟通额度已用完",
+	"今日打招呼次数已用完",
+	"打招呼次数已用完",
+)
+_GREET_SUCCESS_MARKERS = ("打招呼成功", "发送成功", "已成功发送", "招呼已送达")
+
+
+def _safe_message_text(value: Any) -> str:
+	"""只接受字符串叶子并去首尾空白；容器、repr 与类型漂移一律丢弃。"""
+	if not isinstance(value, str):
+		return ""
+	try:
+		text = value.strip()
+	except Exception:
+		return ""
+	return text if isinstance(text, str) else ""
+
+
+def _safe_get(mapping: Any, key: str) -> Any:
+	if not isinstance(mapping, dict):
+		return None
+	try:
+		return mapping.get(key)
+	except Exception:
+		return None
+
+
+def _safe_has_key(mapping: Any, key: str) -> bool:
+	if not isinstance(mapping, dict):
+		return False
+	try:
+		return key in mapping
+	except Exception:
+		return False
+
+
+def _append_message(messages: list[str], value: Any) -> None:
+	text = _safe_message_text(value)
+	if text and text not in messages:
+		messages.append(text)
+
+
+def _append_dialog_texts(messages: list[str], dialog: Any) -> None:
+	if not isinstance(dialog, dict):
+		return
+	for key in _DIALOG_TEXT_KEYS:
+		_append_message(messages, _safe_get(dialog, key))
+
+
+def response_message_candidates(response: Any) -> tuple[str, ...]:
+	"""按优先级收集响应中已知安全叶子字段的文案（Issue #2283）。
+
+	顶层 message / msg / error / zpData 字符串优先；其次只读取明确登记过的
+	嵌套 toast 与 chatRemindDialog 文本字段。不遍历任意未知键，也不序列化容器
+	或 repr，避免把结构化载荷里的临时凭据 / PII 带进信封。缺失、类型漂移或
+	映射实现异常时安全返回已收集的文案，绝不抛异常。
+	"""
+	messages: list[str] = []
+	try:
+		if not isinstance(response, dict):
+			return ()
+		for key in _TOP_LEVEL_MESSAGE_KEYS:
+			_append_message(messages, _safe_get(response, key))
+		zp_data = _safe_get(response, "zpData")
+		if isinstance(zp_data, dict):
+			biz_data = _safe_get(zp_data, "bizData")
+			if isinstance(biz_data, dict):
+				_append_message(messages, _safe_get(biz_data, "toast"))
+			_append_message(messages, _safe_get(zp_data, "toast"))
+			if isinstance(biz_data, dict):
+				_append_dialog_texts(messages, _safe_get(biz_data, "chatRemindDialog"))
+			_append_dialog_texts(messages, _safe_get(zp_data, "chatRemindDialog"))
+		_append_dialog_texts(messages, _safe_get(response, "chatRemindDialog"))
+	except Exception:
+		pass
+	return tuple(messages)
+
+
 def response_message(response: dict[str, Any]) -> str:
 	# 兜底链与 platforms/base.py 的通用信封解析对齐（message/msg/error/zpData），
 	# 保证 code 37 短路分支与 _classify_platform_error 取到同一份文案，
 	# 避免 {"code": 37, "zpData": "..."} 这类响应的信封 message 退化为空串。
 	# 只接受字符串：平台把结构化载荷塞进 message / zpData 时，容器 repr 会连同
 	# 其中可能存在的临时凭据一起进入 error.message，而信封只对 data / hints 按键名
-	# 脱敏（Issue #2283）。
-	if not isinstance(response, dict):
-		return ""
-	for key in ("message", "msg", "error", "zpData"):
-		value = response.get(key)
-		if isinstance(value, str) and value:
-			return value
-	return ""
+	# 脱敏（Issue #2283）。zpData 为对象时只从白名单叶子 toast / chatRemindDialog
+	# 提取文案，不读取任意未知键。
+	messages = response_message_candidates(response)
+	return messages[0] if messages else ""
+
+
+def _has_chat_remind_dialog(response: Any) -> bool:
+	try:
+		if not isinstance(response, dict):
+			return False
+		containers: list[Any] = [response]
+		zp_data = _safe_get(response, "zpData")
+		if isinstance(zp_data, dict):
+			containers.append(zp_data)
+			biz_data = _safe_get(zp_data, "bizData")
+			if isinstance(biz_data, dict):
+				containers.append(biz_data)
+		return any(
+			_safe_has_key(container, "chatRemindDialog")
+			and _safe_get(container, "chatRemindDialog") is not None
+			for container in containers
+		)
+	except Exception:
+		return False
+
+
+def classify_greet_response(response: Any) -> tuple[str, str] | None:
+	"""保守识别求职者侧打招呼响应中的额度上限与「开聊提醒」不确定信号。
+
+	- 已知安全文案明确命中额度上限（含嵌套 toast / chatRemindDialog）→ GREET_LIMIT；
+	- code=0 且存在 chatRemindDialog 或文案含「开聊提醒」、但没有明确发送成功证据
+	  → ACTION_UNCONFIRMED（结果未知，保留本地预约，禁止自动重发）；
+	- 普通成功（例如 toast「打招呼成功」）与无这些信号的 code=0 返回 None。
+	"""
+	try:
+		code = _safe_get(response, "code")
+		if isinstance(code, bool):
+			return None
+		messages = response_message_candidates(response)
+		# 风控码是硬边界：即使文案命中额度上限，也必须交给 parse_error 报风险码。
+		if normalize_risk_code(code) is None:
+			for text in messages:
+				if any(marker in text for marker in _GREET_LIMIT_MARKERS):
+					return "GREET_LIMIT", text
+		if not is_platform_success_code(code):
+			return None
+		remind_text = next((text for text in messages if _CHAT_REMIND_MARKER in text), "")
+		if not _has_chat_remind_dialog(response) and not remind_text:
+			return None
+		if any(marker in text for text in messages for marker in _GREET_SUCCESS_MARKERS):
+			return None
+		return "ACTION_UNCONFIRMED", remind_text or "平台返回开聊提醒，未确认招呼已发送"
+	except Exception:
+		return None
 
 
 def classify_code_37(response: dict[str, Any]) -> Code37Kind:
