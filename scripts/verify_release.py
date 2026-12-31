@@ -62,13 +62,15 @@ _SENSITIVE_ENV_PARTS = frozenset(
 )
 #: 普通文本成员的最大扫描大小；过大的文本无法证明未含凭据，因此拒绝产物。
 _CONTENT_SCAN_LIMIT = 8 * 1024 * 1024
+_PYTHON_AST_NODE_LIMIT = 100_000
+_PYTHON_CONSTANT_DEPTH_LIMIT = 64
 _CONTENT_CREDENTIAL_PATTERNS = (
-	("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-	("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
-	("github_fine_grained_token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
-	("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-	("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b")),
-	("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")),
+	("aws_access_key_id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b", re.ASCII)),
+	("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", re.ASCII)),
+	("github_fine_grained_token", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b", re.ASCII)),
+	("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b", re.ASCII)),
+	("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{20,}\b", re.ASCII)),
+	("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", re.ASCII)),
 )
 
 
@@ -444,18 +446,84 @@ def check_sdist_completeness(sdist_names: list[str], tracked: set[str], *, versi
 	}
 
 
-def _scan_content(name: str, payload: bytes) -> None:
-	if len(payload) > _CONTENT_SCAN_LIMIT:
-		raise VerificationError(f"产物文件内容超过敏感扫描上限：{name}")
-	if b"\x00" in payload:
-		return
-	try:
-		text = payload.decode("utf-8")
-	except UnicodeDecodeError:
-		return
+def _scan_text(name: str, text: str) -> None:
 	for rule, pattern in _CONTENT_CREDENTIAL_PATTERNS:
 		if pattern.search(text):
 			raise VerificationError(f"产物文件内容疑似包含敏感凭据：{name}（规则 {rule}）")
+
+
+def _constant_string(node: ast.expr, *, depth: int = 0) -> str | bytes | None:
+	if depth > _PYTHON_CONSTANT_DEPTH_LIMIT:
+		raise VerificationError("Python 常量折叠超过扫描深度上限")
+	if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+		return node.value
+	if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+		left = _constant_string(node.left, depth=depth + 1)
+		right = _constant_string(node.right, depth=depth + 1)
+		if type(left) is type(right) and isinstance(left, (str, bytes)) and isinstance(right, (str, bytes)):
+			combined = left + right
+			if len(combined) <= _CONTENT_SCAN_LIMIT:
+				return combined
+	return None
+
+
+def _scan_python_constants(name: str, text: str) -> None:
+	try:
+		module = ast.parse(text)
+	except SyntaxError:
+		return
+	except RecursionError as exc:
+		raise VerificationError("Python 源码超过 AST 扫描深度上限") from exc
+
+	pending: list[tuple[ast.AST, bool]] = [(module, False)]
+	node_count = 0
+	while pending:
+		node, parent_is_add = pending.pop()
+		node_count += 1
+		children = list(ast.iter_child_nodes(node))
+		if node_count + len(pending) + len(children) > _PYTHON_AST_NODE_LIMIT:
+			raise VerificationError("Python 源码超过 AST 扫描节点上限")
+		is_add = isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+		if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+			value = node.value
+		elif is_add and not parent_is_add:
+			value = _constant_string(node)
+		else:
+			value = None
+		if isinstance(value, str):
+			_scan_text(name, value)
+		elif isinstance(value, bytes):
+			_scan_text(name, value.decode("latin-1"))
+		pending.extend((child, is_add) for child in ast.iter_child_nodes(node))
+
+
+def _scan_content(name: str, payload: bytes) -> None:
+	if len(payload) > _CONTENT_SCAN_LIMIT:
+		raise VerificationError(f"产物文件内容超过敏感扫描上限：{name}")
+	# All registered signatures are ASCII. Scan raw bytes regardless of NULs or
+	# text encoding, then decode common text formats for UTF-16 and Python escapes.
+	_scan_text(name, payload.decode("latin-1"))
+	texts: list[str] = []
+	if payload.startswith((b"\xff\xfe", b"\xfe\xff")):
+		try:
+			texts.append(payload.decode("utf-16"))
+		except UnicodeDecodeError:
+			pass
+	elif b"\x00" in payload:
+		for encoding in ("utf-16-le", "utf-16-be"):
+			try:
+				texts.append(payload.decode(encoding))
+			except UnicodeDecodeError:
+				continue
+	else:
+		try:
+			texts.append(payload.decode("utf-8"))
+		except UnicodeDecodeError:
+			pass
+	for text in texts:
+		_scan_text(name, text)
+		if name.endswith(".py"):
+			_scan_python_constants(name, text)
 
 
 def check_artifacts(directory: Path, version: str, *, root: Path | None = None, timeout: float = 180) -> dict[str, Any]:

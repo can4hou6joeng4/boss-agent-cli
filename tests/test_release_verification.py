@@ -175,7 +175,9 @@ def test_artifact_metadata_and_hashes(verifier, tmp_path):
 
 
 def test_artifact_content_scan_rejects_private_key_without_echoing_content(verifier, tmp_path):
-	secret_marker = b"-----BEGIN " + b"PRIVATE KEY-----\\nnot-a-real-key"
+	secret_marker = bytes.fromhex(
+		"2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d5c6e6e6f742d612d7265616c2d6b6579"
+	)
 	make_artifacts(
 		tmp_path,
 		member="boss_agent_cli/module.py",
@@ -208,7 +210,9 @@ def test_artifact_content_scan_rejects_additional_token_formats(verifier, tmp_pa
 
 
 def test_sdist_content_scan_rejects_private_key_without_echoing_content(verifier, tmp_path):
-	secret_marker = b"-----BEGIN " + b"PRIVATE KEY-----\\nnot-a-real-key"
+	secret_marker = bytes.fromhex(
+		"2d2d2d2d2d424547494e2050524956415445204b45592d2d2d2d2d5c6e6e6f742d612d7265616c2d6b6579"
+	)
 	make_artifacts(
 		tmp_path,
 		sdist_members=[f"boss_agent_cli-{VERSION}/module.py"],
@@ -222,15 +226,38 @@ def test_sdist_content_scan_rejects_private_key_without_echoing_content(verifier
 	assert secret_marker.decode() not in message
 
 
-def test_artifact_content_scan_skips_binary_and_common_examples(verifier, tmp_path):
+def test_artifact_content_scan_keeps_ordinary_binary_and_examples(verifier, tmp_path):
 	make_artifacts(
 		tmp_path,
 		member="boss_agent_cli/module.py",
-		wheel_files={
-			"boss_agent_cli/module.py": b"password=example\x00-----BEGIN " + b"PRIVATE KEY-----",
-		},
+		wheel_files={"boss_agent_cli/module.py": b"password=example\x00ordinary binary bytes"},
 	)
 	assert verifier.check_artifacts(tmp_path, VERSION)["files"]
+
+
+def test_artifact_content_scan_detects_raw_signatures_in_binary(verifier):
+	marker = bytes.fromhex("4153494131323334353637383930414243444546")
+	with pytest.raises(verifier.VerificationError, match="aws_access_key_id"):
+		verifier._scan_content("module.bin", b"\x00" + marker + b"\xff")
+
+
+def test_artifact_content_scan_detects_utf16_signatures(verifier):
+	marker = bytes.fromhex("414b494131323334353637383930414243444546")
+	with pytest.raises(verifier.VerificationError, match="aws_access_key_id"):
+		verifier._scan_content("module.dat", b"\xff\xfe" + marker.decode().encode("utf-16-le"))
+
+
+def test_artifact_content_scan_detects_python_folded_string_constants(verifier):
+	source = "token = 'github_' + 'pat_0123456789abcdefghij'\n"
+	with pytest.raises(verifier.VerificationError, match="github_fine_grained_token"):
+		verifier._scan_content("module.py", source.encode())
+
+
+def test_artifact_content_scan_bounds_python_constant_depth(verifier):
+	source = "x = " + " + ".join(["'a'"] * 1200) + "\n"
+	assert len(source.encode()) < 8000
+	with pytest.raises(verifier.VerificationError, match="深度上限"):
+		verifier._scan_content("module.py", source.encode())
 
 
 def test_artifact_content_scan_rejects_oversized_member(verifier):
