@@ -2151,17 +2151,26 @@ def _cdp_evaluate_in_chat_tab(cdp_http_url: str, script: str, arg: Any) -> Any:
 		deadline = time.monotonic() + (_EVALUATE_TIMEOUT_MS / 1000.0)
 		while time.monotonic() < deadline:
 			raw = ws.recv(timeout=max(0.1, deadline - time.monotonic()))
-			msg = _json.loads(raw)
-			if msg.get("id") != 1:
+			try:
+				msg = _json.loads(raw)
+			# 畸形或深嵌套 CDP 帧与无效 JSON 一样跳过，不能中断等待结果的循环。
+			except (ValueError, RecursionError):
+				continue
+			if not isinstance(msg, dict) or msg.get("id") != 1:
 				continue
 			err = msg.get("error")
 			if err:
 				raise RuntimeError("CDP Runtime.evaluate failed")
-			result = msg.get("result", {}).get("result", {})
+			result_obj = msg.get("result")
+			if not isinstance(result_obj, dict):
+				result_obj = {}
+			result = result_obj.get("result")
+			if not isinstance(result, dict):
+				result = {}
 			if "value" in result:
 				return result["value"]
 			# Exception in JS side
-			exc_details = msg.get("result", {}).get("exceptionDetails")
+			exc_details = result_obj.get("exceptionDetails")
 			if exc_details:
 				raise RuntimeError("JavaScript evaluation failed")
 			return result
@@ -2424,14 +2433,25 @@ def _cdp_evaluate_with_chat_events_in_chat_tab(
 			except TimeoutError:
 				continue
 
-			msg = _json.loads(raw)
+			try:
+				msg = _json.loads(raw)
+			# 畸形或深嵌套 CDP 帧与无效 JSON 一样跳过，不能中断事件监听循环。
+			except (ValueError, RecursionError):
+				continue
+			if not isinstance(msg, dict):
+				continue
 			msg_id = msg.get("id")
 			if msg_id == 2:
 				err = msg.get("error")
 				if err:
 					raise RuntimeError("CDP Runtime.evaluate failed")
-				result = msg.get("result", {}).get("result", {})
-				exc_details = msg.get("result", {}).get("exceptionDetails")
+				result_obj = msg.get("result")
+				if not isinstance(result_obj, dict):
+					result_obj = {}
+				result = result_obj.get("result")
+				if not isinstance(result, dict):
+					result = {}
+				exc_details = result_obj.get("exceptionDetails")
 				if exc_details:
 					raise RuntimeError("JavaScript evaluation failed")
 				eval_value = result.get("value", result)
