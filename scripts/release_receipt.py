@@ -16,7 +16,11 @@ def check(tag: str, receipts: Path, artifacts: Path | None) -> int:
 	receipt_path = receipts / f"{tag}.toml"
 	if not stat.S_ISREG(receipt_path.lstat().st_mode):
 		raise ValueError("receipt is not a regular file")
-	receipt = tomllib.loads(receipt_path.read_text(encoding="utf-8"))
+	try:
+		receipt = tomllib.loads(receipt_path.read_text(encoding="utf-8"))
+	# 深嵌套 TOML 在 3.11–3.13 抛 RecursionError；按统一拒绝口径归一为 ValueError。
+	except (ValueError, RecursionError) as exc:
+		raise ValueError(f"invalid receipt TOML: {exc}") from exc
 	epoch = receipt.get("source_date_epoch")
 	expected = receipt.get("sha256")
 	if type(epoch) is not int or not 315532800 <= epoch <= 4354819199:

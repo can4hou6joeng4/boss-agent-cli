@@ -66,6 +66,17 @@ def test_incomplete_or_changed_batch_stops(sample, fault):
 	assert result.returncode != 0 and "Release receipt rejected" in result.stderr
 
 
+def test_deeply_nested_receipt_toml_is_rejected(sample):
+	invoke, _, receipt = sample
+	receipt.write_text("a = " + "[" * 100_000 + "]" * 100_000 + "\n", encoding="utf-8")
+
+	result = invoke("--epoch")
+
+	assert result.returncode != 0
+	assert "Release receipt rejected" in result.stderr
+	assert "Traceback" not in result.stderr
+
+
 def test_receipt_symlink_is_rejected(sample, tmp_path):
 	invoke, _, receipt = sample
 	target = tmp_path / "outside.toml"

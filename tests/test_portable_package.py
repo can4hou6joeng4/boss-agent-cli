@@ -45,6 +45,18 @@ def test_parse_project_version_reads_pyproject() -> None:
 	assert version.count(".") >= 1
 
 
+def test_parse_project_version_wraps_deeply_nested_toml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	module = _load_package_module()
+	pyproject = _portable_project(tmp_path) / "pyproject.toml"
+
+	def raise_recursion(*args, **kwargs):
+		raise RecursionError("maximum recursion depth exceeded")
+
+	monkeypatch.setattr(module.tomllib, "load", raise_recursion)
+	with pytest.raises(module.PortableBuildError, match="无法读取"):
+		module.parse_project_version(pyproject)
+
+
 def _portable_project(tmp_path: Path, version: str = "1.13.1") -> Path:
 	project_root = tmp_path / "project"
 	project_root.mkdir()
