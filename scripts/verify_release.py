@@ -191,7 +191,9 @@ def run_command(
 			if allow_failure:
 				try:
 					report = json.loads(stdout)
-				except ValueError:
+				except (ValueError, RecursionError):
+					# 超长整数抛裸 ValueError、极深嵌套抛 RecursionError，都不是
+					# JSONDecodeError，同样按非 JSON 失败报告处理。
 					report = None
 				if isinstance(report, dict) and report.get("ok") is False:
 					return stdout
@@ -753,7 +755,11 @@ def verify(args: argparse.Namespace, root: Path = ROOT) -> dict[str, Any]:
 						timeout=args.timeout + 5,
 						allow_failure=True,
 					)
-					result = json.loads(output)
+					try:
+						result = json.loads(output)
+					except (ValueError, RecursionError) as exc:
+						# 探针输出可能被超长整数或极深嵌套破坏，按探针失败报告而不是裸解析异常。
+						raise VerificationError(f"安装探针输出无法解析：{exc}") from exc
 					if not isinstance(result, dict) or result.get("ok") is not True or result.get("version") != version:
 						detail = result.get("error", "版本不匹配") if isinstance(result, dict) else "报告不是对象"
 						raise VerificationError(f"安装探针失败：{detail}")

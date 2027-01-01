@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- `scripts/verify_release.py` 的安装探针输出解析遇到超长整数或极深嵌套 JSON 时报告 `安装探针输出无法解析` / 失败步骤，不再让裸 `ValueError` / `RecursionError` 逃出；`allow_failure` 命令的非零退出报告解析同样覆盖 `RecursionError`。
 - 浏览器扫码登录在最终未取得可用 `stoken` 时拒绝落盘凭证，避免空 `stoken` 覆盖已有有效登录态。
 - 招聘者最近消息批量查询只接受正整数 `friendId`：平台成功载荷中的 `0` / 负数以及映射键中的非正 ID 不再进入 `userLastMsg` 请求，避免把非法联系人 ID 发往平台。
 - 可恢复 crawl 新增 `saturation_pages`（默认 `3`）饱和保护：连续列表页没有成功落库的新职位时保存断点并以 `stopped` 结束，不伪造平台 `hasMore=false` 或 `completed`；成功 `crawl resume` 会重置连续无新增计数和停止原因。
