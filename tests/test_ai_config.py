@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from cryptography.fernet import Fernet
 
 from boss_agent_cli.ai.config import (
 	AIConfigStore,
@@ -73,6 +74,15 @@ def test_api_key_different_machine_id(tmp_path, monkeypatch):
 	monkeypatch.setenv("BOSS_AGENT_MACHINE_ID", "machine-b")
 	store_b = AIConfigStore(tmp_path)
 	assert store_b.get_api_key() is None
+
+
+def test_api_key_non_utf8_plaintext_returns_none(tmp_path, monkeypatch):
+	"""可解密但非 UTF-8 的密文按无效 API key 处理。"""
+	store = _make_store(tmp_path, monkeypatch)
+	store._key_path.parent.mkdir(parents=True, exist_ok=True)
+	store._key_path.write_bytes(Fernet(store._derive_key()).encrypt(b"\xff"))
+
+	assert store.get_api_key() is None
 
 
 # ── config save/load ─────────────────────────────────────────
