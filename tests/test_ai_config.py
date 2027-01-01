@@ -80,7 +80,7 @@ def test_api_key_non_utf8_plaintext_returns_none(tmp_path, monkeypatch):
 	"""可解密但非 UTF-8 的密文按无效 API key 处理。"""
 	store = _make_store(tmp_path, monkeypatch)
 	store._key_path.parent.mkdir(parents=True, exist_ok=True)
-	store._key_path.write_bytes(Fernet(store._derive_key()).encrypt(b"\\xff"))
+	store._key_path.write_bytes(Fernet(store._derive_key()).encrypt(b"\xff"))
 
 	assert store.get_api_key() is None
 
