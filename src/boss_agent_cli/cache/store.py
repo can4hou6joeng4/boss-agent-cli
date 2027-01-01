@@ -1651,13 +1651,20 @@ class CacheStore:
 		停止 / 超时信号只依赖这一列：``get_workflow_run`` 会解析 params /
 		error / last_result，任一列漂移就让控制轮询抛 ``CacheRecordInvalid``，
 		吞掉 stop/timeout 信号（Issue #2443）。单列读取不做任何 JSON 解码；
-		列不是文本时按无法识别返回 ``None``，不伪造状态。
+		列不是文本时按记录损坏抛 ``CacheRecordInvalid``，不伪造状态。
 		"""
 		row = self._conn.execute("SELECT status FROM workflow_runs WHERE run_id = ?", (run_id,)).fetchone()
 		if row is None:
 			return None
 		value = row[0]
-		return value if isinstance(value, str) else None
+		if not isinstance(value, str):
+			raise CacheRecordInvalid(
+				"workflow_run",
+				run_id,
+				"status",
+				f"期望文本状态，实际是 {type(value).__name__}",
+			)
+		return value
 
 	def get_workflow_run(self, run_id: str) -> dict[str, Any] | None:
 		# 逐列解码：单列非法 UTF-8 按该记录的 CacheRecordInvalid 上报，不能

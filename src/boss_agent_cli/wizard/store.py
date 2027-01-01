@@ -171,8 +171,18 @@ class WorkflowStore:
 		)
 
 	def get_run_status(self, run_id: str) -> str | None:
-		"""只读 run 的原始 status 列（供执行中的控制轮询，Issue #2443）。"""
-		return self._cache.get_workflow_run_status(run_id)
+		"""只读并校验 run 的 status 列（供执行中的控制轮询）。"""
+		status = self._cache.get_workflow_run_status(run_id)
+		if status is None:
+			return None
+		if status not in _VALID_WORKFLOW_STATUSES:
+			raise CacheRecordInvalid(
+				"workflow_run",
+				run_id,
+				"status",
+				f"必须是 {' / '.join(sorted(_VALID_WORKFLOW_STATUSES))} 之一，实际是 {status!r}",
+			)
+		return status
 
 	def get_checkpoint(self, run_id: str, *, validate_replay_markers: bool = True) -> dict[str, Any] | None:
 		"""只读 workflow 自己的断点（run + steps），不叠加内部 crawl 的实时结果。
