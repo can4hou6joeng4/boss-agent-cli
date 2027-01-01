@@ -496,6 +496,23 @@ def test_failed_business_body_read_prevents_import_after_auth_success(tmp_path, 
 	chrome.context.cookies.assert_not_called()
 
 
+def test_recursive_json_body_marks_cdp_inspection_incomplete(tmp_path, chrome):
+	"""深嵌套 JSON 在 3.11–3.13 解析抛 RecursionError，不能逃出回调中止导入判定。"""
+	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})
+
+	def observe(_):
+		chrome.respond(url=endpoints.SEARCH_URL, payload=RecursionError("deep json"))
+		chrome.respond()
+
+	chrome.page.wait_for_timeout.side_effect = observe
+	result, body = run_login(tmp_path)
+	assert result.exit_code == 1
+	assert body["error"]["code"] == "AUTH_REQUIRED"
+	assert body["error"]["details"] == {"reason": "risk_check_incomplete"}
+	assert AuthManager(tmp_path).get_token()["cookies"] == {"wt2": "old"}
+	chrome.context.cookies.assert_not_called()
+
+
 def test_risk_body_completed_during_driver_exit_still_latches_risk(tmp_path, chrome, monkeypatch):
 	"""移除监听器不会终止在途回调，驱动退出期间确认的风险也必须落锁。"""
 	AuthManager(tmp_path)._store.save({"cookies": {"wt2": "old"}, "stoken": "old-stoken"})

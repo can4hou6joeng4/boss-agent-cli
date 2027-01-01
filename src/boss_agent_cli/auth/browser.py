@@ -514,7 +514,8 @@ def _read_existing_chrome_session(
 					data = response.json()
 					if isinstance(data, dict):
 						risk = {"code": data.get("code"), "message": response_message(data)}
-			except (PlaywrightError, ValueError):
+			except (PlaywrightError, ValueError, RecursionError):
+				# ValueError 覆盖 JSON 语法错误；深嵌套响应在 3.11–3.13 抛 RecursionError。
 				inspection_incomplete = True
 			if risk is not None:
 				raise_platform_risk_response(risk, is_cdp=True)
