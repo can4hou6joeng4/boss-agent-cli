@@ -1,4 +1,4 @@
-"""MCP boss_wizard 极深嵌套输入不得漏出裸 RecursionError。"""
+"""MCP boss_wizard 输入序列化失败不得漏出裸 RecursionError。"""
 
 from __future__ import annotations
 
@@ -13,16 +13,6 @@ from boss_agent_cli import mcp_args, mcp_server
 from boss_agent_cli.mcp_args import _build_args
 
 
-def _deep_inputs(depth: int = 30_000) -> dict:
-	node: dict = {}
-	cur = node
-	for _ in range(depth):
-		nxt: dict = {}
-		cur["a"] = nxt
-		cur = nxt
-	return node
-
-
 @pytest.fixture
 def tool_result(monkeypatch):
 	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
@@ -35,11 +25,14 @@ def tool_result(monkeypatch):
 	return mcp_server.call_tool
 
 
-def test_build_args_converts_recursion_error_to_value_error(monkeypatch):
-	def boom(*args, **kwargs):
-		raise RecursionError("maximum recursion depth exceeded while encoding a JSON object")
+def _raise_recursion(*args, **kwargs):
+	raise RecursionError("maximum recursion depth exceeded while encoding a JSON object")
 
-	monkeypatch.setattr(mcp_args.json, "dumps", boom)
+
+def test_build_args_converts_recursion_error_to_value_error(monkeypatch):
+	# 极深嵌套是否在 json.dumps 抛 RecursionError 随 Python 版本漂移（3.14 不再抛），
+	# 直接替换映射层引用的 json 模块注入异常，避免污染 stdlib json 影响信封生成。
+	monkeypatch.setattr(mcp_args, "json", SimpleNamespace(dumps=_raise_recursion))
 
 	with pytest.raises(ValueError) as excinfo:
 		_build_args(
@@ -52,17 +45,9 @@ def test_build_args_converts_recursion_error_to_value_error(monkeypatch):
 	assert "嵌套" in message
 
 
-def test_build_args_rejects_deeply_nested_real_inputs():
-	with pytest.raises(ValueError) as excinfo:
-		_build_args(
-			"boss_wizard",
-			{"action": "run", "role": "candidate", "platform": "zhipin", "goal": "ai_assist", "inputs": _deep_inputs()},
-		)
+def test_call_tool_returns_invalid_param_when_wizard_serialization_recurses(monkeypatch, tool_result):
+	monkeypatch.setattr(mcp_args, "json", SimpleNamespace(dumps=_raise_recursion))
 
-	assert "嵌套" in str(excinfo.value)
-
-
-def test_call_tool_returns_invalid_param_for_deeply_nested_inputs(tool_result):
 	result = asyncio.run(
 		tool_result(
 			None,
@@ -73,7 +58,7 @@ def test_call_tool_returns_invalid_param_for_deeply_nested_inputs(tool_result):
 					"role": "candidate",
 					"platform": "zhipin",
 					"goal": "ai_assist",
-					"inputs": _deep_inputs(),
+					"inputs": {"x": 1},
 				},
 			),
 		)
