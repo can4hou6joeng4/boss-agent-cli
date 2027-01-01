@@ -60,13 +60,30 @@ def test_machine_id_linux_file_missing_falls_back_to_hostname(tmp_path, monkeypa
 		patch("boss_agent_cli.auth.token_store.Path") as mock_path_cls,
 	):
 		fake_machine_file = MagicMock()
-		fake_machine_file.exists.return_value = False
+		fake_machine_file.read_text.side_effect = FileNotFoundError
 		mock_path_cls.return_value = fake_machine_file
 
 		result = store._get_machine_id()
 		# fallback 是 sha256 hex 字符串，长度 64
 		assert len(result) == 64
 		assert all(c in "0123456789abcdef" for c in result)
+
+
+def test_machine_id_linux_permission_error_does_not_fallback(tmp_path, monkeypatch):
+	"""Linux 上 machine-id 权限错误必须保留，不能改用不同的 fallback ID。"""
+	monkeypatch.delenv("BOSS_AGENT_MACHINE_ID", raising=False)
+	store = _make_store(tmp_path)
+
+	with (
+		patch("boss_agent_cli.auth.token_store.platform.system", return_value="Linux"),
+		patch("boss_agent_cli.auth.token_store.Path") as mock_path_cls,
+	):
+		fake_machine_file = MagicMock()
+		fake_machine_file.read_text.side_effect = PermissionError("permission denied")
+		mock_path_cls.return_value = fake_machine_file
+
+		with pytest.raises(PermissionError, match="permission denied"):
+			store._get_machine_id()
 
 
 def test_machine_id_windows_reg_query(tmp_path, monkeypatch):

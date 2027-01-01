@@ -73,6 +73,13 @@ class TokenStore:
 			return override
 
 		system = platform.system()
+		if system == "Linux":
+			# 只有文件确实不存在时才使用 fingerprint fallback。权限错误、目录、
+			# 非法路径等状态必须上抛，避免用不同机器标识派生出无法解密的登录态。
+			try:
+				return Path("/etc/machine-id").read_text().strip()
+			except FileNotFoundError:
+				pass
 		try:
 			if system == "Darwin":
 				if shutil.which("ioreg"):
@@ -90,10 +97,6 @@ class TokenStore:
 							match = _IO_PLATFORM_UUID_RE.search(line)
 							if match:
 								return match.group(1)
-			elif system == "Linux":
-				machine_id = Path("/etc/machine-id")
-				if machine_id.exists():
-					return machine_id.read_text().strip()
 			elif system == "Windows":
 				if shutil.which("reg"):
 					result = run_bounded(
