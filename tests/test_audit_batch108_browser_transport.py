@@ -351,6 +351,54 @@ def test_chat_events_handshake_failure_is_not_dispatched(monkeypatch: pytest.Mon
 		_cdp_evaluate_with_chat_events_in_chat_tab("http://127.0.0.1:9222", "(x) => x", {}, listen_ms=1)
 
 
+@pytest.mark.parametrize(
+	"frame",
+	[
+		"not-json",
+		"[" * 100_000 + "]" * 100_000,
+		"[]",
+		"null",
+		'"text"',
+	],
+	ids=["malformed", "deeply-nested", "list", "null", "string"],
+)
+def test_chat_tab_unparseable_or_non_object_cdp_frame_is_skipped(
+	monkeypatch: pytest.MonkeyPatch, frame: str
+) -> None:
+	_patch_chat_target(monkeypatch)
+	connection = _fake_connection()
+	connection.recv.side_effect = [frame, json.dumps({"id": 1, "result": {"result": {"value": 42}}})]
+	monkeypatch.setattr("websockets.sync.client.connect", MagicMock(return_value=connection))
+
+	assert _cdp_evaluate_in_chat_tab("http://127.0.0.1:9222", "() => 42", None) == 42
+
+
+@pytest.mark.parametrize(
+	"frame",
+	[
+		"not-json",
+		"[" * 100_000 + "]" * 100_000,
+		"[]",
+		"null",
+		'"text"',
+	],
+	ids=["malformed", "deeply-nested", "list", "null", "string"],
+)
+def test_chat_events_unparseable_or_non_object_cdp_frame_is_skipped(
+	monkeypatch: pytest.MonkeyPatch, frame: str
+) -> None:
+	_patch_chat_target(monkeypatch)
+	connection = _fake_connection()
+	connection.recv.side_effect = [frame, json.dumps({"id": 2, "result": {"result": {"value": {"ok": True}}}})]
+	monkeypatch.setattr("websockets.sync.client.connect", MagicMock(return_value=connection))
+
+	result = _cdp_evaluate_with_chat_events_in_chat_tab(
+		"http://127.0.0.1:9222", "() => ({ok: true})", None, listen_ms=0
+	)
+	assert result["value"] == {"ok": True}
+	assert result["events"] == []
+
+
 def test_chat_events_send_failure_after_connect_stays_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
 	_patch_chat_target(monkeypatch)
 	connection = _fake_connection()
