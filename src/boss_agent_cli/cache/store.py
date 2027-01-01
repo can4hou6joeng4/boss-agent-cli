@@ -1868,6 +1868,10 @@ class CacheStore:
 				raw = raw.decode("utf-8")
 			except UnicodeDecodeError:
 				return []
+		if not isinstance(raw, str):
+			# SQLite 允许 TEXT 列漂移成数字；非文本值没有可恢复的标签
+			# 语义，直接丢弃，不能让 json.loads / split 的 TypeError 冒泡。
+			return []
 		try:
 			parsed = json.loads(raw)
 		# 超长整数 / 深嵌套与语法损坏等价：退回旧的逗号分隔写法。

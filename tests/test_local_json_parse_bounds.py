@@ -208,6 +208,11 @@ def test_shortlist_tags_fall_back_to_comma_split_for_overlong_integer():
 	assert tags[0].startswith('{"pad"')
 
 
+@pytest.mark.parametrize("raw", [123, 1.5])
+def test_shortlist_tags_drop_sqlite_numeric_type_drift(raw):
+	assert CacheStore._deserialize_shortlist_tags(raw) == []
+
+
 # ── 风控锁 ──────────────────────────────────────────────────────────
 
 
