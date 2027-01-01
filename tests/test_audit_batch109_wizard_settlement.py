@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -232,6 +233,28 @@ def test_poll_returns_timeout_after_deadline(tmp_path: Path) -> None:
 		control = WorkflowControl("r", "step", store, deadline=time.monotonic() - 1)
 
 		assert control.poll() == "timeout"
+
+
+@pytest.mark.parametrize("status", [3, sqlite3.Binary(b"running")])
+def test_poll_rejects_non_text_run_status(tmp_path: Path, status: Any) -> None:
+	with WorkflowStore(tmp_path) as store:
+		store.create("r", _plan("step"))
+		store._cache._conn.execute("UPDATE workflow_runs SET status = ? WHERE run_id = ?", (status, "r"))
+		store._cache._conn.commit()
+
+		with pytest.raises(CacheRecordInvalid, match="status"):
+			WorkflowControl("r", "step", store).poll()
+
+
+@pytest.mark.parametrize("status", ["Completed", "unknown"])
+def test_poll_rejects_unknown_run_status(tmp_path: Path, status: str) -> None:
+	with WorkflowStore(tmp_path) as store:
+		store.create("r", _plan("step"))
+		store._cache._conn.execute("UPDATE workflow_runs SET status = ? WHERE run_id = ?", (status, "r"))
+		store._cache._conn.commit()
+
+		with pytest.raises(CacheRecordInvalid, match="status"):
+			WorkflowControl("r", "step", store).poll()
 
 
 def test_poll_with_missing_run_returns_none(tmp_path: Path) -> None:
