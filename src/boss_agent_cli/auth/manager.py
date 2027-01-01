@@ -304,6 +304,10 @@ class AuthManager:
 			except (PlatformRiskError, IncompleteCDPSessionError):
 				# 风控或已确认凭据不完整：保留旧登录态，不再切换浏览器扫码（#3470）。
 				raise
+			except (ProxyConfigurationError, BrowserStartupError):
+				# 本地代理或浏览器启动配置错误是确定性失败，不能换通道后
+				# 再次访问平台（Issue #3916）。
+				raise
 			except Exception as e:
 				self._logger.info(f"CDP 登录失败（{e}），降级到 patchright")
 			else:

@@ -2065,18 +2065,34 @@ def _argument_type_errors(tool_name: str, arguments: dict[str, Any]) -> list[str
 	return errors
 
 
+def _argument_object(params: CallToolRequestParams) -> dict[str, Any] | None:
+	arguments = params.arguments
+	if arguments is None:
+		return {}
+	if not isinstance(arguments, dict):
+		return None
+	return dict(arguments)
+
+
 async def call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
-	arguments = dict(params.arguments or {})
+	arguments = _argument_object(params)
+	if arguments is None:
+		return _tool_argument_error(params.name, "arguments 必须是对象")
 	identity = MCP_IDENTITY
 	if _declared_arguments(params.name) is not None:
 		plan = invocation_plan(params.name, arguments)
 		identity = resolve_argv(plan.route_tokens, defaults=False).identity
 	with operation_scope(identity):
-		return await _call_tool(ctx, params)
+		return await _call_tool(ctx, params, arguments)
 
 
-async def _call_tool(ctx: Any, params: CallToolRequestParams) -> CallToolResult:
-	arguments = dict(params.arguments or {})
+async def _call_tool(
+	ctx: Any, params: CallToolRequestParams, arguments: dict[str, Any] | None = None
+) -> CallToolResult:
+	if arguments is None:
+		arguments = _argument_object(params)
+		if arguments is None:
+			return _tool_argument_error(params.name, "arguments 必须是对象")
 	declared = _declared_arguments(params.name)
 	if declared is None:
 		# 未知工具名不能落到 `boss <name>`：那只会得到 Click 的 "No such command"，

@@ -84,6 +84,22 @@ def test_login_uses_valid_cookie_without_fallback(
 
 @patch("boss_agent_cli.auth.manager.TokenStore")
 @patch("boss_agent_cli.auth.manager.login_via_browser")
+@patch("boss_agent_cli.auth.manager.probe_cdp", return_value=True)
+@patch("boss_agent_cli.auth.manager.extract_cookies", return_value=None)
+@patch("boss_agent_cli.auth.manager.AuthManager._cdp_login", side_effect=ProxyConfigurationError("HTTPS_PROXY"))
+def test_login_preserves_cdp_proxy_configuration_error(
+	mock_cdp_login, mock_extract, mock_probe_cdp, mock_login_via_browser, mock_store_cls, tmp_path
+):
+	manager = AuthManager(tmp_path)
+
+	with pytest.raises(ProxyConfigurationError):
+		manager.login(timeout=30)
+
+	mock_login_via_browser.assert_not_called()
+
+
+@patch("boss_agent_cli.auth.manager.TokenStore")
+@patch("boss_agent_cli.auth.manager.login_via_browser")
 @patch("boss_agent_cli.auth.manager.login_via_cdp")
 @patch("boss_agent_cli.auth.manager.probe_cdp")
 @patch("boss_agent_cli.auth.manager.extract_cookies")
