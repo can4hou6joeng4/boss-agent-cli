@@ -41,6 +41,7 @@
 - SQLite shortlist 标签列发生数字类型漂移时按损坏值丢弃，避免 `json.loads()` 的 `TypeError` 泄漏为 shortlist 读取内部错误。
 - AI API 密钥密文解密成功但明文不是 UTF-8 时按损坏凭据处理，避免 `UnicodeDecodeError` 泄漏为内部错误。
 - 招聘者交换联系方式 / 求简历的写后回读在动作卡片 `body` 为极深嵌套 JSON 字符串时按非动作卡片跳过，避免 `json.loads()` 的 `RecursionError` 中断已发出写操作的确认链路。
+- 复用已有 Chrome 登录态时，业务响应的极深嵌套 JSON 解析按正文读取失败处理（`inspection_incomplete`），避免 `RecursionError` 逃出响应回调导致风险判定被跳过或误报为网络错误。
 
 ### Added
 
