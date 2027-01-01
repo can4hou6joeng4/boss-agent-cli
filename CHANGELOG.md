@@ -28,7 +28,7 @@
 - 原子写入本地 JSON/文本及简历 HTML/PDF 导出时，新建父目录链收紧到 `0700`（已存在目录不改），并安全折叠 `..`、拒绝跨越符号链接的路径，避免宽松 umask 暴露导出内容或留下悬空父层。
 - 本地浏览器非内核启动失败（缺少共享库、无执行权限、启动器立即退出等）归类为不可重试的 `BROWSER_START_FAILED`：`search` / `detail` / `me` / `resume` / `wizard` / 登录链路不再落入 `NETWORK_ERROR` 被 Agent 无限重试；信封携带 `origin=local_startup`、`request_attempted=false`、`request_sent=false`、`response_received=false`，并引导先运行 `boss doctor` 检查系统依赖、修复后手动重新执行。
 - 空白门禁不再对干净工作树假绿：新增 `scripts/check_diff_whitespace.py`，同时检查未暂存、已暂存与相对 base（PR `base.sha` / push `before` / 发布上一 tag，经 `merge-base`）的已提交尾随空白与冲突标记；`ci.yml` lint、`release.yml` preflight 与 `quality_baseline.py` 的 `diff-check` 步骤统一调用它，缺 base 或首推全零 `before` 回退 `HEAD^` 并给出提示。
-- 修复薪资区间解析：`10k-20k`、`10K-20K`、`8k-15k` 等双侧带 K 写法此前只匹配左侧返回 `(10, 10)`，现按完整区间解析并保留原有 `20-50K` / `3K以下` 等行为；日薪格式（`200-300元/天`、`￥150-200/天`、`150元/天`、`日薪150-200` 等）按每月 22 个工作日折算为 K。
+- 修复职位搜索 URL 的 `position` 筛选被白名单丢弃：从 BOSS 直聘网页复制的职位类目条件现在会原样传入搜索请求。
 - 求职者侧打招呼响应更保守：`response_message()` 只从顶层字符串与白名单嵌套 toast / `chatRemindDialog` 叶子提取文案，不序列化结构化载荷；`greet`、`batch-greet` 与向导在 `code=0` 响应命中嵌套额度上限文案时返回 `GREET_LIMIT` 并释放预约，命中 `chatRemindDialog` 或「开聊提醒」且无发送成功证据时返回 `ACTION_UNCONFIRMED`（`outcome_unknown=true`、`replay_safe=false`）并保留预约，避免把未确认的招呼误报为已发送或自动重发。
 - 招聘者回复现在区分调用 `sendText()` 前已确定未发送与调用后的未知结果：新增 `MESSAGE_NOT_SENT`，携带 `send_attempted=false`、`request_sent=false`、`outcome_unknown=false`、`replay_safe=true`，页面状态修复后可安全重试；调用 `sendText()` 后仍按 `ACTION_UNCONFIRMED` 处理；输入框脱离 DOM 或 `handleKeyup` 前置回调失败时不再进入 `sendText()`。
 - `clean --privacy` 现在会清理本地 AI API key 文件 `ai/api_key.enc`，避免敏感凭据残留。

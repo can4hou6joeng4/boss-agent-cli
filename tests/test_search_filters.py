@@ -87,15 +87,22 @@ class TestParseSalaryRange:
 class TestSearchUrlParsing:
 	def test_parse_boss_search_url_with_filters(self):
 		parsed = parse_boss_search_url(
-			"https://www.zhipin.com/web/geek/jobs?query=Python&city=101280100&experience=102,104&degree=203&page=2"
+			"https://www.zhipin.com/web/geek/jobs?query=Python&city=101280100&experience=102,104"
+			"&degree=203&position=100101&page=2&unknown=1"
 		)
 		assert parsed.query == "Python"
 		assert parsed.params == {
 			"city": "101280100",
 			"experience": "102,104",
 			"degree": "203",
+			"position": "100101",
 		}
 		assert parsed.page == 2
+
+	def test_parse_boss_search_url_allows_position_only(self):
+		parsed = parse_boss_search_url("https://www.zhipin.com/web/geek/jobs?position=100101")
+		assert parsed.query == ""
+		assert parsed.params == {"position": "100101"}
 
 	def test_parse_boss_search_url_allows_filter_only_url(self):
 		parsed = parse_boss_search_url("https://www.zhipin.com/web/geek/job?city=101280100&salary=406")
