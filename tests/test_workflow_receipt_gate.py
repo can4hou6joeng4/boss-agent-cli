@@ -61,6 +61,18 @@ def _write_pyproject(tmp_path: Path, version: str) -> Path:
 	return path
 
 
+def test_deeply_nested_pyproject_toml_raises_value_error(tmp_path, monkeypatch):
+	checker = _load_checker()
+	path = _write_pyproject(tmp_path, "4.3.0")
+
+	def raise_recursion(*args, **kwargs):
+		raise RecursionError("maximum recursion depth exceeded")
+
+	monkeypatch.setattr(checker.tomllib, "loads", raise_recursion)
+	with pytest.raises(ValueError, match="invalid pyproject TOML"):
+		checker.expected_tag_from_pyproject(path)
+
+
 def test_consistent_receipt_and_version_passes(tmp_path):
 	checker = _load_checker()
 	expected = checker.expected_tag_from_pyproject(_write_pyproject(tmp_path, "4.3.0"))

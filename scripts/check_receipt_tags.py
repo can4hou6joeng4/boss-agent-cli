@@ -42,7 +42,11 @@ def changed_receipt_tags(changed_paths: list[str]) -> list[str]:
 
 def expected_tag_from_pyproject(pyproject: Path) -> str:
 	"""从 pyproject.toml 的 `[project].version` 推导发布 tag。"""
-	data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+	try:
+		data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+	# 深嵌套 TOML 在 3.11–3.13 抛 RecursionError；与语法错误同样归为 ValueError。
+	except (ValueError, RecursionError) as exc:
+		raise ValueError(f"invalid pyproject TOML: {exc}") from exc
 	return tag_from_version(data["project"]["version"])
 
 

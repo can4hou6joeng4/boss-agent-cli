@@ -71,6 +71,19 @@ def test_fetch_raw_missing_content_type_returns_empty_string(monkeypatch):
 	assert content_type == ""
 
 
+@pytest.mark.parametrize("error", [RecursionError, ValueError], ids=["deeply-nested", "invalid-json"])
+def test_fetch_wraps_unparseable_json_response(monkeypatch, error):
+	module = _module(monkeypatch)
+	monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: _FakeResponse(b"not-json"))
+
+	def raise_error(*args, **kwargs):
+		raise error("parse failed")
+
+	monkeypatch.setattr(module.json, "loads", raise_error)
+	with pytest.raises(ValueError, match="invalid JSON response from https://api.github.com/users/alice"):
+		module.fetch("https://api.github.com/users/alice")
+
+
 def test_import_makes_no_network_calls(monkeypatch):
 	def refuse(*args, **kwargs):
 		raise AssertionError("导入脚本不应发网络请求")

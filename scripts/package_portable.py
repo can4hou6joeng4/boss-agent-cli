@@ -159,7 +159,7 @@ def parse_project_version(pyproject_path: Path) -> str:
 			data = tomllib.load(stream)
 	except FileNotFoundError:
 		raise PortableBuildError(f"找不到 {pyproject_path}") from None
-	except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+	except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as exc:
 		raise PortableBuildError(f"无法读取 {pyproject_path}：{exc}") from exc
 	project = data.get("project")
 	version = project.get("version") if isinstance(project, dict) else None

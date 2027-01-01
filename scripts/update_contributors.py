@@ -33,7 +33,13 @@ def fetch(url, raw=False):
 		req.add_header("Authorization", f"Bearer {token}")
 	with urllib.request.urlopen(req, timeout=30) as r:
 		data = r.read()
-		return (data, r.headers.get("Content-Type", "")) if raw else json.loads(data)
+		if raw:
+			return data, r.headers.get("Content-Type", "")
+		# 超长整数抛裸 ValueError、极深嵌套抛 RecursionError，统一转成可读错误。
+		try:
+			return json.loads(data)
+		except (ValueError, RecursionError) as exc:
+			raise ValueError(f"invalid JSON response from {url}: {exc}") from exc
 
 
 def layout(svg):
