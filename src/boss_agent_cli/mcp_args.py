@@ -317,7 +317,15 @@ def invocation_plan(tool_name: str, arguments: dict[str, Any]) -> InvocationPlan
 					for key in ("role", "platform", "goal", "inputs", "requested_steps")
 					if key in arguments
 				}
-				args = [*route, json.dumps(payload, ensure_ascii=False, separators=(",", ":"))]
+				try:
+					encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+				# 极深嵌套会在序列化时先于 CLI 的 WizardInput 深度校验抛 RecursionError，
+				# 不能让裸异常穿出 tools/call；按映射层既有 ValueError 口径转成 INVALID_PARAM。
+				except (ValueError, RecursionError):
+					raise ValueError(
+						"boss_wizard 的输入参数无法序列化为 JSON：嵌套层级过深或包含不可转换的值，请减少嵌套后重试"
+					) from None
+				args = [*route, encoded]
 			if arguments.get("timeout") is not None:
 				args.extend(_option_pair("--timeout", str(arguments["timeout"])))
 			if arguments.get("max_retries") is not None:
