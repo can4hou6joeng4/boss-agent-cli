@@ -7,10 +7,13 @@ from click.testing import CliRunner
 
 from boss_agent_cli.api import recruiter_endpoints as ep
 from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+from boss_agent_cli.services.recruiter_chat_summary import friend_ids_from_items
 from boss_agent_cli.services.recruiter_last_messages import (
 	DEFAULT_SUMMARY_LIMIT,
 	LAST_MESSAGES_BATCH_SIZE,
 	fetch_last_messages,
+	friend_id_for,
+	message_items,
 )
 from boss_agent_cli.main import cli
 
@@ -152,3 +155,20 @@ def test_client_posts_src_and_comma_joined_ids():
 	with patch.object(BossRecruiterClient, "_request", return_value={"code": 0}) as req:
 		client.last_messages([1, 2, 3], src=1)
 	req.assert_called_once_with("POST", ep.BOSS_LAST_MESSAGES_URL, data={"friendIds": "1,2,3", "src": 1})
+
+
+def test_invalid_friend_ids_are_ignored_before_request():
+	assert friend_id_for({"friendId": 0}) is None
+	assert friend_id_for({"friendId": -7}) is None
+	assert friend_id_for({"friendId": "0", "uid": 12}) == 12
+	assert friend_ids_from_items([_friend(0), _friend(-1), _friend("0"), _friend(12)]) == [12]
+	assert message_items({"0": {"lastMsg": "bad"}, "-1": {"lastMsg": "bad"}, "12": "ok"}) == [
+		{"friendId": 12, "lastMsg": "ok"}
+	]
+
+
+def test_cli_chat_skips_non_positive_friend_ids_before_last_messages():
+	platform = _platform([_friend(0), _friend(-7), _friend(12)], _ok)
+	parsed = _invoke(platform, "chat")
+	platform.last_messages.assert_called_once_with([12])
+	assert [item["friendId"] for item in parsed["data"]["friendList"]] == [0, -7, 12]

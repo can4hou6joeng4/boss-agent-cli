@@ -44,12 +44,16 @@ def friend_id_for(item: dict[str, Any], known_ids: set[int] | None = None) -> in
 	里真正属于本次请求的 ID（Issue #3255）。没有任何 ID 命中 `known_ids` 时
 	保留旧的宽松回退，避免把格式不同的合法响应整批丢掉。
 	"""
-	candidates = [as_friend_int(item.get(key)) for key in ("friendId", "friend_id", "uid", "gid")]
+	def positive(value: Any) -> int | None:
+		parsed = as_friend_int(value)
+		return parsed if parsed is not None and parsed > 0 else None
+
+	candidates = [positive(item.get(key)) for key in ("friendId", "friend_id", "uid", "gid")]
 	from_to: list[int | None] = []
 	# userLastMsg 可能直接返回消息对象（from/to 两端 uid），取其中属于本次请求的那个候选人。
 	for side in ("from", "to"):
 		party = item.get(side)
-		uid = as_friend_int(party.get("uid")) if isinstance(party, dict) else None
+		uid = positive(party.get("uid")) if isinstance(party, dict) else None
 		if uid is not None:
 			from_to.append(uid)
 	if known_ids:
@@ -81,7 +85,7 @@ def message_items(data: Any) -> list[dict[str, Any]]:
 	items: list[dict[str, Any]] = []
 	for key, value in data.items():
 		friend_id = as_friend_int(key)
-		if friend_id is None:
+		if friend_id is None or friend_id <= 0:
 			continue
 		if isinstance(value, dict):
 			# 键就是会话 ID：值里 friendId=null 不能覆盖它（Issue #3255）。
@@ -112,6 +116,7 @@ def fetch_last_messages(
 
 	返回 (消息条目, 统计)；统计里带 requests，失败时另带 error/error_code/failed_response。
 	"""
+	friend_ids = [fid for fid in friend_ids if isinstance(fid, int) and not isinstance(fid, bool) and fid > 0]
 	groups: dict[int, list[int]] = {}
 	for fid in friend_ids:
 		src = 1 if (sources or {}).get(fid) == 1 else 0
