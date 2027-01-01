@@ -438,6 +438,27 @@ def test_every_tool_enum_value_parses_on_click_tree():
 					)
 
 
+@pytest.mark.parametrize("arguments", [[1, 2], "x", 3])
+def test_call_tool_rejects_non_object_arguments(monkeypatch, arguments):
+	"""非对象 arguments 也必须返回七键 INVALID_PARAM 信封。"""
+	from types import SimpleNamespace
+
+	from boss_agent_cli import mcp_server
+
+	monkeypatch.setattr(mcp_server, "TextContent", SimpleNamespace)
+	monkeypatch.setattr(mcp_server, "CallToolResult", SimpleNamespace)
+
+	params = SimpleNamespace(name="boss_status", arguments=arguments)
+	result = asyncio.run(mcp_server.call_tool(None, params))
+
+	assert result.is_error is True
+	payload = json.loads(result.content[0].text)
+	assert payload["ok"] is False
+	assert payload["command"] == "boss"
+	assert payload["error"]["code"] == "INVALID_PARAM"
+	assert payload["error"]["message"] == "arguments 必须是对象"
+
+
 @pytest.mark.parametrize(
 	("tool_name", "arguments", "missing"),
 	[
