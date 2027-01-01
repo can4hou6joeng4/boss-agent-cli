@@ -997,7 +997,17 @@ def test_offline_report_never_installs(verifier, monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-	"failure", [None, "uv_missing", "install", "probe_json", "probe_false", "probe_version", "probe_incomplete"]
+	"failure",
+	[
+		None,
+		"uv_missing",
+		"install",
+		"probe_json",
+		"probe_deep_json",
+		"probe_false",
+		"probe_version",
+		"probe_incomplete",
+	],
 )
 def test_fresh_install_reports_failures_and_cleans(verifier, monkeypatch, tmp_path, failure):
 	source_tree(tmp_path)
@@ -1014,6 +1024,8 @@ def test_fresh_install_reports_failures_and_cleans(verifier, monkeypatch, tmp_pa
 		if argv[0].endswith(("python", "python.exe")):
 			if failure == "probe_json":
 				return "not json"
+			if failure == "probe_deep_json":
+				return "[" * 100_000 + "]" * 100_000
 			if failure == "probe_incomplete":
 				return json.dumps({"ok": True, "version": VERSION})
 			return json.dumps(
@@ -1170,7 +1182,11 @@ def test_windows_timeout_ignores_taskkill_and_kill_errors(verifier, monkeypatch,
 		verifier.run_command(["uv"], cwd=tmp_path, timeout=1)
 
 
-@pytest.mark.parametrize("output", ['{"ok": true}', "invalid"])
+@pytest.mark.parametrize(
+	"output",
+	['{"ok": true}', "invalid", "[" * 100_000 + "]" * 100_000],
+	ids=["ok-true", "invalid", "deeply-nested"],
+)
 def test_nonzero_process_cannot_claim_success(verifier, monkeypatch, tmp_path, output):
 	process = MagicMock()
 	process.__enter__.return_value = process
