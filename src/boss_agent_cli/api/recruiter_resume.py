@@ -147,7 +147,9 @@ def action_card_aid(message: dict[str, Any]) -> int | None:
 	if isinstance(body, str):
 		try:
 			body = json.loads(body)
-		except ValueError:
+		except (ValueError, RecursionError):
+			# ValueError 覆盖语法错误与超长整数；RecursionError 覆盖极深嵌套
+			# （3.11–3.13），都不能让写后回读的单条漂移消息中断确认链路。
 			return None
 	if not isinstance(body, dict) or str(body.get("type")) != "4":
 		return None

@@ -40,6 +40,7 @@
 - Linux 读取 `/etc/machine-id` 时仅将文件缺失视为可回退状态；权限或其他本地 I/O 错误不再静默切换 hostname fingerprint，避免 TokenStore 用不同机器标识派生出无法解密的登录态。
 - SQLite shortlist 标签列发生数字类型漂移时按损坏值丢弃，避免 `json.loads()` 的 `TypeError` 泄漏为 shortlist 读取内部错误。
 - AI API 密钥密文解密成功但明文不是 UTF-8 时按损坏凭据处理，避免 `UnicodeDecodeError` 泄漏为内部错误。
+- 招聘者交换联系方式 / 求简历的写后回读在动作卡片 `body` 为极深嵌套 JSON 字符串时按非动作卡片跳过，避免 `json.loads()` 的 `RecursionError` 中断已发出写操作的确认链路。
 
 ### Added
 

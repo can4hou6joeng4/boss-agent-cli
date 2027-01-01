@@ -11,6 +11,7 @@ from click.testing import CliRunner
 from boss_agent_cli.api import recruiter_client as rc
 from boss_agent_cli.api.browser_client import _ws_frame_payload_bytes
 from boss_agent_cli.api.recruiter_client import BossRecruiterClient
+from boss_agent_cli.api.recruiter_resume import action_card_aid, new_action_cards_matching
 from boss_agent_cli.main import cli
 from boss_agent_cli.platforms.zhipin_recruiter import BossRecruiterPlatform
 from boss_agent_cli.schema.error_codes import ERROR_CODES
@@ -517,3 +518,14 @@ def test_exchange_script_distinguishes_interrupted_and_unsent_actions(tmp_path, 
 	else:
 		assert data["handles"] == 0
 		assert "action_interrupted" not in data["result"]
+
+
+def test_deeply_nested_action_card_body_never_raises_recursion_error():
+	"""深嵌套 JSON body 在 3.11–3.13 抛 RecursionError，不能冒泡打断写后回读证据。"""
+	deep = "[" * 100_000 + "]" * 100_000
+	message = {"mid": 101, "time": 1000, "from": {"uid": RECRUITER_UID}, "body": deep}
+	assert action_card_aid(message) is None
+	data = {"messages": [message]}
+	assert new_action_cards_matching(
+		data, friend_id=FRIEND_ID, aids=None, baseline_mids=set(), since_ms=0
+	) == []
