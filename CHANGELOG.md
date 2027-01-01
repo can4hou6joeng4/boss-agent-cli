@@ -20,6 +20,7 @@
 ### Fixed
 
 - 浏览器扫码登录在最终未取得可用 `stoken` 时拒绝落盘凭证，避免空 `stoken` 覆盖已有有效登录态。
+- 招聘者最近消息批量查询只接受正整数 `friendId`：平台成功载荷中的 `0` / 负数以及映射键中的非正 ID 不再进入 `userLastMsg` 请求，避免把非法联系人 ID 发往平台。
 - 可恢复 crawl 新增 `saturation_pages`（默认 `3`）饱和保护：连续列表页没有成功落库的新职位时保存断点并以 `stopped` 结束，不伪造平台 `hasMore=false` 或 `completed`；成功 `crawl resume` 会重置连续无新增计数和停止原因。
 - 福利筛选英文关键词改为 ASCII 词边界匹配：`Go` 不再误命中 `Google`、`AI` 不再误命中 `EMAIL`/`Maintained`、`SQL` 不再误命中 `MySQL`、`C++` 不再误命中 `C++Builder`；中文及含非 ASCII 字符的关键词保持子串匹配，匹配仍区分大小写，空/纯空白关键词不再匹配任意文本，非字符串关键词跳过不崩溃。
 - `boss agent stats` 的 `today_executed` 改按本地日历日归日：事件时间戳解析为带时区时间后换算到本地日期再与今日比较，修复 UTC+8 等非 UTC 时区要到 08:00 才翻日的问题；兼容历史无时区时间戳，畸形或非字符串值按不计入处理且不再导致崩溃。
