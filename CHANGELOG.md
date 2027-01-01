@@ -34,6 +34,7 @@
 - `clean --privacy` 现在会清理本地 AI API key 文件 `ai/api_key.enc`，避免敏感凭据残留。
 - `scripts/verify_release.py` 现在会扫描发布包中的普通文本成员，拒绝高置信凭据特征或超大成员，且错误信息不回显敏感内容。
 - macOS 浏览器 Cookie 导入在首个 profile 的库读取失败时会继续尝试同一浏览器的后续已登录 profile；明确的解密失败会立即停止，避免重复触发钥匙串授权。
+- 收紧多处边界状态：登录出站 guard 阻断不再降级到 CDP/扫码，缺失 session 文件的 stoken 新鲜度改报 warn，职位文本列表和 HTTP 详情 ID 归一化，弃用招聘者端点保留未知写结果证据，原子写临时文件清理失败不覆盖成功结果，crawl 饱和停止优先保留用户 stop 标记。
 
 ### Added
 

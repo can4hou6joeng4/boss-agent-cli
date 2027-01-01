@@ -170,7 +170,12 @@ def _write_text_atomic(path: Path, text: str) -> None:
 			os.fsync(handle.fileno())
 		os.replace(temporary, path)
 	finally:
-		Path(temporary).unlink(missing_ok=True)
+		try:
+			Path(temporary).unlink(missing_ok=True)
+		except OSError:
+			# 清理是 best-effort：失败不能覆盖提交阶段的主错误，
+			# 也不能让已经成功的原子写入被报成失败（Issue #3163）。
+			pass
 
 
 def _unparsed_jsonl_lines(payload: bytes) -> list[bytes]:
@@ -568,7 +573,12 @@ class AutomationStore:
 				os.fsync(handle.fileno())
 			os.replace(temporary, path)
 		finally:
-			Path(temporary).unlink(missing_ok=True)
+			try:
+				Path(temporary).unlink(missing_ok=True)
+			except OSError:
+				# 清理是 best-effort：失败不能覆盖提交阶段的主错误，
+				# 也不能让已经成功的原子写入被报成失败（Issue #3163）。
+				pass
 
 	def append_event(self, event: AutomationEvent) -> None:
 		self._append_jsonl("action-log.jsonl", asdict(event))
@@ -925,7 +935,12 @@ class AutomationStore:
 				os.fsync(handle.fileno())
 			os.replace(temporary, path)
 		finally:
-			Path(temporary).unlink(missing_ok=True)
+			try:
+				Path(temporary).unlink(missing_ok=True)
+			except OSError:
+				# 清理是 best-effort：失败不能覆盖提交阶段的主错误，
+				# 也不能让已经成功的原子写入被报成失败（Issue #3163）。
+				pass
 
 	def _preserved_jsonl_lines(self, path: Path) -> list[bytes]:
 		"""回写前读出读取路径会跳过的原始行，按原字节保留（Issue #2172）。

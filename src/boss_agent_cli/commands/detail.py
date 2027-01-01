@@ -212,12 +212,13 @@ def _detail_via_httpx(
 	if not job_info:
 		return None, None
 
+	resolved_job_id = usable_job_id(job_info.get("encryptJobId")) or usable_job_id(job_id)
 	with CacheStore(data_dir / "cache" / "boss_agent.db") as cache:
-		greeted = cache.is_greeted(security_id, job_id=job_id, account=account)
+		greeted = cache.is_greeted(security_id, job_id=resolved_job_id, account=account)
 
 	raw_job_type = job_info.get("jobType")
 	return {
-		"job_id": job_id,
+		"job_id": resolved_job_id,
 		"title": field_text(job_info, "jobName"),
 		"company": field_text(brand_info, "brandName"),
 		"company_info": company_info_from_brand(brand_info),

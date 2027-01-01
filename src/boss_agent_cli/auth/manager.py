@@ -455,9 +455,9 @@ class AuthManager:
 			self._record_cdp_risk_lock(error=error, token=token)
 			raise
 		except OutboundRequestBlocked:
-			# 出站 guard 在发送前中止：这不是登录态失效的证据，也不应触发换通道；
-			# 明确返回 False，让调用方按原有流程处理。
-			return False
+			# 出站 guard 在发送前中止：这不是登录态失效的证据，也不应触发换通道。
+			# 保留异常，让 login/import_curl 的统一错误边界阻止换通道。
+			raise
 		except (httpx.HTTPError, ValueError, KeyError):
 			return False
 

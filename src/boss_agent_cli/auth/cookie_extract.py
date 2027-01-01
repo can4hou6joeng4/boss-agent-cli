@@ -228,7 +228,9 @@ def _explain_extract_failure(source: str, failures: list[str], domain_name: str,
 	"""显式指定浏览器却没提取到时，说明是读取失败还是根本没有登录 Cookie。"""
 	if not failures:
 		return f"{source} 中没有 {domain_name.lstrip('.')} 的登录 Cookie（{required_cookie}）"
-	reason = failures[0]
+	# 多 profile 按顺序读取；若后续 profile 的解密失败触发了停止，
+	# 诊断必须指向实际终止原因，而不是首个普通读取失败。
+	reason = failures[-1]
 	message = f"{source} 的 Cookie 读取失败（{reason}）"
 	if _is_decryption_failure(reason):
 		message += f"：{_decryption_hint()}"

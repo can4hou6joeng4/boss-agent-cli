@@ -2603,7 +2603,11 @@ def _crawl_outcome_result(outcome: Any, cache: CacheStore | None = None) -> Step
 	# stopped 本身已是终态，不依赖错误文案是否含 stop token：文案漂移时
 	# 旧判定会落进通用 NETWORK_ERROR 并让 runner 自动重放 crawl_resume，
 	# 而该步骤带 clear_stop=True，等于撤销用户刚发出的停止（Issue #3303）。
-	if getattr(outcome, "list_stop_reason", "") == "saturation_guard":
+	if (
+		outcome.status == "stopped"
+		and not stop_pending
+		and getattr(outcome, "list_stop_reason", "") == "saturation_guard"
+	):
 		return StepResult(
 			data,
 			status=WorkflowStatus.WAITING_INPUT,

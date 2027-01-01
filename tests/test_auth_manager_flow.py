@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 import click
 import pytest
 
+from boss_agent_cli.api.httpx_helpers import OutboundRequestBlocked
 from boss_agent_cli.api.proxy import ProxyConfigurationError
 from boss_agent_cli.auth.manager import AuthManager, TokenRefreshFailed
 from boss_agent_cli.commands._login_errors import classify_login_error
@@ -16,6 +17,20 @@ def _make_store(token: dict | None = None):
 	lock.__exit__.return_value = None
 	store.refresh_lock.return_value = lock
 	return store
+
+
+def test_login_does_not_downgrade_when_outbound_guard_blocks_cookie_check(tmp_path):
+	manager = AuthManager(tmp_path)
+	with (
+		patch("boss_agent_cli.auth.manager.extract_cookies", return_value={"cookies": {"wt2": "cookie"}}),
+		patch.object(manager, "_verify_cookie", side_effect=OutboundRequestBlocked("blocked")),
+		patch("boss_agent_cli.auth.manager.probe_cdp") as probe,
+		patch("boss_agent_cli.auth.manager.login_via_browser") as browser,
+	):
+		with pytest.raises(OutboundRequestBlocked):
+			manager.login()
+	probe.assert_not_called()
+	browser.assert_not_called()
 
 
 @patch("boss_agent_cli.auth.manager.TokenStore")

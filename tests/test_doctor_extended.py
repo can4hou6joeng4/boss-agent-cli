@@ -93,6 +93,9 @@ def _find_check(checks, name):
 
 def test_all_checks_pass(tmp_path):
 	"""所有检查项均为 ok 时 summary 应为 healthy（环境依赖项除外）。"""
+	# token 由 AuthManager mock 提供，但 freshness 仍依赖真实 session 文件时间。
+	(tmp_path / "auth").mkdir()
+	(tmp_path / "auth" / "session.enc").touch()
 	token = {"cookies": {"wt2": "tok", "wbg": "1", "zp_at": "a"}, "stoken": "st_ok", "user_agent": "ua"}
 	code, parsed = _invoke_doctor(
 		tmp_path,

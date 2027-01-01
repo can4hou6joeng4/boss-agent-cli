@@ -89,6 +89,21 @@ def test_field_helpers_treat_null_like_missing():
 	assert field_text(None, "text") == ""
 
 
+def test_job_item_from_api_normalizes_mixed_list_elements():
+	item = JobItem.from_api(
+		_null_job(
+			skills=[None, "Go", {"lang": "Python"}, float("nan"), True, 7],
+			welfareList=[False, "双休"],
+			jobLabels=[{"label": "远程"}, "急招"],
+		)
+	).to_dict()
+	assert item["skills"] == ["Go", "true", "7"]
+	assert item["welfare"] == ["false", "双休"]
+	assert item["job_labels"] == ["急招"]
+	import json
+	json.dumps(item, allow_nan=False)
+
+
 def test_job_item_from_api_keeps_contract_types_for_null_fields():
 	item = JobItem.from_api(_null_job()).to_dict()
 	for key in ("job_id", "title", "company", "salary", "city", "experience", "education", "security_id", "lid"):

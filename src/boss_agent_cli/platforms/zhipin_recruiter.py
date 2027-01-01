@@ -48,10 +48,11 @@ def _view_geek_retired(response: dict[str, Any]) -> bool:
 
 
 def _remember_deprecated_endpoint(response: dict[str, Any], tracking_issue: str) -> None:
-	response["__cli_error_details__"] = {
-		"endpoint": _endpoint_hint(response) or None,
-		"tracking_issue": tracking_issue,
-	}
+	existing = response.get("__cli_error_details__")
+	details = dict(existing) if isinstance(existing, dict) else {}
+	details.setdefault("endpoint", _endpoint_hint(response) or None)
+	details.setdefault("tracking_issue", tracking_issue)
+	response["__cli_error_details__"] = details
 
 
 #: 数值标记的整串形态：只接受 ASCII 十进制数字与至多一个前导负号。

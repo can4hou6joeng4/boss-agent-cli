@@ -77,8 +77,8 @@ def test_freshness_with_missing_session_time_stays_ok(
 	report = assess_auth_health(tmp_path, token=_TOKEN)
 
 	freshness = _check(report, "stoken_freshness")
-	assert freshness.status == "ok"
-	assert "未提供 session 文件时间" in freshness.detail
+	assert freshness.status == "warn"
+	assert "session 文件不存在" in freshness.detail
 
 
 def test_freshness_with_unreadable_session_reports_warn(
