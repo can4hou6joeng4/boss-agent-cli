@@ -379,6 +379,7 @@ _URL_PARAM_ALIASES = {
 	"stage": "stage",
 	"jobType": "jobType",
 	"job_type": "jobType",
+	"position": "position",
 }
 _URL_SEARCH_PARAM_KEYS = {
 	"city",
@@ -389,6 +390,7 @@ _URL_SEARCH_PARAM_KEYS = {
 	"scale",
 	"stage",
 	"jobType",
+	"position",
 }
 
 
