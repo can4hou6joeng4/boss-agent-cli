@@ -87,6 +87,24 @@ def test_boss_recruiter_parse_error_maps_invalid_request():
 	assert message == "请求不合法(121)"
 
 
+def test_deprecated_endpoint_preserves_write_outcome_details():
+	platform = BossRecruiterPlatform(_mock_client())
+	response = {
+		"code": 121,
+		"message": "请求不合法(121)",
+		"__cli_endpoint_hint__": "https://www.zhipin.com/wapi/zpchat/fastReply/sendReplyMsg",
+		"__cli_error_details__": {"request_sent": False, "outcome": "unknown", "replay_safe": False},
+	}
+	assert platform.parse_error(response)[0] == "ENDPOINT_DEPRECATED"
+	assert response["__cli_error_details__"] == {
+		"request_sent": False,
+		"outcome": "unknown",
+		"replay_safe": False,
+		"endpoint": "https://www.zhipin.com/wapi/zpchat/fastReply/sendReplyMsg",
+		"tracking_issue": "https://github.com/can4hou6joeng4/boss-agent-cli/issues/217",
+	}
+
+
 def test_parse_error_send_message_121_maps_to_endpoint_deprecated():
 	"""issue #217 — sendReplyMsg 端点 121 重映射为 ENDPOINT_DEPRECATED，引导用户跟 issue。"""
 	client = _mock_client()

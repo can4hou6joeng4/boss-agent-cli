@@ -273,8 +273,9 @@ def _stoken_freshness_check(
 	except FileNotFoundError:
 		return AuthHealthCheck(
 			"stoken_freshness",
-			"ok",
-			"stoken 存在；当前测试/模拟环境未提供 session 文件时间",
+			"warn",
+			"无法评估 stoken 新鲜度：session 文件不存在",
+			"检查登录态文件是否完整，或重新登录 / 通过 CDP 刷新登录态",
 		)
 	except OSError:
 		return AuthHealthCheck(

@@ -794,13 +794,16 @@ def _run_service(
 				],
 			}
 	elif getattr(outcome, "list_stop_reason", "") == "saturation_guard":
-		hints = {
-			"next_actions": [resume_command],
-			"operator_actions": [
-				"连续列表页没有新增职位，已触发饱和保护；可执行 resume 从下一页继续采集。",
-				f"进度可用 {status_command} 查看",
-			],
-		}
+		if _run_stop_pending(ctx, outcome.run_id):
+			hints = _stop_pending_hints(status_command)
+		else:
+			hints = {
+				"next_actions": [resume_command],
+				"operator_actions": [
+					"连续列表页没有新增职位，已触发饱和保护；可执行 resume 从下一页继续采集。",
+					f"进度可用 {status_command} 查看",
+				],
+			}
 	elif outcome.status == "workflow_stopped":
 		hints = _stop_pending_hints(status_command)
 	elif outcome.status == "stopped" and _run_stop_pending(ctx, outcome.run_id):

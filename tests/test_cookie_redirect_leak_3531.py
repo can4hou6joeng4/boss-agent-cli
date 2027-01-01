@@ -16,7 +16,7 @@ from boss_agent_cli.api import endpoints
 from boss_agent_cli.api._base_client import PlatformResponseInvalid
 from boss_agent_cli.api.browser_urls import is_secure_zhipin_url
 from boss_agent_cli.api.client import BossClient
-from boss_agent_cli.api.httpx_helpers import domain_bound_cookies, merge_response_cookies
+from boss_agent_cli.api.httpx_helpers import OutboundRequestBlocked, domain_bound_cookies, merge_response_cookies
 from boss_agent_cli.auth.manager import AuthManager
 
 _COOKIES = {"wt2": "session-value", "__zp_stoken__": "stoken-value"}
@@ -286,7 +286,8 @@ def test_verify_cookie_rejects_foreign_redirect_before_second_hop(
 	captured = _install_mock_httpx_get(monkeypatch, handler)
 	manager = AuthManager(tmp_path)
 
-	assert manager._verify_cookie({"cookies": dict(_COOKIES)}) is False
+	with pytest.raises(OutboundRequestBlocked):
+		manager._verify_cookie({"cookies": dict(_COOKIES)})
 	assert len(seen) == 1
 	assert "wt2=session-value" in seen[0].headers.get("cookie", "")
 	_assert_platform_bound(captured["cookies"])
@@ -304,7 +305,8 @@ def test_verify_cookie_rejects_https_to_http_downgrade_before_plaintext_hop(
 	captured = _install_mock_httpx_get(monkeypatch, handler)
 	manager = AuthManager(tmp_path)
 
-	assert manager._verify_cookie({"cookies": dict(_COOKIES)}) is False
+	with pytest.raises(OutboundRequestBlocked):
+		manager._verify_cookie({"cookies": dict(_COOKIES)})
 	assert len(seen) == 1
 	assert str(seen[0].url).startswith("https://")
 	_assert_platform_bound(captured["cookies"])
