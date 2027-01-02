@@ -989,7 +989,11 @@ class BrowserSession:
 			# HTTP URL 连接失败时，尝试从 /json/version 获取 WS URL。
 			# 仅对用户显式提供的 --cdp-url 用较长超时；默认 localhost:9222 自动探测
 			# 用短超时快速失败（无调试端口时避免白等 ~2s）。
-			if url.startswith("http"):
+			# 用与 _try_connect 相同的校验器判断 HTTP 候选：is_valid_cdp_http_url
+			# 经 urlsplit 大小写不敏感地接受 ``HTTP://``/``HTTPS://``，而
+			# startswith("http") 会让大写 scheme 跳过 /json/version 回退；畸形 URL
+			# 也由校验器吞掉，不会在 urlsplit 处抛 ValueError。
+			if is_valid_cdp_http_url(url):
 				probe_timeout = _CDP_PROBE_TIMEOUT if url == self._cdp_url else _CDP_AUTO_PROBE_TIMEOUT
 				ws = self._fetch_ws_url(url, timeout=probe_timeout)
 				if ws and self._try_connect(ws, explicit=explicit):

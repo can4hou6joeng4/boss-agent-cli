@@ -464,6 +464,54 @@ def test_auto_probes_default_endpoint_and_devtools_port(monkeypatch):
 	assert tried == [browser_client.DEFAULT_CDP_URL, "ws://127.0.0.1:9222/devtools/browser/x"]
 
 
+@pytest.mark.parametrize("cdp_url", ["HTTP://127.0.0.1:9333", "HTTPS://127.0.0.1:9333"])
+def test_explicit_uppercase_http_cdp_endpoint_falls_back_to_ws(monkeypatch, cdp_url):
+	"""大写 HTTP/HTTPS scheme 的显式 CDP 端点连接失败后仍走 /json/version 回退。"""
+	session = BrowserSession(cookies={}, user_agent="", cdp_url=cdp_url, browser_source="stored-cookie")
+	tried: list[str] = []
+	probed: list[str] = []
+
+	def fake_connect(url: str, *, explicit: bool = True) -> bool:
+		tried.append(url)
+		return url == "ws://127.0.0.1:9333/devtools/browser/fallback"
+
+	def fake_fetch(url: str, *, timeout: float = 0.0) -> str:
+		probed.append(url)
+		return "ws://127.0.0.1:9333/devtools/browser/fallback"
+
+	monkeypatch.setattr(session, "_try_connect", fake_connect)
+	monkeypatch.setattr(session, "_fetch_ws_url", fake_fetch)
+	monkeypatch.setattr(
+		BrowserSession,
+		"_read_devtools_active_port",
+		staticmethod(lambda logger=None: None),
+	)
+
+	assert session._try_cdp() is True
+	assert probed == [cdp_url]
+	assert tried == [cdp_url, "ws://127.0.0.1:9333/devtools/browser/fallback"]
+
+
+@pytest.mark.parametrize("cdp_url", ["http://[bad", "http://127.0.0.1:99999", "http://example.com:9222"])
+def test_malformed_explicit_cdp_endpoint_is_rejected_without_ws_probe(monkeypatch, cdp_url):
+	"""畸形或非回环的 HTTP 端点不会进入回退探测，也不会抛出 ValueError。"""
+	session = BrowserSession(cookies={}, user_agent="", cdp_url=cdp_url, browser_source="stored-cookie")
+	tried: list[str] = []
+	probed: list[str] = []
+
+	monkeypatch.setattr(session, "_try_connect", lambda url, *, explicit=True: tried.append(url) or False)
+	monkeypatch.setattr(session, "_fetch_ws_url", lambda url, **k: probed.append(url) or None)
+	monkeypatch.setattr(
+		BrowserSession,
+		"_read_devtools_active_port",
+		staticmethod(lambda logger=None: None),
+	)
+
+	assert session._try_cdp() is False
+	assert tried == [cdp_url]
+	assert probed == []
+
+
 # ── 来源耗尽信封：可执行命令必须能定位到运行目录（Issue #980） ────────────
 
 
