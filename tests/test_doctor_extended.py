@@ -709,6 +709,54 @@ def test_source_detection_and_missing_baseline_are_explicit(tmp_path, monkeypatc
 	assert _find_check(checks, "quality_baseline")["status"] == "warn"
 
 
+def test_source_detection_unreadable_pyproject_is_reported_unknown(tmp_path, monkeypatch):
+	"""pyproject.toml 元数据不可读时不能吞成「安装包用户」并跳过开发者检查。"""
+	from boss_agent_cli.commands import _doctor_checks
+
+	source = tmp_path / "src" / "boss_agent_cli" / "commands" / "_doctor_checks.py"
+	source.parent.mkdir(parents=True)
+	source.touch()
+	(tmp_path / "pyproject.toml").write_text('[project]\nname="boss-agent-cli"\n', encoding="utf-8")
+	monkeypatch.setattr(_doctor_checks, "__file__", str(source))
+
+	def denied(_path):
+		raise PermissionError(13, "permission denied", str(tmp_path / "pyproject.toml"))
+
+	monkeypatch.setattr(_doctor_checks, "path_mode", denied)
+	checks = []
+	assert _doctor_checks._add_quality_baseline_checks(checks) is None
+	baseline = _find_check(checks, "quality_baseline")
+	assert baseline["status"] == "warn"
+	assert "无法读取" in baseline["detail"]
+	assert "PermissionError" in baseline["detail"]
+	assert not any(item["name"].startswith("quality_tool_") for item in checks)
+
+
+def test_missing_baseline_unreadable_is_reported_unknown(tmp_path, monkeypatch):
+	"""quality_baseline.py 元数据不可读时不能当作「缺少脚本」引导恢复。"""
+	from boss_agent_cli.commands import _doctor_checks
+
+	source = tmp_path / "src" / "boss_agent_cli" / "commands" / "_doctor_checks.py"
+	source.parent.mkdir(parents=True)
+	source.touch()
+	(tmp_path / "pyproject.toml").write_text('[project]\nname="boss-agent-cli"\n', encoding="utf-8")
+	monkeypatch.setattr(_doctor_checks, "__file__", str(source))
+	real_path_mode = _doctor_checks.path_mode
+
+	def denied(path):
+		if path.name == "quality_baseline.py":
+			raise PermissionError(13, "permission denied", str(path))
+		return real_path_mode(path)
+
+	monkeypatch.setattr(_doctor_checks, "path_mode", denied)
+	checks = []
+	assert _doctor_checks._add_quality_baseline_checks(checks) is None
+	baseline = _find_check(checks, "quality_baseline")
+	assert baseline["status"] == "warn"
+	assert "无法读取" in baseline["detail"]
+	assert "PermissionError" in baseline["detail"]
+
+
 def test_doctor_tty_renders_human_steps_without_agent_command_list(tmp_path, monkeypatch):
 	from boss_agent_cli import display
 

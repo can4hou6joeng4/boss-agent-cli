@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -15,17 +16,24 @@ from boss_agent_cli.auth.manager import AuthManager
 from boss_agent_cli.commands._platform import get_platform_instance
 from boss_agent_cli.commands._recruiter_platform import get_recruiter_platform_instance
 from boss_agent_cli.display import RISK_ERROR_CONTRACTS, platform_error_contract, risk_error_message
+from boss_agent_cli.services.json_files import path_mode
 from boss_agent_cli.services.recruiter_identity import interpret_recruiter_identity
 
 
 def _find_project_root() -> Path | None:
-	"""仅识别当前模块所属的本项目源码，不借用安装包用户的工作目录。"""
+	"""仅识别当前模块所属的本项目源码，不借用安装包用户的工作目录。
+
+	``pyproject.toml`` 用 ``path_mode``（lstat）判定普通文件：3.14 的
+	``is_file()`` 会把权限等 ``OSError`` 吞成 ``False``，让源码运行误判为
+	安装包用户并整组跳过开发者检查；元数据不可读时向上抛 ``OSError``，
+	由调用方报告「无法确认」。
+	"""
 	source = Path(__file__).resolve()
 	for parent in source.parents:
-		if (
-			parent / "src" / "boss_agent_cli" / "commands" / source.name == source
-			and (parent / "pyproject.toml").is_file()
-		):
+		if parent / "src" / "boss_agent_cli" / "commands" / source.name != source:
+			continue
+		mode = path_mode(parent / "pyproject.toml")
+		if mode is not None and stat.S_ISREG(mode):
 			return parent
 	return None
 
@@ -68,11 +76,34 @@ def _resolve_quality_tool(tool: str) -> tuple[str, str, str]:
 
 def _add_quality_baseline_checks(checks: list[dict[str, Any]]) -> Path | None:
 	"""只为源码运行加入开发者门禁检查，返回可执行门禁的源码根目录。"""
-	root = _find_project_root()
+	try:
+		root = _find_project_root()
+	except OSError as exc:
+		checks.append(
+			{
+				"name": "quality_baseline",
+				"status": "warn",
+				"detail": f"源码仓库的 pyproject.toml 状态无法读取（{type(exc).__name__}），无法确认本地质量门禁",
+				"hint": "确认源码仓库 pyproject.toml 可读后重新运行 boss doctor",
+			}
+		)
+		return None
 	if root is None:
 		return None
 	baseline = root / "scripts" / "quality_baseline.py"
-	if baseline.is_file():
+	try:
+		baseline_mode = path_mode(baseline)
+	except OSError as exc:
+		checks.append(
+			{
+				"name": "quality_baseline",
+				"status": "warn",
+				"detail": f"scripts/quality_baseline.py 状态无法读取（{type(exc).__name__}），无法确认本地质量门禁",
+				"hint": "确认源码仓库 scripts/quality_baseline.py 可读后重新运行 boss doctor",
+			}
+		)
+		return None
+	if baseline_mode is not None and stat.S_ISREG(baseline_mode):
 		checks.append(
 			{
 				"name": "quality_baseline",
@@ -101,7 +132,7 @@ def _add_quality_baseline_checks(checks: list[dict[str, Any]]) -> Path | None:
 				"hint": hint,
 			}
 		)
-	return root if baseline.is_file() else None
+	return root if baseline_mode is not None and stat.S_ISREG(baseline_mode) else None
 
 
 def _live_probe_risk_check(name: str, code: str, *, ctx: Any = None) -> dict[str, Any]:

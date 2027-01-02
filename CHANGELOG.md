@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- `boss doctor` 的源码开发者检查改用 `lstat` 判定 `pyproject.toml` 与 `scripts/quality_baseline.py`：元数据读取遇到权限等非 `FileNotFoundError` 错误时报告 `quality_baseline` 为「无法确认」的 `warn`，不再把不可读的 `pyproject.toml` 误判为安装包用户而整组跳过，也不再把不可读的基线脚本误报为「缺少脚本」。
 - `boss search` 的 TTY 进度匹配行现在只剥离一个前缀 `✅`（`removeprefix`），不再用 `lstrip("✅")` 按字符集合误删正文自身的前导 `✅`。
 - `boss doctor` 浏览器内核探测现在把条目元数据或完成标记读取遇到权限等非 `FileNotFoundError` 错误视为「无法确认」，而不是当作安装不完整引导重装；悬空符号链接、空目录与同名普通文件仍按确定性缺失处理。
 - 浏览器 CDP 连接失败后的 `/json/version` WS 回退现在用 `is_valid_cdp_http_url` 判定候选是否为 HTTP 端点，而不是大小写敏感的 `startswith("http")`：显式传入大写 scheme 的 `HTTP://` / `HTTPS://` CDP 端点连接失败后不再跳过回退，畸形或非回环端点仍被拒绝且不会在回退判定处抛 `ValueError`。
