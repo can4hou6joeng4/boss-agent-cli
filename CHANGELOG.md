@@ -39,6 +39,7 @@
 - macOS 浏览器 Cookie 导入在首个 profile 的库读取失败时会继续尝试同一浏览器的后续已登录 profile；明确的解密失败会立即停止，避免重复触发钥匙串授权。
 - 收紧多处边界状态：登录出站 guard 阻断不再降级到 CDP/扫码，缺失 session 文件的 stoken 新鲜度改报 warn，职位文本列表和 HTTP 详情 ID 归一化，弃用招聘者端点保留未知写结果证据，原子写临时文件清理失败不覆盖成功结果，crawl 饱和停止优先保留用户 stop 标记。
 - MCP `call_tool` 对非对象 `arguments` 统一返回 `INVALID_PARAM` 七键错误信封，避免 `TypeError` / `ValueError` 泄漏为内部错误。
+- MCP `boss_wizard` 的 `inputs` 等参数极深嵌套导致映射层 `json.dumps` 抛 `RecursionError` 时转为 `INVALID_PARAM` 七键错误信封并提示减少嵌套，不再泄漏为 MCP 内部错误且不启动 CLI 子进程。
 - Linux 读取 `/etc/machine-id` 时仅将文件缺失视为可回退状态；权限或其他本地 I/O 错误不再静默切换 hostname fingerprint，避免 TokenStore 用不同机器标识派生出无法解密的登录态。
 - SQLite shortlist 标签列发生数字类型漂移时按损坏值丢弃，避免 `json.loads()` 的 `TypeError` 泄漏为 shortlist 读取内部错误。
 - AI API 密钥密文解密成功但明文不是 UTF-8 时按损坏凭据处理，避免 `UnicodeDecodeError` 泄漏为内部错误。
