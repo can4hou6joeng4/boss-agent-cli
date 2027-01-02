@@ -103,6 +103,39 @@ def test_allow_host_rejects_malformed_host_port(value: str) -> None:
 
 
 @pytest.mark.parametrize(
+	"value",
+	[
+		"mcp.example.com:" + "9" * 5000,
+		"mcp.example.com:" + "1" * 4301,
+	],
+)
+def test_allow_host_rejects_overlong_port_without_int_limit_error(value: str) -> None:
+	"""超长数字端口不能让 int() 触发 4300 位转换上限并抛出无关错误。"""
+	with pytest.raises(ValueError) as excinfo:
+		_validate_allow_host(value)
+	assert "1-65535" in str(excinfo.value)
+
+
+def test_allow_host_normalizes_overlong_leading_zero_port() -> None:
+	"""超长前导零端口剥零后仍按合法端口归一，不触发 int() 转换上限。"""
+	assert _validate_allow_host("mcp.example.com:" + "0" * 5000 + "80") == "mcp.example.com:80"
+
+
+def test_cli_rejects_overlong_allow_host_port() -> None:
+	host = "mcp.example.com:" + "9" * 5000
+	with pytest.raises(SystemExit) as excinfo:
+		_parse_cli_args(["--allow-host", host])
+	assert excinfo.value.code == 2
+
+
+def test_transport_security_settings_rejects_overlong_host_port() -> None:
+	"""``--host`` 路径经过 ``_configured_host_entries`` 也不能抛 int() 上限错误。"""
+	with pytest.raises(ValueError) as excinfo:
+		_transport_security_settings("mcp.example.com:" + "9" * 5000, 8765)
+	assert "1-65535" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
 	("value", "expected"),
 	[
 		("http://127.0.0.1", "http://127.0.0.1"),

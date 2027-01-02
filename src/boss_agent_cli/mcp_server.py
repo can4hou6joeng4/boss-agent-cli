@@ -2304,7 +2304,12 @@ def _parse_host_spec(
 		return _HostSpec(host, port_wildcard=True)
 	if not port_text or not port_text.isascii() or not port_text.isdigit():
 		raise ValueError(f"{option} 的端口必须是 1-65535 的数字，或末尾的 :*")
-	port = int(port_text)
+	# 先剥离前导零再按位数拒绝：超长数字串会让 int() 触发 CPython 的 4300 位
+	# 转换上限并抛出裸 ValueError，逃出 --host 的启动校验路径。
+	significant_port = port_text.lstrip("0") or "0"
+	if len(significant_port) > 5:
+		raise ValueError(f"{option} 的端口必须在 1-65535 之间")
+	port = int(significant_port)
 	if not 1 <= port <= 65535:
 		raise ValueError(f"{option} 的端口必须在 1-65535 之间")
 	return _HostSpec(host, port=port)
