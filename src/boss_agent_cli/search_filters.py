@@ -418,12 +418,26 @@ def parse_boss_search_url(search_url: str) -> ParsedSearchUrl:
 	"""Parse a user-copied BOSS search URL into whitelisted API search params."""
 	try:
 		parts = urlparse(search_url)
+		host = (parts.hostname or "").lower()
+		port = parts.port
 	except ValueError as exc:
-		# 畸形链接（如无效 IPv6 主机名）会让 urlparse 同步抛 ValueError，
+		# 畸形链接（如无效 IPv6 主机名、越界端口）会让 urlparse 同步抛 ValueError，
 		# 此前被命令层兜成可重试的 NETWORK_ERROR，指引只会让人重试
 		# （Issue #2546）。
 		raise SearchUrlParseError("搜索 URL 格式无效，请检查链接是否完整") from exc
-	if parts.scheme not in {"http", "https"} or parts.netloc not in _BOSS_SEARCH_HOSTS:
+	scheme = parts.scheme.lower()
+	# 与 is_secure_zhipin_url 同口径：只剥离一个尾点，双尾点仍视为非平台主机。
+	if host.endswith("."):
+		host = host[:-1]
+	allowed_port = 443 if scheme == "https" else 80
+	if (
+		scheme not in {"http", "https"}
+		or host.endswith(".")
+		or host not in _BOSS_SEARCH_HOSTS
+		or port not in (None, allowed_port)
+		or parts.username is not None
+		or parts.password is not None
+	):
 		raise SearchUrlParseError("仅支持 zhipin.com 的职位搜索 URL")
 	if parts.path.rstrip("/") not in _BOSS_SEARCH_PATHS:
 		raise SearchUrlParseError("仅支持 BOSS 直聘求职者职位搜索页 URL")
