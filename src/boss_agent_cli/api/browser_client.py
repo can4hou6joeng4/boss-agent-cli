@@ -2490,11 +2490,24 @@ def _cdp_evaluate_with_chat_events_in_chat_tab(
 
 def _cdp_http_endpoint(endpoint: str) -> str | None:
 	"""Convert a connected CDP endpoint to the HTTP base used by raw CDP calls."""
-	if endpoint.startswith("http://") or endpoint.startswith("https://"):
-		return endpoint.rstrip("/")
-	parsed = urlsplit(endpoint)
-	if parsed.scheme not in {"ws", "wss"} or not parsed.hostname:
+	if not isinstance(endpoint, str) or not endpoint:
 		return None
-	scheme = "https" if parsed.scheme == "wss" else "http"
-	port = f":{parsed.port}" if parsed.port is not None else ""
-	return f"{scheme}://{parsed.hostname}{port}"
+	try:
+		parsed = urlsplit(endpoint)
+		port = parsed.port
+	except ValueError:
+		# 畸形端口（非数字 / 越界）不是可复用的 CDP 端点。
+		return None
+	# urlsplit 会把 scheme 归一为小写；这里按同一口径比较，避免 ``HTTP://``
+	# 通过连接校验后却转换失败，导致共享 CDP 保护与裸 CDP 回退失效。
+	scheme = parsed.scheme.lower()
+	if scheme in {"http", "https"}:
+		return endpoint.rstrip("/")
+	if scheme not in {"ws", "wss"} or not parsed.hostname:
+		return None
+	http_scheme = "https" if scheme == "wss" else "http"
+	host = parsed.hostname
+	if ":" in host:
+		host = f"[{host}]"
+	port_text = f":{port}" if port is not None else ""
+	return f"{http_scheme}://{host}{port_text}"

@@ -124,7 +124,15 @@ def test_stoken_cookie_rejects_foreign_domain() -> None:
 		("ws://127.0.0.1:9333/devtools/browser/abc", "http://127.0.0.1:9333"),
 		("wss://remote.example/devtools/browser/abc", "https://remote.example"),
 		("http://localhost:9222", "http://localhost:9222"),
+		("HTTP://localhost:9222", "HTTP://localhost:9222"),
+		("HtTpS://127.0.0.1:9333/", "HtTpS://127.0.0.1:9333"),
+		("WS://127.0.0.1:9333/devtools/browser/abc", "http://127.0.0.1:9333"),
+		("WSS://127.0.0.1:9333/devtools/browser/abc", "https://127.0.0.1:9333"),
+		("ws://[::1]:9333/devtools/browser/abc", "http://[::1]:9333"),
+		("http://[::1]:9222", "http://[::1]:9222"),
+		("ws://127.0.0.1:notaport/x", None),
 		("file:///tmp/cdp", None),
+		("", None),
 	],
 )
 def test_cdp_http_endpoint(endpoint: str, expected: str | None) -> None:

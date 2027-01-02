@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- CDP 端点转 HTTP 基址现在按小写 scheme 比较并同时识别 `WS://`/`WSS://` 与 `HTTP://`/`HTTPS://`，IPv6 主机保留方括号、畸形端口返回 `None`，避免大写或 IPv6 端点漏建共享 CDP 基址而绕过共享浏览器保护或回退到默认 CDP 地址。
 - `scripts/verify_release.py` 的安装探针输出解析遇到超长整数或极深嵌套 JSON 时报告 `安装探针输出无法解析` / 失败步骤，不再让裸 `ValueError` / `RecursionError` 逃出；`allow_failure` 命令的非零退出报告解析同样覆盖 `RecursionError`。
 - 发布脚本的 TOML/JSON 解析边界收紧：`release_receipt.py` / `check_receipt_tags.py` / `package_portable.py` 读取极深嵌套 TOML 时不再让裸 `RecursionError` 逃出，按既定格式错误口径拒绝或报 `PortableBuildError`；`update_contributors.py` 解析 GitHub 响应遇到超长整数或极深嵌套 JSON 时转为可读 `ValueError`。
 - 浏览器扫码登录在最终未取得可用 `stoken` 时拒绝落盘凭证，避免空 `stoken` 覆盖已有有效登录态。
