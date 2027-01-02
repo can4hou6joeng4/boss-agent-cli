@@ -235,7 +235,12 @@ def attachment_params(message: dict[str, Any]) -> dict[str, str]:
 	url = link.get("url")
 	if not isinstance(url, str):
 		raise ResumeValidationError("附件消息缺少链接参数")
-	query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+	try:
+		query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+	except ValueError:
+		# 畸形链接（如未闭合的 IPv6 字面量）会让 urlsplit 抛裸 ValueError，
+		# 逃出 ResumeValidationError 口径；按附件消息无效收口。
+		raise ResumeValidationError("附件消息链接格式无效") from None
 	if any(len(values) != 1 for values in query.values()):
 		raise ResumeValidationError("附件消息包含重复参数")
 	values = {key: value[0] for key, value in query.items()}
