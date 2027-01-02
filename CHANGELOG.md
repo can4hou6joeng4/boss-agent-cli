@@ -10,6 +10,7 @@
 
 ### Added
 
+- `boss ai config` 新增 `worldrouter` OpenAI 兼容 provider 预设（默认端点 `https://inference-api.worldrouter.ai/v1`，同步更新 `--provider` 帮助文案、schema 描述、中英文模型接入文档与单元测试）。
 - 本地每日打招呼上限：`config.json` / `boss config set` 新增 `daily_greet_limit`（默认 `0` 不限制，拒绝负数、布尔值与非整数）；按本地时区当天零点统计 `greet_records` 中已成功招呼数（与 `boss stats` 的 `today.greeted` 共用同一本地日与计数实现）。达到上限时 `boss greet`、`boss batch-greet` 与向导 `greet` goal（`candidate_greet`）在发出平台请求前返回/保存可恢复错误码 `LOCAL_GREET_LIMIT`（`error.details` 含 `limit` / `used` / `outcome_unknown: false` / `request_sent: false`）；`batch-greet` 剩余额度不足时只发送额度内候选，超出候选记入 `skipped` 并注明本地每日上限，`--dry-run` 不受限且不计数。同步更新 `boss schema`、MCP 工具描述、wizard 渲染文案与中英文命令/排错文档。
 - `boss stats` 新增 `today` 计数（`greeted` / `applied` / `shortlist` / `watch_hits`），按本地时区当日 00:00 至今统计，与累计 `funnel`、滚动 `window` 在同一 SQLite 读取快照内查询；TTY 与 HTML 报表同步展示今日计数，缓存尚未建立时返回全 0。
 - `boss detail` 输出补齐 `company_info`（行业 / 规模 / 融资阶段）：httpx 快速通道从 `brandComInfo` 归一，浏览器 `job_card` 兜底通道与 `JobDetail.from_api` 输出同形三键；字段缺失、类型漂移或纯空白归一为空串。TTY 详情面板仅在字段非空时展示，`boss schema` 与中英文命令参考同步说明。

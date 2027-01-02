@@ -14,6 +14,7 @@
 | `zhipu` | `https://open.bigmodel.cn/api/paas/v4` | 智谱 GLM-4.6 / GLM-Z1 |
 | `siliconflow` | `https://api.siliconflow.cn/v1` | 硅基流动聚合推理 |
 | `opendesign-go` | `https://amr-link.open-design.ai/v1` | OpenAI 兼容聚合入口（示例模型 `deepseek-v4.1-flash`，可用模型以服务端 `/v1/models` 为准） |
+| `worldrouter` | `https://inference-api.worldrouter.ai/v1` | OpenAI 兼容多模型网关（可用模型以服务端 `/v1/models` 为准） |
 | `ollama` | `http://localhost:11434/v1` | 本地运行时，内置推荐 qwen3:14b / qwen3:8b / qwen3:32b，见「本地模型通道」一节 |
 | `vllm` | `http://localhost:8000/v1` | vLLM OpenAI 兼容服务，模型名以本地服务为准 |
 | `custom` | 需手动指定 `--base-url` | 自建代理、LiteLLM、OneAPI 等 |
@@ -88,6 +89,17 @@ boss ai config \
   --provider opendesign-go \
   --model deepseek-v4.1-flash \
   --api-key <OPENDESIGN_GO_KEY>
+```
+
+### WorldRouter
+
+[WorldRouter](https://worldrouter.ai/) 提供 OpenAI 兼容 API（在控制台获取 API Key）；可用模型以服务端 `/v1/models` 实际返回为准：
+
+```bash
+boss ai config \
+  --provider worldrouter \
+  --model <MODEL_ID> \
+  --api-key <WORLDROUTER_KEY>
 ```
 
 ### 自建代理（LiteLLM / OneAPI）

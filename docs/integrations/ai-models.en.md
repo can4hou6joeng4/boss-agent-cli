@@ -14,6 +14,7 @@ The `boss ai` command group speaks an OpenAI-compatible protocol. This guide sum
 | `zhipu` | `https://open.bigmodel.cn/api/paas/v4` | GLM-4.6 and GLM-Z1 |
 | `siliconflow` | `https://api.siliconflow.cn/v1` | SiliconFlow aggregated inference |
 | `opendesign-go` | `https://amr-link.open-design.ai/v1` | OpenAI-compatible aggregated endpoint (e.g. `deepseek-v4.1-flash`; authoritative model list comes from `/v1/models`) |
+| `worldrouter` | `https://inference-api.worldrouter.ai/v1` | OpenAI-compatible multi-model gateway (authoritative model list comes from `/v1/models`) |
 | `ollama` | `http://localhost:11434/v1` | Local runtime with built-in recommendations qwen3:14b / qwen3:8b / qwen3:32b; see "Local model channel" below |
 | `vllm` | `http://localhost:8000/v1` | vLLM OpenAI-compatible server; model names come from your local server |
 | `custom` | set manually with `--base-url` | LiteLLM, OneAPI, self-hosted proxies, and other compatible gateways |
@@ -88,6 +89,17 @@ boss ai config \
   --provider opendesign-go \
   --model deepseek-v4.1-flash \
   --api-key <OPENDESIGN_GO_KEY>
+```
+
+### WorldRouter
+
+[WorldRouter](https://worldrouter.ai/) exposes an OpenAI-compatible API (create an API key in the console); the authoritative model list is whatever the server returns from `/v1/models`:
+
+```bash
+boss ai config \
+  --provider worldrouter \
+  --model <MODEL_ID> \
+  --api-key <WORLDROUTER_KEY>
 ```
 
 ### Self-hosted proxy via LiteLLM / OneAPI
