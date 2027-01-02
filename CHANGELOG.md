@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- `hr download-resume` 解析附件消息链接时，畸形 URL（如未闭合的 IPv6 字面量）不再让 `urlsplit` 的裸 `ValueError` 逃出并落入可重试的 `NETWORK_ERROR`，而是按 `ResumeValidationError` 报 `INVALID_PARAM` 并指向 `hr chat` 核对消息。
 - MCP 服务端 `--host` / `--allow-host` / `--allow-origin` 端口解析现在先剥离前导零再按有效位数（超过 5 位）拒绝，超长数字端口不再触发 CPython 4300 位整数转换上限并抛出裸 `ValueError`，而是按既有口径报端口范围错误。
 - 输出脱敏识别非 ASCII 主机 URL 的 userinfo 口令时，端口位数改为先按长度（超过 5 位）拒绝再转换整数，超长数字端口不再触发 `ValueError` 并使错误信封脱敏失败。
 - `boss export --search-url` 与向导的搜索 URL 解析现在与平台 URL 校验同口径：主机名与 scheme 大小写归一、允许单个尾点与默认端口（https 443 / http 80），拒绝非默认端口、userinfo 与非法端口（越界/非数字端口归为 `INVALID_PARAM` 的「搜索 URL 格式无效」）。

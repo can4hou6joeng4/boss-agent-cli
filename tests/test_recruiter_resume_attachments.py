@@ -283,6 +283,11 @@ def test_duplicate_attachment_params_are_rejected():
 		attachment_params({"body": {"hyperLink": {"hyperLinkType": 1, "url": "https://example.invalid/?id=a&id=b"}}})
 
 
+def test_malformed_attachment_url_is_reported_as_validation_error():
+	with pytest.raises(ResumeValidationError, match="链接格式无效"):
+		attachment_params({"body": {"hyperLink": {"hyperLinkType": 9, "url": "bosszp://[::1/openwith?id=a"}}})
+
+
 def _invoke(*args):
 	return CliRunner().invoke(cli, ["--json", "hr", *args])
 
