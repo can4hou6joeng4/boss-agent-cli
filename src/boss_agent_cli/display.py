@@ -1770,7 +1770,7 @@ class SearchProgress:
 				self.matched += 1
 			# 匹配行由平台数据拼装，公司名 / 职位名外部可控；与 Logger._log 同口径，
 			# TTY 进度里也不出现凭据原值（Issue #3626）。
-			console.print(f"  [green]✓[/green] {escape_markup(redact_sensitive_text(text.lstrip(self._MATCH_MARK).strip()))}")
+			console.print(f"  [green]✓[/green] {escape_markup(redact_sensitive_text(text.removeprefix(self._MATCH_MARK).strip()))}")
 			return
 		if any(text.startswith(mark) for mark in self._EXCLUDE_MARKS):
 			# 逐条排除只计数不打印——刷屏会把真正有用的匹配结果冲掉

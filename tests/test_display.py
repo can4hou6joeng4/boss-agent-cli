@@ -1315,6 +1315,16 @@ class TestSearchProgress:
 		assert "sig.payload" not in out
 		assert progress.matched == 1, "脱敏不影响匹配计数"
 
+	def test_info_match_line_keeps_leading_marks_in_content(self, monkeypatch):
+		"""只剥掉一个进度前缀 ✅，正文自带的前导 ✅ 不得被 lstrip 字符集误删。"""
+		progress, stream = self._progress(monkeypatch)
+
+		progress.info("  ✅ ✅✅ 内容")
+		out = stream.getvalue()
+
+		assert "✅✅ 内容" in out
+		assert progress.matched == 1
+
 
 def test_search_pipeline_progress_markers_contract():
 	"""契约锁定：SearchProgress 依赖管线里的这些标记来分类进度消息。
