@@ -113,6 +113,38 @@ class TestSearchUrlParsing:
 		with pytest.raises(SearchUrlParseError):
 			parse_boss_search_url("https://example.com/web/geek/jobs?query=Python")
 
+	@pytest.mark.parametrize(
+		"url",
+		[
+			"https://WWW.ZHIPIN.COM/web/geek/jobs?query=Python",
+			"HTTPS://WWW.ZHIPIN.COM/web/geek/jobs?query=Python",
+			"https://www.zhipin.com:443/web/geek/jobs?query=Python",
+			"http://www.zhipin.com:80/web/geek/jobs?query=Python",
+			"https://www.zhipin.com./web/geek/jobs?query=Python",
+		],
+	)
+	def test_parse_boss_search_url_normalizes_host_and_default_port(self, url):
+		parsed = parse_boss_search_url(url)
+		assert parsed.query == "Python"
+
+	@pytest.mark.parametrize(
+		"url",
+		[
+			"https://www.zhipin.com:444/web/geek/jobs?query=Python",
+			"http://www.zhipin.com:443/web/geek/jobs?query=Python",
+			"https://www.zhipin.com../web/geek/jobs?query=Python",
+			"https://user@www.zhipin.com/web/geek/jobs?query=Python",
+			"https://www.zhipin.com@evil.example/web/geek/jobs?query=Python",
+		],
+	)
+	def test_parse_boss_search_url_rejects_non_default_port_or_userinfo(self, url):
+		with pytest.raises(SearchUrlParseError):
+			parse_boss_search_url(url)
+
+	def test_parse_boss_search_url_wraps_invalid_port_as_parse_error(self):
+		with pytest.raises(SearchUrlParseError):
+			parse_boss_search_url("https://www.zhipin.com:bad/web/geek/jobs?query=Python")
+
 	def test_resolve_search_code_params_supports_multiselect(self):
 		params = resolve_search_code_params(experience="应届,3-5年", education="本科,硕士", job_type="全职,实习")
 		assert params["experience"] == "102,105"
