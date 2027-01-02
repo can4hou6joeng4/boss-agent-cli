@@ -368,7 +368,7 @@ def _loose_host_after_userinfo_matches(host: str) -> bool:
 	if any(char in authority for char in "[]\\") or authority.count(":") > 1:
 		return False
 	name, separator, port = authority.partition(":")
-	if separator and (not port.isascii() or not port.isdigit() or int(port) > 65535):
+	if separator and (not port.isascii() or not port.isdigit() or len(port) > 5 or int(port) > 65535):
 		return False
 	if not name:
 		return False
