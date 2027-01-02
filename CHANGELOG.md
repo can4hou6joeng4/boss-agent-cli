@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- 输出脱敏识别非 ASCII 主机 URL 的 userinfo 口令时，端口位数改为先按长度（超过 5 位）拒绝再转换整数，超长数字端口不再触发 `ValueError` 并使错误信封脱敏失败。
 - `boss export --search-url` 与向导的搜索 URL 解析现在与平台 URL 校验同口径：主机名与 scheme 大小写归一、允许单个尾点与默认端口（https 443 / http 80），拒绝非默认端口、userinfo 与非法端口（越界/非数字端口归为 `INVALID_PARAM` 的「搜索 URL 格式无效」）。
 - MCP 本地输出中断恢复判定现在也识别短选项附着形式（如 `-o--report.csv`），`boss_export` / `boss_digest` 输出路径以 `--` 开头时不再误报为可能已产生平台写入。
 - `crawl` Hook 清单解析现在只剥离 `sha256sum` 二进制模式标记的一个前导 `*`（`removeprefix`），不再用 `lstrip("*")` 把 `**hook_table.js` 之类的名字误认成白名单脚本并导致完整性校验失败。

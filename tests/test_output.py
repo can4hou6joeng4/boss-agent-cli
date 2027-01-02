@@ -1064,6 +1064,18 @@ def test_redaction_rejects_nonstandard_unicode_authority(text):
 
 
 @pytest.mark.parametrize(
+	"text",
+	[
+		"https://user:pass@例え.jp:" + "9" * 5000 + "/api",
+		"https://token@例え.jp:" + "9" * 5000,
+	],
+)
+def test_redaction_rejects_overlong_port_without_overflow(text):
+	"""超长数字端口不能让脱敏阶段抛 ValueError（4300 位整数解析上限）。"""
+	assert redact_sensitive_text(text) == text
+
+
+@pytest.mark.parametrize(
 	("text", "expected"),
 	[
 		("https://user:pass@example.com/a@b", "https://user:[REDACTED]@example.com/a@b"),
