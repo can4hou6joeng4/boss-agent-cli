@@ -157,6 +157,39 @@ def test_verify_hook_profile_accepts_complete_directory(tmp_path):
 	assert all(item.success and item.sha256 for item in results)
 
 
+def test_verify_hook_profile_accepts_binary_mode_star_prefix(tmp_path):
+	"""sha256sum 二进制模式标记 `*filename` 只有一个星号，应正常通过校验。"""
+	root = _write_hooks(tmp_path / "hooks")
+	manifest = root / "SHA256SUMS"
+	lines = []
+	for line in manifest.read_text(encoding="ascii").splitlines():
+		filename, digest = line.split()
+		lines.append(f"{digest} *{filename}")
+	manifest.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+	results = verify_hook_profile("screenshot-full", root)
+
+	assert len(results) == 7
+	assert all(item.success for item in results)
+
+
+def test_verify_hook_profile_does_not_strip_multiple_stars(tmp_path):
+	"""只剥离一个二进制模式星号，`**hook_table.js` 不能被当成合法文件名。"""
+	root = _write_hooks(tmp_path / "hooks")
+	manifest = root / "SHA256SUMS"
+	lines = []
+	for line in manifest.read_text(encoding="ascii").splitlines():
+		filename, digest = line.split()
+		if filename == "hook_table.js":
+			lines.append(f"{digest} **{filename}")
+		else:
+			lines.append(line)
+	manifest.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+	with pytest.raises(ValueError, match="SHA256SUMS 必须包含全部 7 个 Hook 文件"):
+		verify_hook_profile("screenshot-full", root)
+
+
 def test_verify_hook_profile_rejects_modified_script(tmp_path):
 	root = _write_hooks(tmp_path / "hooks")
 	(root / "hook_clear.js").write_text("changed", encoding="utf-8")

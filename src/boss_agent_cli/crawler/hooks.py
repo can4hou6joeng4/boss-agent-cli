@@ -154,7 +154,9 @@ def _read_checksums(path: Path) -> dict[str, str]:
 			continue
 		first, second = parts
 		if len(first) == 64:
-			checksums[second.lstrip("*")] = first.lower()
+			# sha256sum 二进制模式标记只占一个前导 `*`；lstrip("*") 会剥掉文件名
+			# 自身的多个前导星号，让 `**hook_table.js` 之类的名字被误认成合法文件。
+			checksums[second.removeprefix("*")] = first.lower()
 		elif len(second) == 64:
 			checksums[first] = second.lower()
 	if {filename for _, filename in HOOK_SCRIPT_NAMES} - set(checksums):
