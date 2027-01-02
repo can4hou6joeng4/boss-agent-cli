@@ -293,23 +293,32 @@ _INSTALLATION_MARKER = "INSTALLATION_COMPLETE"
 _CACHE_ROOT_UNKNOWN = Path("<浏览器缓存根无法确定>")
 
 
-def _is_usable_browser_entry(entry: Path) -> bool:
+def _is_usable_browser_entry(entry: Path) -> bool | None:
 	"""缓存条目是否为完整安装：必须是目录且带安装完成标记。
 
 	只看目录名会把悬空符号链接、空目录或同名普通文件当成「已安装」，doctor
 	通过后 ``chromium.launch()`` 仍报 ``Executable doesn't exist``（Issue #2318）。
 	``stat()`` 跟随符号链接：指向完整安装的链接仍可用，悬空链接按 OSError 拒绝。
+
+	条目元数据或标记文件读取遇到权限等非 ``FileNotFoundError`` 错误时，
+	不能当作确定性缺失——返回 ``None`` 让调用方计入不可读，doctor 才会提示
+	「无法确认」而不是误导用户重装（与 ``_scan_browser_cache`` 的根目录口径一致）。
 	"""
 	try:
 		mode = entry.stat().st_mode
-	except (OSError, ValueError, RuntimeError):
+	except FileNotFoundError:
 		return False
+	except (OSError, ValueError, RuntimeError):
+		return None
 	if not stat.S_ISDIR(mode):
 		return False
 	try:
-		return (entry / _INSTALLATION_MARKER).is_file()
-	except (OSError, ValueError, RuntimeError):
+		marker_mode = (entry / _INSTALLATION_MARKER).stat().st_mode
+	except FileNotFoundError:
 		return False
+	except (OSError, ValueError, RuntimeError):
+		return None
+	return stat.S_ISREG(marker_mode)
 
 
 def _scan_browser_cache() -> tuple[list[Path], list[Path]]:
@@ -369,8 +378,13 @@ def _scan_browser_cache() -> tuple[list[Path], list[Path]]:
 			continue
 		candidates = [base / name for name in names if _CHROMIUM_DIR_PATTERN.match(name)]
 		for entry in candidates:
-			if _is_usable_browser_entry(entry):
+			usable = _is_usable_browser_entry(entry)
+			if usable is True:
 				entries.append(entry)
+			elif usable is None:
+				# 条目存在但元数据或完成标记读不出来（权限等）：不是确定性缺失，
+				# 计入不可读让 doctor 提示「无法确认」而不是引导重装。
+				unreadable.append(entry)
 			# 名称匹配但安装不完整（残留 / 悬空链接 / 同名文件）是确定性缺失；
 			# 不并入 unreadable，否则 doctor 会把 error 降级成「无法确认」
 			# 并误导用户去排查权限（Issue #3257）。

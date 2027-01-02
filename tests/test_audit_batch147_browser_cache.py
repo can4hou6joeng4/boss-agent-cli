@@ -166,3 +166,23 @@ def test_non_directory_cache_root_is_unreadable(tmp_path: Path, monkeypatch: pyt
 
 	assert browser_runtime.unreadable_browser_cache_dirs() == [base]
 	assert stat.S_ISDIR(base.lstat().st_mode) is False
+
+
+def test_unreadable_install_entry_is_reported_not_missing(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""条目元数据 / 完成标记读不出来（权限等）不能当作确定性缺失。"""
+	base = tmp_path / "ms-playwright"
+	entry = _complete_install(base)
+	monkeypatch.setattr(browser_runtime, "patchright_browser_cache_dirs", lambda: [base])
+	real_stat = Path.stat
+
+	def denied(self: Path, *args, **kwargs):
+		if self == entry / browser_runtime._INSTALLATION_MARKER:
+			raise PermissionError(13, "permission denied", str(self))
+		return real_stat(self, *args, **kwargs)
+
+	monkeypatch.setattr(Path, "stat", denied)
+
+	assert browser_runtime.installed_browser_dirs() == []
+	assert browser_runtime.unreadable_browser_cache_dirs() == [entry]
