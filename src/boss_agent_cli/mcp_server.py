@@ -598,14 +598,21 @@ def _option_region(args: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _option_value(args: tuple[str, ...], flag: str) -> str | None:
-	"""取 ``--flag value`` / ``--flag=value`` 的取值；未出现时返回 None。"""
+	"""取 ``--flag value`` / ``--flag=value`` / ``-ovalue`` 的取值；未出现时返回 None。
+
+	短选项以 ``--`` 开头的取值会被 ``mcp_args._option_pair`` 拼成附着形式
+	（如 ``-o--report.csv``），这里必须同样识别，否则本地输出目标会被漏判。
+	"""
 	prefix = f"{flag}="
+	attached = not flag.startswith("--")
 	region = _option_region(args)
 	for index, arg in enumerate(region):
 		if arg == flag:
 			return region[index + 1] if index + 1 < len(region) else None
 		if arg.startswith(prefix):
 			return arg[len(prefix):]
+		if attached and arg.startswith(flag) and len(arg) > len(flag):
+			return arg[len(flag):]
 	return None
 
 

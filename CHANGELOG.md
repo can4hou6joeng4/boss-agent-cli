@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- MCP 本地输出中断恢复判定现在也识别短选项附着形式（如 `-o--report.csv`），`boss_export` / `boss_digest` 输出路径以 `--` 开头时不再误报为可能已产生平台写入。
 - `crawl` Hook 清单解析现在只剥离 `sha256sum` 二进制模式标记的一个前导 `*`（`removeprefix`），不再用 `lstrip("*")` 把 `**hook_table.js` 之类的名字误认成白名单脚本并导致完整性校验失败。
 - `boss doctor` 的源码开发者检查改用 `lstat` 判定 `pyproject.toml` 与 `scripts/quality_baseline.py`：元数据读取遇到权限等非 `FileNotFoundError` 错误时报告 `quality_baseline` 为「无法确认」的 `warn`，不再把不可读的 `pyproject.toml` 误判为安装包用户而整组跳过，也不再把不可读的基线脚本误报为「缺少脚本」。
 - `boss search` 的 TTY 进度匹配行现在只剥离一个前缀 `✅`（`removeprefix`），不再用 `lstrip("✅")` 按字符集合误删正文自身的前导 `✅`。
