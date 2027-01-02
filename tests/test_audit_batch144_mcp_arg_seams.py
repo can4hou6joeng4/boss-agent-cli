@@ -133,6 +133,18 @@ def test_short_output_options_preserve_path(tool, key, output_param, path) -> No
 		assert str(ctx.params[output_param]) == path
 
 
+@pytest.mark.parametrize(("tool", "arguments"), [
+	("boss_export", {"query": "go", "format": "csv", "output_file": "--report.csv"}),
+	("boss_digest", {"format": "md", "output": "--report.md"}),
+])
+def test_attached_short_output_option_is_seen_as_local_target(tool, arguments) -> None:
+	"""``-o--report.csv`` 等附着形式仍须被中断恢复判定当成带了本地输出目标。"""
+	args = tuple(_build_args(tool, arguments))
+	assert any(arg.startswith("-o") and arg != "-o" for arg in args), args
+	assert _option_value(args, "-o") in {"--report.csv", "--report.md"}
+	assert "本地导出已中断" in mcp_server._write_interrupt_recovery(args)
+
+
 @pytest.mark.parametrize("action", ["status", "stop"])
 def test_wizard_control_does_not_inject_timeout_for_attached_values(monkeypatch, action) -> None:
 	cmd = []
